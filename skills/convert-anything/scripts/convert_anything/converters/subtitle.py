@@ -1,4 +1,4 @@
-"""Subtitle conversion between SubRip (SRT) and WebVTT (VTT)."""
+"""Subtitle conversion across SRT, WebVTT, ASS/SSA, SBV and LRC."""
 
 from __future__ import annotations
 
@@ -16,6 +16,12 @@ _SHORT_TIME = re.compile(
     r"(?P<m>\d{1,3}):(?P<s>\d{2})[.,](?P<ms>\d{1,3})\s*-->\s*"
     r"(?P<m2>\d{1,3}):(?P<s2>\d{2})[.,](?P<ms2>\d{1,3})"
 )
+_ASS_TIME = re.compile(r"(?P<h>\d{1,3}):(?P<m>\d{2}):(?P<s>\d{2})[.:](?P<cs>\d{1,3})")
+_SBV_TIME = re.compile(
+    r"(?P<h>\d{1,3}):(?P<m>\d{2}):(?P<s>\d{2})[.,](?P<ms>\d{1,3})\s*,\s*"
+    r"(?P<h2>\d{1,3}):(?P<m2>\d{2}):(?P<s2>\d{2})[.,](?P<ms2>\d{1,3})"
+)
+_LRC_TIME = re.compile(r"\[(?P<m>\d{1,3}):(?P<s>\d{2})(?:[.:](?P<cs>\d{1,3}))?\]")
 
 
 @dataclass
@@ -39,23 +45,40 @@ def _millis(hours: int, minutes: int, seconds: int, millis: int) -> int:
     return ((hours * 60 + minutes) * 60 + seconds) * 1000 + millis
 
 
+def _centis(value: str) -> int:
+    digits = value.ljust(3, "0")[:3]
+    return int(digits)
+
+
 def _parse_time(line: str) -> tuple[int, int] | None:
     match = _TIME.search(line)
     if match:
         return (
-            _millis(int(match["h"]), int(match["m"]), int(match["s"]), int(match["ms"].ljust(3, "0"))),
-            _millis(int(match["h2"]), int(match["m2"]), int(match["s2"]), int(match["ms2"].ljust(3, "0"))),
+            _millis(int(match["h"]), int(match["m"]), int(match["s"]), _centis(match["ms"])),
+            _millis(int(match["h2"]), int(match["m2"]), int(match["s2"]), _centis(match["ms2"])),
         )
     match = _SHORT_TIME.search(line)
     if match:
         return (
-            _millis(0, int(match["m"]), int(match["s"]), int(match["ms"].ljust(3, "0"))),
-            _millis(0, int(match["m2"]), int(match["s2"]), int(match["ms2"].ljust(3, "0"))),
+            _millis(0, int(match["m"]), int(match["s"]), _centis(match["ms"])),
+            _millis(0, int(match["m2"]), int(match["s2"]), _centis(match["ms2"])),
         )
     return None
 
 
-def parse_subtitles(text: str) -> list[Cue]:
+def _parse_ass_time(value: str) -> int | None:
+    match = _ASS_TIME.search(value)
+    if not match:
+        return None
+    return _millis(int(match["h"]), int(match["m"]), int(match["s"]), _centis(match["cs"]))
+
+
+def _clean_ass(text: str) -> str:
+    text = re.sub(r"\{[^}]*\}", "", text)
+    return text.replace("\\N", "\n").replace("\\n", "\n").strip()
+
+
+def _parse_srt_vtt(text: str) -> list[Cue]:
     text = text.replace("\r\n", "\n").replace("\r", "\n")
     cues: list[Cue] = []
     for block in re.split(r"\n\s*\n", text):
@@ -78,20 +101,174 @@ def parse_subtitles(text: str) -> list[Cue]:
     return cues
 
 
+def _parse_ass(text: str) -> list[Cue]:
+    fields: list[str] = []
+    cues: list[Cue] = []
+    for line in text.replace("\r\n", "\n").splitlines():
+        stripped = line.strip()
+        lower = stripped.lower()
+        if lower.startswith("format:") and "start" in lower and "end" in lower:
+            fields = [part.strip().lower() for part in stripped.split(":", 1)[1].split(",")]
+            continue
+        if not lower.startswith("dialogue:"):
+            continue
+        payload = stripped.split(":", 1)[1].lstrip()
+        if fields:
+            parts = payload.split(",", len(fields) - 1)
+            record = dict(zip(fields, parts))
+            start = _parse_ass_time(record.get("start", ""))
+            end = _parse_ass_time(record.get("end", ""))
+            cue_text = record.get("text", "")
+        else:
+            parts = payload.split(",", 9)
+            if len(parts) < 10:
+                continue
+            start = _parse_ass_time(parts[1])
+            end = _parse_ass_time(parts[2])
+            cue_text = parts[9]
+        if start is None or end is None:
+            continue
+        cue_text = _clean_ass(cue_text)
+        if cue_text:
+            cues.append(Cue(start, end, cue_text))
+    return cues
+
+
+def _parse_sbv(text: str) -> list[Cue]:
+    cues: list[Cue] = []
+    for block in re.split(r"\n\s*\n", text.replace("\r\n", "\n")):
+        lines = [line for line in block.splitlines() if line.strip()]
+        if len(lines) < 2:
+            continue
+        match = _SBV_TIME.search(lines[0])
+        if not match:
+            continue
+        start = _millis(int(match["h"]), int(match["m"]), int(match["s"]), _centis(match["ms"]))
+        end = _millis(int(match["h2"]), int(match["m2"]), int(match["s2"]), _centis(match["ms2"]))
+        cues.append(Cue(start, end, "\n".join(lines[1:]).strip()))
+    return cues
+
+
+def _parse_lrc(text: str) -> list[Cue]:
+    entries: list[tuple[int, str]] = []
+    for line in text.replace("\r\n", "\n").splitlines():
+        stamps = list(_LRC_TIME.finditer(line))
+        if not stamps:
+            continue
+        body = line[stamps[-1].end():].strip()
+        if not body:
+            continue
+        for stamp in stamps:
+            start = _millis(0, int(stamp["m"]), int(stamp["s"]), _centis(stamp["cs"] or "0"))
+            entries.append((start, body))
+    entries.sort(key=lambda item: item[0])
+    cues: list[Cue] = []
+    for index, (start, body) in enumerate(entries):
+        end = entries[index + 1][0] if index + 1 < len(entries) else start + 3000
+        if end <= start:
+            end = start + 1000
+        cues.append(Cue(start, end, body))
+    return cues
+
+
+def parse_subtitles(text: str, fmt: str = "srt") -> list[Cue]:
+    fmt = fmt.lower().lstrip(".")
+    if fmt in {"ass", "ssa"}:
+        return _parse_ass(text)
+    if fmt == "sbv":
+        return _parse_sbv(text)
+    if fmt == "lrc":
+        return _parse_lrc(text)
+    return _parse_srt_vtt(text)
+
+
+def _ass_stamp(value: int) -> str:
+    hours, value = divmod(value, 3_600_000)
+    minutes, value = divmod(value, 60_000)
+    seconds, millis = divmod(value, 1000)
+    return f"{hours}:{minutes:02d}:{seconds:02d}.{millis // 10:02d}"
+
+
+def _write_ass(cues: list[Cue], ssa: bool) -> str:
+    lines = ["[Script Info]", f"ScriptType: {'v4.00' if ssa else 'v4.00+'}", "PlayResX: 384", "PlayResY: 288", ""]
+    if ssa:
+        lines += [
+            "[V4 Styles]",
+            "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, TertiaryColour, "
+            "BackColour, Bold, Italic, BorderStyle, Outline, Shadow, Alignment, MarginL, "
+            "MarginR, MarginV, AlphaLevel, Encoding",
+            "Style: Default,Arial,20,16777215,255,0,0,0,0,1,2,2,2,10,10,10,0,1",
+            "",
+            "[Events]",
+            "Format: Marked, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
+        ]
+        prefix = "Marked=0"
+    else:
+        lines += [
+            "[V4+ Styles]",
+            "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, "
+            "BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, "
+            "BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
+            "Style: Default,Arial,20,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,"
+            "100,100,0,0,1,2,2,2,10,10,10,1",
+            "",
+            "[Events]",
+            "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
+        ]
+        prefix = "0"
+    for cue in cues:
+        text = cue.text.replace("\n", "\\N")
+        lines.append(
+            f"Dialogue: {prefix},{_ass_stamp(cue.start)},{_ass_stamp(cue.end)},Default,,0,0,0,,{text}"
+        )
+    return "\n".join(lines) + "\n"
+
+
+def _write_sbv(cues: list[Cue]) -> str:
+    def stamp(value: int) -> str:
+        hours, value = divmod(value, 3_600_000)
+        minutes, value = divmod(value, 60_000)
+        seconds, millis = divmod(value, 1000)
+        return f"{hours}:{minutes:02d}:{seconds:02d}.{millis:03d}"
+
+    blocks = [f"{stamp(cue.start)},{stamp(cue.end)}\n{cue.text}" for cue in cues]
+    return "\n\n".join(blocks) + "\n"
+
+
+def _write_lrc(cues: list[Cue]) -> str:
+    lines = []
+    for cue in cues:
+        minutes, value = divmod(cue.start, 60_000)
+        seconds, millis = divmod(value, 1000)
+        flat = cue.text.replace("\n", " ")
+        lines.append(f"[{minutes:02d}:{seconds:02d}.{millis // 10:02d}]{flat}")
+    return "\n".join(lines) + "\n"
+
+
 class SubtitleConverter(Converter):
     name = "subtitle-convert"
-    sources = frozenset({"srt", "vtt"})
-    targets = frozenset({"srt", "vtt", "txt", "md"})
+    sources = frozenset({"srt", "vtt", "ass", "ssa", "sbv", "lrc"})
+    targets = frozenset({"srt", "vtt", "ass", "ssa", "sbv", "lrc", "txt", "md"})
     cost = 2
-    note = "Convert between SRT and WebVTT, or export plain cue text"
+    note = "Convert between SRT, WebVTT, ASS/SSA, SBV and LRC, or export plain cue text"
 
     def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
-        cues = parse_subtitles(source.read_text(encoding="utf-8-sig", errors="replace"))
-        suffix = target.suffix.lower()
-        if suffix in {".txt", ".md"}:
+        fmt = source.suffix.lower().lstrip(".")
+        cues = parse_subtitles(source.read_text(encoding="utf-8-sig", errors="replace"), fmt)
+        suffix = target.suffix.lower().lstrip(".")
+        if suffix in {"txt", "md"}:
             target.write_text("\n\n".join(cue.text for cue in cues), encoding="utf-8")
             return
-        vtt = suffix == ".vtt"
+        if suffix in {"ass", "ssa"}:
+            target.write_text(_write_ass(cues, ssa=suffix == "ssa"), encoding="utf-8")
+            return
+        if suffix == "sbv":
+            target.write_text(_write_sbv(cues), encoding="utf-8")
+            return
+        if suffix == "lrc":
+            target.write_text(_write_lrc(cues), encoding="utf-8")
+            return
+        vtt = suffix == "vtt"
         lines = ["WEBVTT", ""] if vtt else []
         for index, cue in enumerate(cues, 1):
             if not vtt:

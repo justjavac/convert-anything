@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import bz2
 import gzip
+import lzma
 import shutil
 import tarfile
 import zipfile
@@ -151,6 +153,33 @@ class GzipToFile(Converter):
             shutil.copyfileobj(packed, raw)
 
 
+class FileToCompressed(Converter):
+    name = "compress-file"
+    sources = frozenset(_SINGLE_FILES)
+    targets = frozenset({"bz2", "xz"})
+    # Byte-level wrappers are deliberately expensive, like gzip.
+    cost = 20
+    note = "Compress a single file with bzip2 or xz"
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        opener = bz2.open if target.suffix.lower() == ".bz2" else lzma.open
+        with open(source, "rb") as raw, opener(target, "wb") as packed:
+            shutil.copyfileobj(raw, packed)
+
+
+class CompressedToFile(Converter):
+    name = "decompress-file"
+    sources = frozenset({"bz2", "xz"})
+    targets = frozenset(_SINGLE_FILES)
+    cost = 20
+    note = "Decompress a bzip2 or xz file into its original content"
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        opener = bz2.open if source.suffix.lower() == ".bz2" else lzma.open
+        with opener(source, "rb") as packed, open(target, "wb") as raw:
+            shutil.copyfileobj(packed, raw)
+
+
 for _converter in (
     DirectoryToArchive(),
     ArchiveToDirectory(),
@@ -158,5 +187,7 @@ for _converter in (
     SevenZipToDirectory(),
     FileToGzip(),
     GzipToFile(),
+    FileToCompressed(),
+    CompressedToFile(),
 ):
     register(_converter)

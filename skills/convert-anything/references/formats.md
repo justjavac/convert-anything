@@ -1,6 +1,6 @@
 # Supported formats and options
 
-The routing graph uses 53 canonical output formats and 22 registered converters.
+The routing graph uses 77 canonical output formats and 24 registered converters.
 Recognition accepts 1000+ input names: real extensions, codec names and ffmpeg
 container names from `alias_data.py`. Every alias is normalized to a canonical
 format before routing.
@@ -10,18 +10,20 @@ format before routing.
 | Group | Formats |
 | --- | --- |
 | text | `txt` `md` `html` `xml` `json` `csv` `tsv` `yaml` `ini` `base64` `hex` `url` `log` |
-| image | `png` `jpg` `webp` `bmp` `gif` `tiff` `ico` `svg` `pdf` |
-| audio | `mp3` `wav` `flac` `aac` `m4a` `ogg` `opus` `wma` `aiff` |
-| video | `mp4` `mkv` `webm` `avi` `mov` `flv` `wmv` |
-| archive | `zip` `tar` `tar.gz` `tar.bz2` `tar.xz` `7z` `gz` plus directories (`dir`) |
-| document | `docx` `xlsx` `pptx` `odt` `epub` |
-| subtitle | `srt` `vtt` |
+| image | `png` `jpg` `webp` `bmp` `gif` `tiff` `ico` `ppm` `pgm` `pbm` `tga` `svg` `pdf` |
+| audio | `mp3` `wav` `flac` `aac` `m4a` `ogg` `opus` `wma` `aiff` `ac3` `eac3` `m4b` `caf` `amr` `wv` |
+| video | `mp4` `mkv` `webm` `avi` `mov` `flv` `wmv` `m4v` `ts` `ogv` `3gp` `vob` |
+| archive | `zip` `tar` `tar.gz` `tar.bz2` `tar.xz` `7z` `gz` `bz2` `xz` plus directories (`dir`) |
+| document | `docx` `xlsx` `pptx` `odt` `epub` `rtf` `ipynb` `fb2` |
+| subtitle | `srt` `vtt` `ass` `ssa` `sbv` `lrc` |
 
 Aliases: `jpeg → jpg`, `tif → tiff`, `htm → html`, `yml → yaml`, `tgz → tar.gz`,
 `tbz2 → tar.bz2`, `txz → tar.xz`, `aif → aiff`. Office/ODF/EPUB
 names (`docx`, `xlsx`, `pptx`, `odt`, `ods`, `odp`, `epub`) normalize to document
-formats and are read as text/table containers, not rendered documents. Formats
-are detected from the extension first and magic bytes second.
+formats and are read as text/table containers, not rendered documents. RTF,
+Jupyter notebooks and FB2 are also document sources; `m4v`/`mts`/`m2ts` normalize
+to video transport/MP4 variants. Formats are detected from the extension first
+and magic bytes second.
 
 ## Registered converters
 
@@ -39,13 +41,14 @@ are detected from the extension first and magic bytes second.
 | pack-directory / extract-archive | directory ↔ zip/tar/tar.gz/tar.bz2/tar.xz | zipfile / tarfile |
 | pack-7z / extract-7z | directory ↔ 7z | py7zr (optional) |
 | gzip-file / gunzip-file | file ↔ gz | gzip |
-| document-text | DOCX/XLSX/PPTX/ODF/EPUB → txt/md/json | Python standard library |
+| compress-file / decompress-file | file ↔ bz2 / xz | bz2 / lzma |
+| document-text | DOCX/XLSX/PPTX/ODF/EPUB/RTF/ipynb/FB2 → txt/md/json | Python standard library |
 | pdf-text | PDF → txt/md | pypdf (optional) |
 | text-to-image | text → image / SVG | Pillow |
 | image-to-ascii | image → text | Pillow |
 | svg-rasterize | SVG → raster | resvg-py or CairoSVG (optional) |
 | ocr-image-to-text | image → text | Tesseract (optional) |
-| subtitle-convert | SRT ↔ WebVTT / txt / md | Python standard library |
+| subtitle-convert | SRT/VTT/ASS/SSA/SBV/LRC ↔ each other, txt, md | Python standard library |
 
 ## Common routes
 
@@ -59,9 +62,15 @@ are detected from the extension first and magic bytes second.
 - `png → mp4`: still image to a video clip.
 - `folder → zip → tar.gz`: repack through a directory.
 - `folder → 7z`, `folder → tar.bz2`, `folder → tar.xz`: additional archive targets.
-- `file → gz → file`: byte-level compression wrapper.
-- `pdf → txt`, `docx → txt`, `xlsx → json`, `epub → md`: text/table extraction.
+- `file → gz / bz2 / xz → file`: byte-level compression wrappers.
+- `pdf → txt`, `docx → txt`, `xlsx → json`, `epub → md`, `rtf → txt`,
+  `ipynb → md`, `fb2 → txt`: text/table extraction.
 - `srt → vtt → srt`: subtitle round-trip without timing loss.
+- `srt ↔ ass ↔ ssa ↔ sbv ↔ lrc`: subtitle format conversion; LRC has no end
+  time, so timed outputs use the next cue start or a 3-second fallback.
+- `png → tga / ppm / pgm / pbm`: lossless raster formats.
+- `wav → ac3 / eac3 / m4b / caf / amr / wv`: additional audio codecs/containers.
+- `mp4 → m4v / ts / ogv / 3gp / vob`: additional video containers.
 - `svg → png`: rasterization via resvg-py or CairoSVG.
 
 ## Converter options
@@ -88,8 +97,9 @@ by converters that do not use them.
 - SVG rasterization needs resvg-py (or CairoSVG); OCR needs a system Tesseract
   binary; PDF text extraction needs pypdf; 7z needs py7zr.
 - PDF rasterization depends on the ffmpeg build having a PDF decoder.
-- Office/ODF/EPUB extraction reads text and tables only; visual layout, images
-  and formulas are not preserved.
+- Office/ODF/EPUB/RTF/notebook/FB2 extraction reads text and tables only; visual
+  layout, images and formulas are not preserved. RTF parsing handles common
+  control words and code pages, not embedded objects.
 - Byte-level gzip routes are deliberately expensive so the router will not use
   them as a shortcut between media domains.
 - Cross-domain conversions can be lossy; the CLI reports the chain used.

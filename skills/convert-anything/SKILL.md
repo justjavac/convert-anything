@@ -19,7 +19,7 @@ input, plan a converter chain, execute it with the bundled local engine and
 verify the result. The CLI is an implementation detail, not the product.
 
 The engine recognizes 1000+ input format names (extensions, codec names and
-ffmpeg containers) and routes them through 53 canonical output formats using 22
+ffmpeg containers) and routes them through 77 canonical output formats using 24
 registered converters. It composes them cheapest-first, so `txt → PDF` becomes
 `txt → PNG → PDF` automatically. Nothing is uploaded and no model generates
 content.
@@ -56,8 +56,9 @@ this file works for both humans and agents.
 - A user asks to convert one file or a whole directory into another format.
 - A user asks to transcode, resize, extract a frame or audio track, render text
   as an image, or pack/unpack archives.
-- A user asks to extract text from PDF, DOCX/XLSX/PPTX, ODF or EPUB, convert
-  SRT ↔ WebVTT subtitles, or use 7z / tar.bz2 / tar.xz archives.
+- A user asks to extract text from PDF, DOCX/XLSX/PPTX, ODF, EPUB, RTF, Jupyter
+  notebooks or FB2, convert SRT ↔ WebVTT / ASS / SSA / SBV / LRC subtitles, or
+  use 7z / tar.bz2 / tar.xz / bz2 / xz archives.
 - A user asks which conversions are possible, or whether the machine is ready.
 
 Do not use for semantic generation such as speech synthesis, translation or
@@ -74,7 +75,8 @@ Treat all of the following as triggers for this skill:
 - "检查这台机器能不能做 webm → mp4，缺什么就给我安装命令。"
 - "把 `project.zip` 解压到 `./out`，再打包成 tar.gz 或 7z。"
 - "把 `report.pdf` 和 `slides.pptx` 里的文字抽成纯文本。"
-- "把 `clip.srt` 转成 WebVTT，保留时间轴。"
+- "把 `clip.srt` 转成 WebVTT 或 ASS，保留时间轴。"
+- "把 `photo.png` 转成 TGA / PPM，把 `song.wav` 转成 AC3 或 M4B。"
 
 Do not ask the user to remember command syntax or format aliases. Translate the
 request into engine calls internally and report the outcome in plain language.

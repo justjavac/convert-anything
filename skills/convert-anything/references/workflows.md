@@ -27,6 +27,8 @@ and `notes`.
 - Waveform image: `convert song.mp3 wave.png -o width=1400 -o height=400`.
 - Resize video: `convert input.mkv output.mp4 -o width=1280 -o crf=23`.
 - Still image to clip: `convert poster.png intro.mp4 -o duration=5 -o fps=25`.
+- Additional audio targets: `ac3`, `eac3`, `m4b`, `caf`, `amr`, `wv`.
+- Additional video targets: `m4v`, `ts`, `ogv`, `3gp`, `vob`.
 
 ffmpeg must be on PATH. Missing ffmpeg produces a dependency error, not a
 partial file.
@@ -39,9 +41,13 @@ partial file.
 - Decoding: `convert secret.base64 plain.txt --from base64`.
 - XML bridge: `convert data.json data.xml -o root=catalog`.
 - Extract text: `convert report.pdf report.txt`, `convert slides.pptx slides.md`,
-  `convert sheet.xlsx sheet.json`, `convert book.epub book.txt`. These read text
-  and tables; they do not preserve visual layout.
-- Subtitles: `convert captions.srt captions.vtt` and the reverse.
+  `convert sheet.xlsx sheet.json`, `convert book.epub book.txt`,
+  `convert notes.rtf notes.txt`, `convert analysis.ipynb analysis.md`,
+  `convert novel.fb2 novel.txt`. These read text and tables; they do not
+  preserve visual layout.
+- Subtitles: `convert captions.srt captions.vtt` and the reverse. ASS/SSA, SBV
+  and LRC are also accepted: `convert captions.srt captions.ass`,
+  `convert captions.ass captions.sbv`, `convert captions.sbv captions.lrc`.
 
 ## 5. Archives
 
@@ -52,7 +58,7 @@ partial file.
   `convert folder project.tar.xz` use the additional archive targets; 7z needs
   py7zr, the tar variants use the standard library.
 - `convert report.txt report.txt.gz` compresses a single file; note the `.gz`
-  suffix. The extractor reverses it.
+  suffix. `bz2` and `xz` work the same way. The extractor reverses each format.
 
 Extraction validates member paths and refuses entries outside the destination.
 
