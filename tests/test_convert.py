@@ -1,0 +1,131 @@
+"""End-to-end tests for the converter registry, router and CLI."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from convert_anything import convert, doctor, find_route, probe
+from convert_anything.cli import main
+from convert_anything.errors import UnsupportedConversion
+from convert_anything.formats import detect
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class ConversionTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.work = Path(self.tmp.name)
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def test_text_data_conversions(self) -> None:
+        source = self.work / "data.json"
+        source.write_text(json.dumps([{"name": "Ada", "score": 10}, {"name": "Lin", "score": 9}]), encoding="utf-8")
+        csv_path = convert(source, self.work / "data.csv").target
+        self.assertIn("name", csv_path.read_text(encoding="utf-8"))
+        json_path = convert(csv_path, self.work / "back.json").target
+        self.assertEqual(json.loads(json_path.read_text(encoding="utf-8"))[0]["name"], "Ada")
+        yaml_path = convert(json_path, self.work / "data.yaml").target
+        self.assertIn("name:", yaml_path.read_text(encoding="utf-8"))
+
+    def test_markdown_and_encoding(self) -> None:
+        source = self.work / "note.md"
+        source.write_text("# Title\n\n**bold** text\n", encoding="utf-8")
+        html_path = convert(source, self.work / "note.html").target
+        self.assertIn("<h1>Title</h1>", html_path.read_text(encoding="utf-8"))
+        encoded = convert(source, self.work / "note.base64").target
+        self.assertTrue(encoded.read_text(encoding="ascii").endswith("=") or encoded.stat().st_size > 0)
+        decoded = convert(encoded, self.work / "decoded.txt", source_format="base64").target
+        self.assertIn("# Title", decoded.read_text(encoding="utf-8"))
+
+    def test_image_conversions(self) -> None:
+        from PIL import Image
+
+        source = self.work / "source.png"
+        Image.new("RGB", (40, 30), "navy").save(source)
+        jpg = convert(source, self.work / "out.jpg", options={"quality": "85"}).target
+        self.assertEqual(detect(jpg), "jpg")
+        webp = convert(jpg, self.work / "out.webp").target
+        with Image.open(webp) as image:
+            self.assertEqual(image.size, (40, 30))
+        text = convert(webp, self.work / "art.txt", options={"width": "20"}).target
+        self.assertGreater(len(text.read_text(encoding="utf-8").splitlines()), 1)
+
+    def test_text_to_image_and_pdf(self) -> None:
+        source = self.work / "hello.txt"
+        source.write_text("hello convert-anything\nsecond line", encoding="utf-8")
+        image = convert(source, self.work / "hello.png").target
+        self.assertEqual(detect(image), "png")
+        pdf = convert(source, self.work / "hello.pdf").target
+        self.assertTrue(pdf.read_bytes().startswith(b"%PDF"))
+
+    def test_audio_conversion(self) -> None:
+        try:
+            import shutil
+
+            if not shutil.which("ffmpeg"):
+                self.skipTest("ffmpeg not installed")
+            subprocess.run(
+                ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+                 "-f", "lavfi", "-i", "sine=frequency=440:duration=1", str(self.work / "tone.wav")],
+                check=True,
+            )
+        except (OSError, subprocess.CalledProcessError) as exc:
+            self.skipTest(f"ffmpeg fixture unavailable: {exc}")
+        mp3 = convert(self.work / "tone.wav", self.work / "tone.mp3").target
+        self.assertGreater(mp3.stat().st_size, 100)
+        info = probe(mp3)
+        self.assertEqual(info["format"], "mp3")
+        self.assertIn("media", info)
+
+    def test_video_to_image(self) -> None:
+        import shutil
+
+        if not shutil.which("ffmpeg"):
+            self.skipTest("ffmpeg not installed")
+        movie = self.work / "clip.mp4"
+        subprocess.run(
+            ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+             "-f", "lavfi", "-i", "testsrc=duration=1:size=160x120:rate=10",
+             "-c:v", "libx264", "-pix_fmt", "yuv420p", str(movie)],
+            check=True,
+        )
+        frame = convert(movie, self.work / "frame.png", options={"time": "0.5"}).target
+        self.assertEqual(detect(frame), "png")
+        gif = convert(movie, self.work / "clip.gif", options={"duration": "0.5"}).target
+        self.assertTrue(gif.read_bytes().startswith(b"GIF"))
+
+    def test_archive_roundtrip(self) -> None:
+        folder = self.work / "folder"
+        folder.mkdir()
+        (folder / "a.txt").write_text("alpha", encoding="utf-8")
+        archive = convert(folder, self.work / "folder.zip").target
+        restored = convert(archive, self.work / "restored").target
+        self.assertEqual((restored / "a.txt").read_text(encoding="utf-8"), "alpha")
+
+    def test_router(self) -> None:
+        chain = find_route("mp4", "mp3")
+        self.assertEqual(chain[-1].target_format, "mp3")
+        self.assertEqual(find_route("png", "png"), [])
+        with self.assertRaises(UnsupportedConversion):
+            find_route("zzz", "mp3")
+
+    def test_cli(self) -> None:
+        source = self.work / "cli.txt"
+        source.write_text("cli payload", encoding="utf-8")
+        self.assertEqual(main(["probe", str(source), "--json"]), 0)
+        self.assertEqual(main(["route", "txt", "png"]), 0)
+        self.assertEqual(main(["convert", str(source), str(self.work / "cli.html")]), 0)
+        self.assertTrue((self.work / "cli.html").exists())
+        self.assertEqual(main(["doctor", "--json"]), 0)
+
+
+if __name__ == "__main__":
+    unittest.main()
