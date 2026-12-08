@@ -1,0 +1,193 @@
+# convert-anything
+
+<p align="center">
+  <a href="../README.md">English</a> ·
+  <a href="README.zh-CN.md">简体中文</a> ·
+  <a href="README.zh-TW.md">繁體中文</a> ·
+  <a href="README.ja.md">日本語</a> ·
+  <a href="README.fr.md">Français</a> ·
+  <a href="README.de.md">Deutsch</a> ·
+  <b>Italiano</b> ·
+  <a href="README.es.md">Español</a>
+</p>
+
+<p align="center"><b>Qualsiasi formato → qualsiasi formato. Uno Skill di conversione formati per Agent IA.</b></p>
+
+<p align="center">Riconosce <b>1.000+ formati, estensioni e nomi di contenitori</b> per testo, immagini, audio, video e archivi. Funziona in locale; nessun file viene caricato.</p>
+
+## Dai prima questo prompt alla tua IA
+
+> Installa lo skill convert-anything nella directory skills dell'Agent corrente: se `install.py` è presente nella workspace, esegui `python install.py --json`; altrimenti esegui `npx skills add justjavac/convert-anything`. Poi verifica l'installazione con `<skill>/scripts/convert.py doctor` e riportami percorso di installazione e risultato.
+
+Dopo l'installazione, parla normalmente:
+
+> Converti `./assets/logo.svg` in un PNG 512×512 con sfondo trasparente.
+
+> Estrai la voce da `interview.mp4` come mp3 a 192 kbps, poi genera un'immagine della forma d'onda.
+
+> Converti tutti i CSV in `data/` in JSON, mantenendo la struttura delle sottocartelle originali.
+
+> `report.md` può diventare un PDF? Se no, dimmi quali formati intermedi verrebbero usati.
+
+Nessuna sintassi di comandi, parametri o alias di formati da ricordare. L'Agent rileva l'input, pianifica la catena di conversione, la esegue e verifica il risultato.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/conversion-pipeline-dark.svg">
+    <img src="assets/conversion-pipeline-light.svg" alt="Pipeline di conversione guidata dall'Agent: input → rilevamento formato → routing per costo → motori di conversione → output verificato">
+  </picture>
+</p>
+
+## Cosa fa
+
+- **Conversione da qualsiasi formato a qualsiasi formato**: testo/dati, immagini, audio, video e archivi, con concatenazione automatica di formati intermedi quando serve.
+- **Ambito di riconoscimento**: 1.000+ estensioni reali, nomi di codec e formati contenitore (inclusi i demuxer ffmpeg); il router mantiene 43 formati di output canonici eseguiti da 17 convertitori.
+- **Ponti tra domini**: testo → immagine / SVG / PDF; immagine → ASCII / OCR opzionale; video → audio / fotogramma / GIF; audio → forma d'onda; directory ↔ archivio.
+- **Errori chiari**: distingue formati non supportati, dipendenze mancanti e errori di codifica, con indicazioni sul da fare.
+
+---
+
+<details>
+<summary><b>Il resto è per chi vuole i dettagli di implementazione; gli utenti normali possono fermarsi qui</b></summary>
+
+## Installazione
+
+Lo Skill include un runtime Python completo (`scripts/convert_anything/`). Dopo
+`npx skills add` funziona senza installare questo progetto con pip. Le dipendenze
+esterne principali sono Pillow e ffmpeg; la rasterizzazione SVG e l'OCR richiedono
+rispettivamente CairoSVG e Tesseract (opzionali). `doctor` segnala le dipendenze
+mancanti.
+
+```bash
+npx skills add justjavac/convert-anything
+```
+
+È disponibile anche uno script di installazione multiplatforma nella radice del repository:
+
+```bash
+python install.py                            # rileva l'Agent, ambito progetto
+python install.py --agent claude-code --global
+python install.py --target ./my-skills/convert-anything --force
+python install.py --json                     # output strutturato per gli Agent
+```
+
+Agent supportati: `workbuddy`, `claude-code`, `codex`, `cursor`. Per gli altri usare
+`--target`. Directory predefinite: `.workbuddy-ai/skills/`, `.claude/skills/`,
+`.codex/skills/`, `.agents/skills/`.
+
+Contenuto dello Skill:
+
+| File | Scopo |
+| --- | --- |
+| `SKILL.md` | Trigger, flusso in linguaggio naturale, regole, gestione errori |
+| `references/formats.md` | Elenco formati, ponti tra domini, opzioni dei convertitori |
+| `references/workflows.md` | Ricette per file singoli, lotti, media e archivi |
+| `scripts/convert.py` | Wrapper autonomo che carica il runtime incluso |
+| `scripts/convert_anything/` | Copia del runtime per installazione isolata dello Skill |
+
+Gli Skill usano il caricamento progressivo: l'Agent vede prima solo i metadati di
+`SKILL.md`, carica il corpo al trigger e legge `references/` solo quando servono
+formati o ricette specifici.
+
+## Flusso interno dell'Agent
+
+1. **Rileva**: conferma percorso e formato dell'input; se l'estensione è ambigua usa lo sniffing dei magic byte.
+2. **Instrada**: interroga la catena di convertitori più breve da `SOURCE` a `TARGET`, concatenando formati intermedi se necessario.
+3. **Converti**: esegue la catena con qualità, dimensioni, bitrate, durata, ecc.
+4. **Verifica**: rilegge l'output, conferma che non sia vuoto e sia nel formato corretto, poi riporta percorso, catena ed eventuali passaggi con perdita.
+
+## Formati di output canonici
+
+| Categoria | Formati canonici |
+| --- | --- |
+| Testo / dati | `txt` `md` `html` `xml` `json` `csv` `tsv` `yaml` `ini` `base64` `hex` `url` `log` |
+| Immagine | `png` `jpg` `webp` `bmp` `gif` `tiff` `ico` `svg` `pdf` |
+| Audio | `mp3` `wav` `flac` `aac` `m4a` `ogg` `opus` `wma` `aiff` |
+| Video | `mp4` `mkv` `webm` `avi` `mov` `flv` `wmv` |
+| Archivio | `zip` `tar` `tar.gz` `gz`, directory |
+
+1.000+ alias di input (per esempio `jpeg`, `tif`, `mk3d`, `apng`, `flac`, `docx`,
+`bashrc`, `h265`, `matroska`) vengono normalizzati a questi formati canonici prima
+del routing. In questo modo si accettano molti nomi di formati reali senza far
+crescere incontrollatamente il grafo di routing.
+
+## Livello di esecuzione interno
+
+```bash
+python -m pip install -e .
+python -m convert_anything doctor
+```
+
+```bash
+python -m convert_anything convert report.md report.html
+python -m convert_anything convert input.mp4 output.mp3 -o bitrate=192k
+python -m convert_anything convert photo.png photo.jpg -o width=1200 -o quality=85
+python -m convert_anything batch ./in ./out --to webp --recursive
+python -m convert_anything route txt pdf
+python -m convert_anything probe sample.mp4
+```
+
+| Comando | Scopo |
+| --- | --- |
+| `convert INPUT OUTPUT` | Converti; `-f/--from`, `-t/--to`, `-o KEY=VALUE`, `--overwrite`, `--verbose`, `--json` |
+| `probe INPUT` | Ispeziona formato, dimensioni e metadati ffprobe/Pillow |
+| `route SOURCE TARGET` | Mostra la catena di convertitori |
+| `formats` | Elenca formati canonici e motori |
+| `doctor` | Controlla le dipendenze; conta `formats` / `aliases` / `converters` |
+| `batch INPUT_DIR OUTPUT_DIR -t FMT` | Conversione in lotto, `-r` per ricorsiva |
+
+API Python:
+
+```python
+from convert_anything import convert, find_route, probe
+
+result = convert("song.wav", "song.mp3", options={"bitrate": "192k"})
+print(result.chain, result.converters, result.target)
+print([step.label() for step in find_route("json", "png")])
+```
+
+## Estensione
+
+Eredita da `Converter`, dichiara selettori sorgente/destinazione (formato singolo
+come `"mp3"` o un intero gruppo come `"@image"`), costo e dipendenze, implementa
+`run()` e registralo. Il router lo includerà automaticamente:
+
+```python
+from pathlib import Path
+from convert_anything.converters.base import Converter, ConvertContext, register
+
+class MyConverter(Converter):
+    name = "my-converter"
+    sources = frozenset({"txt"})
+    targets = frozenset({"myfmt"})
+    cost = 5
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        target.write_text(source.read_text(encoding="utf-8"), encoding="utf-8")
+
+register(MyConverter())
+```
+
+Aggiungi gli alias di input in `convert_anything/alias_data.py`; dopo modifiche al
+runtime sincronizza la copia inclusa. Vedi [AGENTS.md](../AGENTS.md).
+
+## Test e limiti
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+Dieci test end-to-end coprono testo/dati, Markdown/HTML, rendering del testo,
+immagini e ASCII, audio/video (se ffmpeg è disponibile), andata e ritorno degli
+archivi, routing, convertitori personalizzati e CLI.
+
+- Le conversioni tra domini usano formati intermedi e possono essere con perdita (es. `video → ASCII` conserva solo la struttura di luminanza).
+- 1.000+ si riferisce ai nomi di formati di input riconoscibili; la decodifica effettiva dipende da Pillow / ffmpeg / dipendenze opzionali.
+- La rasterizzazione SVG richiede CairoSVG, l'OCR Tesseract; la rasterizzazione PDF dipende dalla build di ffmpeg.
+- Non sono inclusi modelli di sintesi o riconoscimento vocale; l'estrazione degli archivi rifiuta il path traversal e non esegue file.
+
+</details>
+
+## License
+
+[MIT](../LICENSE)

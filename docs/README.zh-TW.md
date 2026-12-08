@@ -1,0 +1,188 @@
+# convert-anything
+
+<p align="center">
+  <a href="../README.md">English</a> ·
+  <a href="README.zh-CN.md">简体中文</a> ·
+  <b>繁體中文</b> ·
+  <a href="README.ja.md">日本語</a> ·
+  <a href="README.fr.md">Français</a> ·
+  <a href="README.de.md">Deutsch</a> ·
+  <a href="README.it.md">Italiano</a> ·
+  <a href="README.es.md">Español</a>
+</p>
+
+<p align="center"><b>任意格式 → 任意格式。專為 AI Agent 設計的格式轉換 Skill。</b></p>
+
+<p align="center">可辨識 <b>1000+ 種格式／副檔名／容器名稱</b>，涵蓋文字、圖片、音訊、影片與壓縮檔；在本機執行，不下傳檔案。</p>
+
+## 先把這句話複製給 AI
+
+> 請把 convert-anything skill 安裝到當前 Agent 的 skills 目錄：若工作區有 `install.py` 就執行 `python install.py --json`，否則執行 `npx skills add justjavac/convert-anything`。接著執行 `<skill>/scripts/convert.py doctor` 進行自我檢查，並把安裝路徑與結果告訴我。
+
+安裝完成後，直接用自然語言下指令即可：
+
+> 把 `./assets/logo.svg` 轉成 512×512 的 PNG，背景保持透明。
+
+> 把 `interview.mp4` 的人聲抽成 192 kbps 的 mp3，再產生一張波形圖。
+
+> 把 `data/` 目錄下所有 CSV 轉成 JSON，保留原本的子目錄結構。
+
+> `report.md` 能變成 PDF 嗎？如果不能，告訴我中間會經過哪些格式。
+
+不需要記指令、參數或格式別名。Agent 會自行辨識輸入、規劃轉換鏈、執行並驗證結果。
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/conversion-pipeline-dark.svg">
+    <img src="assets/conversion-pipeline-light.svg" alt="Agent 驅動的轉換流程：輸入 → 格式辨識 → 成本路由 → 轉換引擎 → 已驗證輸出">
+  </picture>
+</p>
+
+## 它能做什麼
+
+- **任意格式互轉**：文字／資料、圖片、音訊、影片、壓縮檔之間互相轉換，必要時自動串接中間格式。
+- **辨識範圍**：1000+ 個真實副檔名、編碼器名稱與容器格式（含 ffmpeg demuxer 名稱）；路由層保留 43 種標準輸出格式，由 17 個轉換器執行。
+- **跨類別橋接**：文字 → 圖片／SVG／PDF；圖片 → ASCII／選用 OCR；影片 → 音訊／單帧／GIF；音訊 → 波形圖；目錄 ↔ 壓縮檔。
+- **失敗也說清楚**：明確區分「不支援」「缺少依賴」「編碼失敗」，並給出下一步建議。
+
+---
+
+<details>
+<summary><b>以下是實作細節，一般使用者不必繼續閱讀</b></summary>
+
+## 安裝與啟用
+
+Skill 內建完整 Python 執行環境（`scripts/convert_anything/`）。透過 `npx skills add`
+安裝後即可使用，不需要先 `pip install` 本專案。核心外部依賴是 Pillow 與 ffmpeg；
+SVG 柵格化與 OCR 分別需要選用的 CairoSVG 與 Tesseract。缺少依賴時，`doctor`
+會給出提示。
+
+```bash
+npx skills add justjavac/convert-anything
+```
+
+也可使用 repository 根目錄的跨平台安裝腳本：
+
+```bash
+python install.py                            # 自動偵測 Agent，安裝到當前專案
+python install.py --agent claude-code --global
+python install.py --target ./my-skills/convert-anything --force
+python install.py --json                     # 給 Agent 讀取結構化結果
+```
+
+支援 `workbuddy`、`claude-code`、`codex`、`cursor`；其他 Agent 可用 `--target`
+指定任意目錄。預設路徑分別為 `.workbuddy-ai/skills/`、`.claude/skills/`、
+`.codex/skills/`、`.agents/skills/`。
+
+Skill 套件內容：
+
+| 檔案 | 用途 |
+| --- | --- |
+| `SKILL.md` | 觸發條件、自然語言工作流程、規則與錯誤處理 |
+| `references/formats.md` | 格式清單、跨領域橋接、轉換選項 |
+| `references/workflows.md` | 單檔、批次、影音與壓縮檔配方 |
+| `scripts/convert.py` | 自包含包裝腳本，載入內建執行環境 |
+| `scripts/convert_anything/` | 執行環境副本，確保單獨安裝 skill 也能使用 |
+
+Skill 採用漸進式載入：Agent 一開始只讀取 `SKILL.md` 中繼資料，觸發後才載入本文，
+需要特定格式或配方時才讀取 `references/`。
+
+## Agent 內部工作流程
+
+1. **偵測**：確認輸入路徑與格式，副檔名不明時改用魔數嗅探。
+2. **路由**：查詢 `SOURCE → TARGET` 的最短轉換器鏈，必要時串接中間格式。
+3. **轉換**：依 Chain 執行，傳入品質、尺寸、位元率、時長等選項。
+4. **驗證**：回讀輸出，確認非空且格式正確，再回報路徑、轉換鏈與有損步驟。
+
+## 標準輸出格式
+
+| 類別 | 標準格式 |
+| --- | --- |
+| 文字／資料 | `txt` `md` `html` `xml` `json` `csv` `tsv` `yaml` `ini` `base64` `hex` `url` `log` |
+| 圖片 | `png` `jpg` `webp` `bmp` `gif` `tiff` `ico` `svg` `pdf` |
+| 音訊 | `mp3` `wav` `flac` `aac` `m4a` `ogg` `opus` `wma` `aiff` |
+| 影片 | `mp4` `mkv` `webm` `avi` `mov` `flv` `wmv` |
+| 壓縮檔 | `zip` `tar` `tar.gz` `gz`、目錄 |
+
+1000+ 個輸入別名（例如 `jpeg`、`tif`、`mk3d`、`apng`、`flac`、`docx`、
+`bashrc`、`h265`、`matroska`）會先正規化為上述標準格式再進入路由圖。
+如此一來可接受大量真實格式名稱，又不致讓路由圖無限制膨脹。
+
+## 底層執行層（手動使用或除錯）
+
+```bash
+python -m pip install -e .
+python -m convert_anything doctor
+```
+
+```bash
+python -m convert_anything convert report.md report.html
+python -m convert_anything convert input.mp4 output.mp3 -o bitrate=192k
+python -m convert_anything convert photo.png photo.jpg -o width=1200 -o quality=85
+python -m convert_anything batch ./in ./out --to webp --recursive
+python -m convert_anything route txt pdf
+python -m convert_anything probe sample.mp4
+```
+
+| 指令 | 用途 |
+| --- | --- |
+| `convert INPUT OUTPUT` | 轉換；支援 `-f/--from`、`-t/--to`、`-o KEY=VALUE`、`--overwrite`、`--verbose`、`--json` |
+| `probe INPUT` | 嗅探格式、大小與 ffprobe/Pillow 中繼資料 |
+| `route SOURCE TARGET` | 列印轉換器鏈 |
+| `formats` | 列出標準格式與引擎 |
+| `doctor` | 檢查依賴；回報 `formats` / `aliases` / `converters` 數量 |
+| `batch INPUT_DIR OUTPUT_DIR -t FMT` | 批次轉換，`-r` 表示遞迴 |
+
+Python API：
+
+```python
+from convert_anything import convert, find_route, probe
+
+result = convert("song.wav", "song.mp3", options={"bitrate": "192k"})
+print(result.chain, result.converters, result.target)
+print([step.label() for step in find_route("json", "png")])
+```
+
+## 擴充能力
+
+繼承 `Converter`，宣告來源／目標 selector（單一格式如 `"mp3"`，或整個群組如 `"@image"`）、
+成本與依賴，實作 `run()` 後註冊即可；路由器會自動把它納入多步驟鏈：
+
+```python
+from pathlib import Path
+from convert_anything.converters.base import Converter, ConvertContext, register
+
+class MyConverter(Converter):
+    name = "my-converter"
+    sources = frozenset({"txt"})
+    targets = frozenset({"myfmt"})
+    cost = 5
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        target.write_text(source.read_text(encoding="utf-8"), encoding="utf-8")
+
+register(MyConverter())
+```
+
+新增輸入別名請編輯 `convert_anything/alias_data.py`；修改執行環境程式碼後請同步內建副本。
+詳細約定見 [AGENTS.md](../AGENTS.md)。
+
+## 測試與限制
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+10 個端到端測試涵蓋文字／資料互轉、Markdown/HTML、文字渲染、圖片轉換與 ASCII 化、
+音訊／影片轉換（有 ffmpeg 時）、壓縮檔往返、路由、自訂轉換器與 CLI。
+
+- 跨領域轉換依賴中間格式，可能有損（例如 `video → ASCII` 只保留亮度結構）。
+- 1000+ 指的是可辨識的輸入格式名稱；實際解碼能力取決於 Pillow／ffmpeg／選用依賴。
+- SVG 柵格化需要 CairoSVG；OCR 需要本機 Tesseract；PDF 柵格化取決於 ffmpeg 建置。
+- 不提供語音合成或語音辨識模型；解壓縮會拒絕路徑遍歷，且不會執行壓縮檔內的檔案。
+
+</details>
+
+## License
+
+[MIT](../LICENSE)

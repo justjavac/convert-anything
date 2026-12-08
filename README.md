@@ -1,103 +1,116 @@
 # convert-anything
 
-<p align="center"><b>任意格式 → 任意格式。一个给 AI Agent 用的格式转换 Skill。</b></p>
+<p align="center">
+  <b>English</b> ·
+  <a href="docs/README.zh-CN.md">简体中文</a> ·
+  <a href="docs/README.zh-TW.md">繁體中文</a> ·
+  <a href="docs/README.ja.md">日本語</a> ·
+  <a href="docs/README.fr.md">Français</a> ·
+  <a href="docs/README.de.md">Deutsch</a> ·
+  <a href="docs/README.it.md">Italiano</a> ·
+  <a href="docs/README.es.md">Español</a>
+</p>
 
-<p align="center">可识别 <b>1000+ 种格式 / 扩展名 / 容器名</b>，覆盖文本、图片、音频、视频、归档；本地运行，不上传文件。</p>
+<p align="center"><b>Any format → any format. A format-conversion Skill for AI Agents.</b></p>
 
-## 先把这句话复制给 AI
+<p align="center">Recognizes <b>1,000+ formats, extensions and container names</b> across text, images, audio, video and archives. Runs locally; nothing is uploaded.</p>
 
-> 请把 convert-anything skill 安装到当前 Agent 的 skills 目录：若工作区有 `install.py` 就运行 `python install.py --json`，否则运行 `npx skills add justjavac/convert-anything`，然后执行 `<skill>/scripts/convert.py doctor` 自检，并把安装路径与结果告诉我。
+## Give this prompt to your AI first
 
-装好以后，直接说人话就行：
+> Please install the convert-anything skill into the current Agent's skills directory: if `install.py` is present in the workspace, run `python install.py --json`; otherwise run `npx skills add justjavac/convert-anything`. Then run `<skill>/scripts/convert.py doctor` to verify the installation and report the install path and result to me.
 
-> 把 `./assets/logo.svg` 转成 512×512 的 PNG，背景保持透明。
+Once installed, just speak naturally:
 
-> 把 `interview.mp4` 里的人声抽成 192k 的 mp3，再生成一张波形图。
+> Convert `./assets/logo.svg` to a 512×512 PNG with a transparent background.
 
-> 把 `data/` 目录下所有 CSV 转成 JSON，保留原来的子目录结构。
+> Extract the voice from `interview.mp4` as a 192 kbps mp3, then generate a waveform image.
 
-> `report.md` 能变成 PDF 吗？如果不能，告诉我中间会经过哪些格式。
+> Convert every CSV in `data/` to JSON, preserving the original subdirectory structure.
 
-不需要记命令、参数或格式别名。Agent 会自己识别输入、规划转换链、执行并验证结果。
+> Can `report.md` become a PDF? If not, tell me which intermediate formats would be used.
+
+No command syntax, parameters or format aliases to memorize. The Agent detects the input, plans the conversion chain, executes it and verifies the result.
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/conversion-pipeline-dark.svg">
-    <img src="docs/assets/conversion-pipeline-light.svg" alt="Agent 驱动的转换流水线：输入 → 识别格式 → 代价路由 → 转换引擎 → 已验证输出">
+    <img src="docs/assets/conversion-pipeline-light.svg" alt="Agent-driven conversion pipeline: input → format detection → cost-based routing → conversion engines → verified output">
   </picture>
 </p>
 
-## 它能做什么
+## What it does
 
-- **任意格式互转**：文本 / 数据、图片、音频、视频、压缩包之间互相转换，必要时自动走多步中间格式。
-- **识别范围**：1000+ 种真实扩展名、编码器名称和容器格式（含 ffmpeg 的 demuxer 名称）；路由层保留 43 种规范输出格式，由 17 个转换器执行。
-- **跨类别桥接**：文本 → 图片 / SVG / PDF；图片 → ASCII / 可选 OCR；视频 → 音频 / 单帧 / GIF；音频 → 波形图；目录 ↔ 压缩包。
-- **失败也说清楚**：明确区分「不支持」「缺依赖」「编码失败」，并给出下一步建议。
+- **Any-to-any conversion**: text/data, images, audio, video and archives, automatically chaining intermediate formats when needed.
+- **Recognition scope**: 1,000+ real extensions, codec names and container formats (including ffmpeg demuxer names); the router keeps 43 canonical output formats executed by 17 converters.
+- **Cross-domain bridges**: text → image / SVG / PDF; image → ASCII / optional OCR; video → audio / frame / GIF; audio → waveform; directory ↔ archive.
+- **Clear failures**: distinguishes unsupported formats, missing dependencies and encoding failures, with next-step advice.
 
 ---
 
 <details>
-<summary><b>下面是要了解实现细节的人看的，普通用户不用继续读</b></summary>
+<summary><b>The rest is for readers who want implementation details; regular users can stop here</b></summary>
 
-## 安装与启用
+## Installation
 
-Skill 自带完整 Python 运行时（`scripts/convert_anything/`），通过 `npx skills add`
-安装后即可使用，不需要先 `pip install` 本项目。核心外部依赖是 Pillow 与 ffmpeg；
-SVG 栅格化和 OCR 分别需要可选的 CairoSVG 与 Tesseract。缺失时 Agent 会通过
-`doctor` 给出提示。
+The Skill ships a complete Python runtime (`scripts/convert_anything/`). After
+`npx skills add`, it works without installing this project with pip. The core
+external dependencies are Pillow and ffmpeg; SVG rasterization and OCR need
+optional CairoSVG and Tesseract. Missing dependencies are reported by `doctor`.
 
 ```bash
 npx skills add justjavac/convert-anything
 ```
 
-也可使用仓库根目录的跨平台安装脚本：
+A cross-platform installer is also provided at the repository root:
 
 ```bash
-python install.py                            # 自动识别 Agent，安装到当前项目
+python install.py                            # auto-detect the Agent, project scope
 python install.py --agent claude-code --global
 python install.py --target ./my-skills/convert-anything --force
-python install.py --json                     # 给 Agent 读取的结构化结果
+python install.py --json                     # structured output for Agents
 ```
 
-支持 `workbuddy`、`claude-code`、`codex`、`cursor`；其他 Agent 用 `--target`
-指定任意目录。默认安装路径分别为 `.workbuddy-ai/skills/`、`.claude/skills/`、
-`.codex/skills/`、`.agents/skills/`。
+Supported Agents: `workbuddy`, `claude-code`, `codex`, `cursor`. Use `--target`
+for any other Agent. Default directories: `.workbuddy-ai/skills/`,
+`.claude/skills/`, `.codex/skills/`, `.agents/skills/`.
 
-Skill 包内容：
+Skill package:
 
-| 文件 | 作用 |
+| File | Purpose |
 | --- | --- |
-| `SKILL.md` | 触发条件、自然语言工作流、规则与错误处理 |
-| `references/formats.md` | 格式别名、跨领域桥接、可用转换选项 |
-| `references/workflows.md` | 单文件、批量、音视频、归档等详细配方 |
-| `scripts/convert.py` | 自包含包装脚本，加载内置运行时并转发参数 |
-| `scripts/convert_anything/` | 完整运行时副本，保证单独安装 skill 后即可使用 |
+| `SKILL.md` | Triggers, natural-language workflow, rules and error handling |
+| `references/formats.md` | Format list, cross-domain bridges and converter options |
+| `references/workflows.md` | Recipes for single files, batches, media and archives |
+| `scripts/convert.py` | Self-contained wrapper that loads the bundled runtime |
+| `scripts/convert_anything/` | Runtime copy so a standalone skill install works |
 
-Skill 采用渐进加载：Agent 平时只读取 `SKILL.md` 的元数据，触发后才加载正文，
-需要具体格式或配方时再读取 `references/`，避免占用上下文。
+Skills use progressive loading: the Agent sees only `SKILL.md` metadata first,
+loads the body on trigger, and reads `references/` only when specific formats or
+recipes are needed.
 
-## Agent 内部工作流
+## Agent workflow
 
-1. **探测**：确认输入路径与格式，扩展名不明确时用魔数嗅探。
-2. **路由**：查询 `SOURCE → TARGET` 的最短转换器链，必要时串联中间格式。
-3. **转换**：按链调用本地引擎，传入质量、尺寸、码率、时长等选项。
-4. **验证**：回读输出，确认非空且格式正确，再报告路径、链路与有损步骤。
+1. **Detect**: confirm the input path and format, using magic-byte sniffing when the extension is ambiguous.
+2. **Route**: query the shortest converter chain from `SOURCE` to `TARGET`, chaining intermediate formats when needed.
+3. **Convert**: run the chain with quality, size, bitrate, duration and other options.
+4. **Verify**: re-read the output, confirm it is non-empty and correctly formatted, then report the path, chain and any lossy step.
 
-## 规范输出格式
+## Canonical output formats
 
-| 类别 | 规范格式 |
+| Category | Canonical formats |
 | --- | --- |
-| 文本 / 数据 | `txt` `md` `html` `xml` `json` `csv` `tsv` `yaml` `ini` `base64` `hex` `url` `log` |
-| 图片 | `png` `jpg` `webp` `bmp` `gif` `tiff` `ico` `svg` `pdf` |
-| 音频 | `mp3` `wav` `flac` `aac` `m4a` `ogg` `opus` `wma` `aiff` |
-| 视频 | `mp4` `mkv` `webm` `avi` `mov` `flv` `wmv` |
-| 归档 | `zip` `tar` `tar.gz` `gz`、目录 |
+| Text / data | `txt` `md` `html` `xml` `json` `csv` `tsv` `yaml` `ini` `base64` `hex` `url` `log` |
+| Image | `png` `jpg` `webp` `bmp` `gif` `tiff` `ico` `svg` `pdf` |
+| Audio | `mp3` `wav` `flac` `aac` `m4a` `ogg` `opus` `wma` `aiff` |
+| Video | `mp4` `mkv` `webm` `avi` `mov` `flv` `wmv` |
+| Archive | `zip` `tar` `tar.gz` `gz`, directories |
 
-1000+ 种输入别名（例如 `jpeg`、`tif`、`mk3d`、`apng`、`flac`、`docx`、
-`bashrc`、`h265`、`matroska`）会先归一化到上述规范格式，再进入路由图。
-这样既能接受海量真实格式名，又不会让路由图膨胀到不可维护。
+1,000+ input aliases (for example `jpeg`, `tif`, `mk3d`, `apng`, `flac`, `docx`,
+`bashrc`, `h265`, `matroska`) normalize to these canonical formats before
+routing. This accepts a wide range of real format names without expanding the
+routing graph uncontrollably.
 
-## 底层执行层（手动使用或调试）
+## Under the hood
 
 ```bash
 python -m pip install -e .
@@ -113,16 +126,16 @@ python -m convert_anything route txt pdf
 python -m convert_anything probe sample.mp4
 ```
 
-| 命令 | 作用 |
+| Command | Purpose |
 | --- | --- |
-| `convert INPUT OUTPUT` | 转换；支持 `-f/--from`、`-t/--to`、`-o KEY=VALUE`、`--overwrite`、`--verbose`、`--json` |
-| `probe INPUT` | 嗅探格式、大小与 ffprobe/Pillow 元数据 |
-| `route SOURCE TARGET` | 打印转换器链 |
-| `formats` | 列出规范格式与引擎 |
-| `doctor` | 检查依赖并给出安装提示；报告 `formats` / `aliases` / `converters` 数量 |
-| `batch INPUT_DIR OUTPUT_DIR -t FMT` | 批量转换，`-r` 递归 |
+| `convert INPUT OUTPUT` | Convert; supports `-f/--from`, `-t/--to`, `-o KEY=VALUE`, `--overwrite`, `--verbose`, `--json` |
+| `probe INPUT` | Inspect format, size and ffprobe/Pillow metadata |
+| `route SOURCE TARGET` | Print the converter chain |
+| `formats` | List canonical formats and engines |
+| `doctor` | Check dependencies; report `formats` / `aliases` / `converters` counts |
+| `batch INPUT_DIR OUTPUT_DIR -t FMT` | Batch conversion, `-r` for recursive |
 
-Python 调用：
+Python API:
 
 ```python
 from convert_anything import convert, find_route, probe
@@ -132,10 +145,11 @@ print(result.chain, result.converters, result.target)
 print([step.label() for step in find_route("json", "png")])
 ```
 
-## 扩展能力
+## Extending
 
-继承 `Converter`，声明来源/目标 selector（单格式如 `"mp3"`，整组如 `"@image"`）、
-代价与依赖，实现 `run()` 后注册即可；路由器会自动把它纳入多步链：
+Subclass `Converter`, declare source/target selectors (a single format like
+`"mp3"` or a whole group like `"@image"`), cost and dependencies, implement
+`run()` and register it. The router picks it up automatically:
 
 ```python
 from pathlib import Path
@@ -153,22 +167,23 @@ class MyConverter(Converter):
 register(MyConverter())
 ```
 
-新增输入别名请编辑 `convert_anything/alias_data.py`；修改运行时代码后需同步内置
-副本。详细约定见 [AGENTS.md](AGENTS.md)。
+Add input aliases in `convert_anything/alias_data.py`; after changing runtime
+code, sync the bundled copy. See [AGENTS.md](AGENTS.md) for conventions.
 
-## 测试与限制
+## Tests and limitations
 
 ```bash
 python -m unittest discover -s tests -v
 ```
 
-9 个端到端用例覆盖文本/数据互转、Markdown/HTML、文本渲染、图像转换与 ASCII 化、
-音频/视频转换（依赖 ffmpeg 时）、归档往返、路由与 CLI。
+Ten end-to-end tests cover text/data conversion, Markdown/HTML, text rendering,
+image conversion and ASCII output, audio/video conversion (when ffmpeg is
+available), archive round-trips, routing, custom converters and the CLI.
 
-- 跨领域转换依赖中间格式，可能有损（例如 `视频 → ASCII` 只保留亮度结构）。
-- 1000+ 是**可识别的输入格式名**；实际解码能力取决于 Pillow / ffmpeg / 可选依赖。
-- SVG 栅格化需要 CairoSVG；OCR 需要本机 Tesseract；PDF 栅格化取决于 ffmpeg 构建。
-- 不提供语音合成或语音识别模型；归档解压会拒绝路径越界成员，且不执行归档内文件。
+- Cross-domain conversions use intermediate formats and may be lossy (for example `video → ASCII` keeps only luminance structure).
+- 1,000+ refers to recognizable input format names; actual decoding depends on Pillow / ffmpeg / optional dependencies.
+- SVG rasterization requires CairoSVG; OCR requires Tesseract; PDF rasterization depends on the ffmpeg build.
+- No speech synthesis or recognition models are included; archive extraction rejects path traversal and never executes archived files.
 
 </details>
 
