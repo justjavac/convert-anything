@@ -104,9 +104,9 @@ by converters that do not use them.
 - PDF rasterization depends on the ffmpeg build having a PDF decoder.
 - `pdf → txt/md` reports a `no extractable text layer` note when the PDF is
   scanned; rasterize it to an image and use OCR for those documents.
-- Image → video produces a silent clip. Audio cannot be produced from an image
-  or from text, so `png → mp3` and `txt → mp3` are advertised by `route` but
-  fail at runtime; use a real audio or video source.
+- Image → video produces a silent clip. Audio cannot come from an image or text
+  source, so `png → mp3` and `txt → mp3` are rejected at routing time with a
+  "silent video" reason; use an audio or video input.
 - Office/ODF/EPUB/RTF/notebook/FB2 extraction reads text and tables only; visual
   layout, images and formulas are not preserved. RTF parsing handles common
   control words and code pages, not embedded objects.

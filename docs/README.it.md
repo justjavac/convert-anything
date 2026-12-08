@@ -180,7 +180,7 @@ runtime sincronizza la copia inclusa. Vedi [AGENTS.md](../AGENTS.md).
 python -m unittest discover -s tests -v
 ```
 
-Ventotto test end-to-end coprono testo/dati, Markdown/HTML, rendering del testo,
+Trenta test end-to-end coprono testo/dati, Markdown/HTML, rendering del testo,
 immagini e ASCII, audio/video (se ffmpeg è disponibile), estrazione di testo da
 documenti e PDF, conversione dei sottotitoli, andata e ritorno di archivi e
 compressione di singoli file (inclusi 7z, bz2, xz), rasterizzazione SVG, routing,

@@ -180,7 +180,7 @@ code, sync the bundled copy. See [AGENTS.md](AGENTS.md) for conventions.
 python -m unittest discover -s tests -v
 ```
 
-Twenty-eight end-to-end tests cover text/data conversion, Markdown/HTML, text
+Thirty end-to-end tests cover text/data conversion, Markdown/HTML, text
 rendering, image conversion and ASCII output, audio/video conversion (when
 ffmpeg is available), document/PDF text extraction, subtitle round-trips,
 archive and single-file compression round-trips (including 7z, bz2 and xz),

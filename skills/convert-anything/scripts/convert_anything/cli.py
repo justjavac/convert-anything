@@ -78,6 +78,7 @@ def build_parser() -> argparse.ArgumentParser:
     batch.add_argument("-o", "--option", action="append")
     batch.add_argument("-r", "--recursive", action="store_true")
     batch.add_argument("--overwrite", action="store_true")
+    batch.add_argument("--fail-fast", action="store_true", help="Stop at the first failing file")
     batch.add_argument("--json", action="store_true")
 
     return parser
@@ -137,7 +138,7 @@ def main(argv: list[str] | None = None) -> int:
                 for hint in report["hints"]:
                     print("hint: " + hint)
         elif args.command == "batch":
-            results = core.batch_convert(
+            report = core.batch_convert(
                 args.input_dir,
                 args.output_dir,
                 args.target_format,
@@ -145,11 +146,16 @@ def main(argv: list[str] | None = None) -> int:
                 options=_parse_options(args.option),
                 recursive=args.recursive,
                 overwrite=args.overwrite,
+                fail_fast=args.fail_fast,
             )
             if args.json:
-                _emit([item.to_dict() for item in results], True, "")
+                _emit(report.to_dict(), True, "")
             else:
-                print(f"Converted {len(results)} file(s) to {args.target_format}")
+                print(f"Converted {len(report.results)} file(s) to {args.target_format}")
+                for failure in report.failures:
+                    print(f"failed: {failure.source}: {failure.error}", file=sys.stderr)
+            if report.failures:
+                return 1
     except (ConvertError, RuntimeError, ValueError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1

@@ -93,7 +93,9 @@ request into engine calls internally and report the outcome in plain language.
 3. **Plan**: inspect the chain with `route SOURCE TARGET`. Expect multiple
    steps; explain them when the user asks how the conversion works.
 4. **Execute**: run `convert` with `-o KEY=VALUE` options for quality, size,
-   bitrate, duration and similar parameters. Use `batch` for directories.
+   bitrate, duration and similar parameters. Use `batch` for directories; it
+   attempts every file, reports per-file failures and exits non-zero if any
+   failed. Relay both the failures and the outputs already written.
 5. **Verify**: probe the output, confirm it is non-empty and matches the target
    format. Spot-check text content or media metadata.
 6. **Report**: state the output path, the chain used and any lossy intermediate

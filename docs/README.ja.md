@@ -176,7 +176,7 @@ register(MyConverter())
 python -m unittest discover -s tests -v
 ```
 
-28 の End-to-End テストがテキスト／データ相互変換、Markdown/HTML、テキスト描画、
+30 の End-to-End テストがテキスト／データ相互変換、Markdown/HTML、テキスト描画、
 画像変換と ASCII 化、音声／動画変換（ffmpeg がある場合）、ドキュメントと PDF のテキスト抽出、
 字幕の相互変換、アーカイブと単一ファイル圧縮の往復（7z、bz2、xz を含む）、
 SVG ラスタライズ、ルーティング、カスタムコンバーター、CLI をカバーします。

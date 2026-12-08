@@ -8,15 +8,23 @@ class ConvertError(Exception):
 class UnsupportedConversion(ConvertError):
     """No converter chain exists between the requested formats."""
 
-    def __init__(self, source: str, target: str, suggestions: list[str] | None = None):
+    def __init__(
+        self,
+        source: str,
+        target: str,
+        suggestions: list[str] | None = None,
+        reason: str | None = None,
+    ):
         self.source = source
         self.target = target
         self.suggestions = suggestions or []
+        self.reason = reason
+        detail = f" {reason}" if reason else ""
         hint = ""
         if self.suggestions:
             hint = " Reachable targets from this source: " + ", ".join(self.suggestions) + "."
         super().__init__(
-            f"No conversion route from '{source}' to '{target}'.{hint} "
+            f"No conversion route from '{source}' to '{target}'.{detail}{hint} "
             f"Use 'convert-anything route {source} {target}' to inspect, or "
             f"'convert-anything formats' to list supported formats."
         )

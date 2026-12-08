@@ -176,7 +176,7 @@ register(MyConverter())
 python -m unittest discover -s tests -v
 ```
 
-28 个端到端用例覆盖文本/数据互转、Markdown/HTML、文本渲染、图像转换与 ASCII 化、
+30 个端到端用例覆盖文本/数据互转、Markdown/HTML、文本渲染、图像转换与 ASCII 化、
 音频/视频转换（依赖 ffmpeg 时）、文档与 PDF 文本抽取、字幕互转、归档与单文件压缩往返
 （含 7z、bz2、xz）、SVG 栅格化、路由、自定义转换器与 CLI。
 

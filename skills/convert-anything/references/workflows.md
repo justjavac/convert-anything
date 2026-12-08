@@ -16,11 +16,12 @@ the routed format, not the file name, drives the converter.
 
 ## 2. Batch conversion
 
-Use `batch <input_dir> <output_dir> --to <fmt> [-r] [-o KEY=VALUE]`.
-Relative paths are preserved inside the output directory. Inspect the JSON list
-of results when automating; each entry contains `chain`, `converters`, `target`
-and `notes`. A batch stops at the first failing file: outputs produced before
-the failure remain on disk, so report both the error and the completed files.
+Use `batch <input_dir> <output_dir> --to <fmt> [-r] [-o KEY=VALUE] [--fail-fast]`.
+Relative paths are preserved inside the output directory. Every file is
+attempted independently: `--json` returns `{"converted", "failed", "results",
+"failures"}`, and the command exits non-zero when any file failed. Report the
+failed paths and the completed outputs together; `--fail-fast` restores
+stop-at-first-error behaviour.
 
 ## 3. Audio and video
 

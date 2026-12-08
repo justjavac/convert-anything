@@ -176,7 +176,7 @@ register(MyConverter())
 python -m unittest discover -s tests -v
 ```
 
-28 個端到端測試涵蓋文字／資料互轉、Markdown/HTML、文字渲染、圖片轉換與 ASCII 化、
+30 個端到端測試涵蓋文字／資料互轉、Markdown/HTML、文字渲染、圖片轉換與 ASCII 化、
 音訊／影片轉換（有 ffmpeg 時）、文件與 PDF 文字擷取、字幕互轉、壓縮檔與單檔壓縮往返
 （含 7z、bz2、xz）、SVG 柵格化、路由、自訂轉換器與 CLI。
 

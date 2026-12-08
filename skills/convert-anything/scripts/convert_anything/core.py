@@ -56,6 +56,33 @@ class ConversionResult:
         }
 
 
+@dataclass
+class BatchFailure:
+    """One file that failed inside a batch run."""
+
+    source: Path
+    error: str
+
+    def to_dict(self) -> dict[str, str]:
+        return {"source": str(self.source), "error": self.error}
+
+
+@dataclass
+class BatchReport:
+    """Collected outcome of a batch run: successes and per-file failures."""
+
+    results: list[ConversionResult] = field(default_factory=list)
+    failures: list[BatchFailure] = field(default_factory=list)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "converted": len(self.results),
+            "failed": len(self.failures),
+            "results": [result.to_dict() for result in self.results],
+            "failures": [failure.to_dict() for failure in self.failures],
+        }
+
+
 @dataclass(frozen=True)
 class RouteStep:
     source_format: str
@@ -143,6 +170,20 @@ def find_route(
         path.append(RouteStep(parent, cursor, converter))
         cursor = parent
     path.reverse()
+    if group_of(target_format) == "audio" and any(
+        step.converter.name == "ffmpeg-image-to-video" for step in path
+    ):
+        # An image or text source can only reach audio through a silent clip.
+        reachable = sorted({item[0] for item in graph[source_format]})
+        raise UnsupportedConversion(
+            source_format,
+            target_format,
+            reachable[:18],
+            reason=(
+                "Audio cannot be produced from an image or text source: the only "
+                "chain renders a silent video clip. Provide an audio or video input."
+            ),
+        )
     return path
 
 
@@ -340,29 +381,39 @@ def batch_convert(
     options: dict[str, str] | None = None,
     recursive: bool = False,
     overwrite: bool = False,
-) -> list[ConversionResult]:
-    """Convert every input file in a directory to one target format."""
+    fail_fast: bool = False,
+) -> BatchReport:
+    """Convert every input file in a directory to one target format.
+
+    Failures are collected per file so one bad input does not discard the work
+    already done. Set ``fail_fast`` to stop at the first error instead.
+    """
     root = Path(input_dir)
     out_root = Path(output_dir)
     if not root.is_dir():
         raise ConvertError(f"Input is not a directory: {root}")
     out_root.mkdir(parents=True, exist_ok=True)
     pattern = "**/*" if recursive else "*"
-    results: list[ConversionResult] = []
+    report = BatchReport()
     for item in sorted(root.glob(pattern)):
         if not item.is_file():
             continue
         relative = item.relative_to(root).with_suffix("." + normalize(target_format))
         destination = out_root / relative
         destination.parent.mkdir(parents=True, exist_ok=True)
-        results.append(
-            convert(
-                item,
-                destination,
-                source_format=source_format,
-                target_format=target_format,
-                options=options,
-                overwrite=overwrite,
+        try:
+            report.results.append(
+                convert(
+                    item,
+                    destination,
+                    source_format=source_format,
+                    target_format=target_format,
+                    options=options,
+                    overwrite=overwrite,
+                )
             )
-        )
-    return results
+        except (ConvertError, OSError) as exc:
+            report.failures.append(BatchFailure(item, str(exc)))
+            if fail_fast:
+                break
+    return report
