@@ -1,0 +1,67 @@
+# Detailed workflows
+
+## 1. Single-file conversion
+
+1. Verify the input exists: `probe <input> --json`.
+2. Check the route: `route <src_fmt> <dst_fmt>`.
+3. Convert:
+   `convert <input> <output> -o KEY=VALUE`.
+4. Verify: `probe <output> --json`; for text, read a few lines; for media,
+   confirm `media` metadata exists; for archives, list entries.
+
+Select `--to` explicitly when the output path has no extension. The CLI rejects
+an output extension that disagrees with `--to`.
+
+## 2. Batch conversion
+
+Use `batch <input_dir> <output_dir> --to <fmt> [-r] [-o KEY=VALUE]`.
+Relative paths are preserved inside the output directory. Inspect the JSON list
+of results when automating; each entry contains `chain`, `converters`, `target`
+and `notes`.
+
+## 3. Audio and video
+
+- Extract audio: `convert clip.mp4 song.mp3 -o bitrate=192k`.
+- Extract one frame: `convert clip.mp4 frame.png -o time=1.5`.
+- Render a GIF: `convert clip.mp4 clip.gif -o duration=2 -o fps=12`.
+- Waveform image: `convert song.mp3 wave.png -o width=1400 -o height=400`.
+- Resize video: `convert input.mkv output.mp4 -o width=1280 -o crf=23`.
+- Still image to clip: `convert poster.png intro.mp4 -o duration=5 -o fps=25`.
+
+ffmpeg must be on PATH. Missing ffmpeg produces a dependency error, not a
+partial file.
+
+## 4. Text, data and documents
+
+- `convert data.json data.csv`, then `convert data.csv data.yaml`.
+- `convert page.html page.md` or `convert notes.md notes.html`.
+- `convert article.txt article.pdf` renders text to PNG before wrapping PDF.
+- Decoding: `convert secret.base64 plain.txt --from base64`.
+- XML bridge: `convert data.json data.xml -o root=catalog`.
+
+## 5. Archives
+
+- `convert folder project.zip` packs a directory.
+- `convert project.zip extracted` extracts into a directory.
+- `convert project.zip project.tar.gz` unpacks then repacks.
+- `convert report.txt report.txt.gz` compresses a single file; note the `.gz`
+  suffix. The extractor reverses it.
+
+Extraction validates member paths and refuses entries outside the destination.
+
+## 6. Failure handling
+
+| Symptom | Action |
+| --- | --- |
+| `Missing dependency 'ffmpeg'` | Run `doctor`, install ffmpeg, ensure it is on PATH |
+| `No conversion route from X to Y` | Run `route X Y --include-unavailable` and `formats`; suggest a reachable target |
+| `ffmpeg failed: ...` | Relay the last lines of captured stderr; check input integrity or codec availability |
+| `Output already exists` | Ask before adding `--overwrite` |
+| `Output extension does not match target format` | Correct the extension or pass a matching `--to` |
+| Empty or corrupt output | Re-run with `--verbose`, inspect each chain step |
+
+## 7. Verification standard
+
+A conversion is complete only when the output exists, is non-empty, and its
+format probe matches the requested format. For lossy chains, state the
+intermediate formats in the final report.

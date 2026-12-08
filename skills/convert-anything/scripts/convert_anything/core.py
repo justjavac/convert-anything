@@ -1,0 +1,358 @@
+"""Routing and public API for convert-anything."""
+
+from __future__ import annotations
+
+import heapq
+import json
+import shutil
+import subprocess
+import tempfile
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from . import deps
+from .converters.base import (
+    ConvertContext,
+    Converter,
+    all_converters,
+    direct_converters,
+    ensure_loaded,
+)
+from .errors import ConvertError, MissingDependency, UnsupportedConversion
+from .formats import (
+    ALIASES,
+    ALL_FORMATS,
+    ENGINE_BY_GROUP,
+    GROUPS,
+    detect,
+    group_of,
+    normalize,
+    suffix_of,
+)
+
+
+@dataclass
+class ConversionResult:
+    """Description of a completed conversion."""
+
+    source: Path
+    target: Path
+    source_format: str
+    target_format: str
+    chain: list[str] = field(default_factory=list)
+    converters: list[str] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "source": str(self.source),
+            "target": str(self.target),
+            "source_format": self.source_format,
+            "target_format": self.target_format,
+            "chain": self.chain,
+            "converters": self.converters,
+            "notes": self.notes,
+        }
+
+
+@dataclass(frozen=True)
+class RouteStep:
+    source_format: str
+    target_format: str
+    converter: Converter
+
+    def label(self) -> str:
+        return f"{self.source_format} -> {self.converter.name} -> {self.target_format}"
+
+
+def _usable_converters(include_unavailable: bool) -> list[Converter]:
+    ensure_loaded()
+    if include_unavailable:
+        return list(all_converters())
+    return [converter for converter in all_converters() if converter.available()]
+
+
+def _edges(converters: list[Converter]) -> dict[str, list[tuple[str, int, Converter]]]:
+    graph: dict[str, list[tuple[str, int, Converter]]] = {fmt: [] for fmt in ALL_FORMATS}
+    graph.setdefault("dir", [])
+    def ordered(formats: set[str]) -> list[str]:
+        # Prefer png as an intermediate; keep the rest deterministic.
+        return sorted(formats, key=lambda item: (item != "png", item))
+
+    for converter in converters:
+        for source in ordered(converter.source_formats()):
+            for target in ordered(converter.target_formats()):
+                if source == target:
+                    continue
+                graph.setdefault(source, []).append((target, converter.cost, converter))
+    return graph
+
+
+def find_route(
+    source_format: str,
+    target_format: str,
+    *,
+    include_unavailable: bool = False,
+) -> list[RouteStep]:
+    """Find the cheapest chain of converters between two formats.
+
+    Uses Dijkstra over format-level edges derived from the converter registry.
+    Returns an empty list when source and target are identical, and raises
+    :class:`UnsupportedConversion` when no chain exists.
+    """
+    source_format = normalize(source_format)
+    target_format = normalize(target_format)
+    if source_format == target_format:
+        return []
+    converters = _usable_converters(include_unavailable)
+    graph = _edges(converters)
+    if source_format not in graph or target_format not in graph:
+        raise UnsupportedConversion(source_format, target_format)
+
+    from itertools import count
+
+    distances: dict[str, float] = {source_format: 0.0}
+    previous: dict[str, tuple[str, Converter]] = {}
+    tie_breaker = count()
+    queue: list[tuple[float, int, str]] = [(0.0, next(tie_breaker), source_format)]
+    while queue:
+        cost, _, current = heapq.heappop(queue)
+        if cost > distances.get(current, float("inf")):
+            continue
+        if current == target_format:
+            break
+        for neighbor, weight, converter in graph.get(current, []):
+            candidate = cost + weight
+            if candidate < distances.get(neighbor, float("inf")):
+                distances[neighbor] = candidate
+                previous[neighbor] = (current, converter)
+                heapq.heappush(queue, (candidate, next(tie_breaker), neighbor))
+
+    if target_format not in previous:
+        reachable = sorted({step[0] for step in graph[source_format]})
+        raise UnsupportedConversion(source_format, target_format, reachable[:18])
+
+    path: list[RouteStep] = []
+    cursor = target_format
+    while cursor != source_format:
+        parent, converter = previous[cursor]
+        path.append(RouteStep(parent, cursor, converter))
+        cursor = parent
+    path.reverse()
+    return path
+
+
+def _copy(source: Path, target: Path) -> None:
+    if source.is_dir():
+        if target.exists():
+            shutil.rmtree(target)
+        shutil.copytree(source, target)
+    else:
+        shutil.copy2(source, target)
+
+
+def convert(
+    source: str | Path,
+    target: str | Path,
+    *,
+    source_format: str | None = None,
+    target_format: str | None = None,
+    options: dict[str, str] | None = None,
+    overwrite: bool = False,
+    verbose: bool = False,
+) -> ConversionResult:
+    """Convert *source* into *target*, routing through intermediate formats."""
+    source_path = Path(source)
+    target_path = Path(target)
+    if not source_path.exists():
+        raise ConvertError(f"Input does not exist: {source_path}")
+    if target_path.exists() and not overwrite:
+        raise ConvertError(f"Output already exists: {target_path} (use --overwrite to replace)")
+
+    src_fmt = detect(source_path, source_format)
+    if target_format:
+        dst_fmt = normalize(target_format)
+    else:
+        dst_fmt = detect(target_path) if target_path.suffix else suffix_of(target_path) or ""
+    if not dst_fmt:
+        # A path without an extension defaults to extracting an archive, or to
+        # packing a directory as zip; other cases require an explicit format.
+        if src_fmt in GROUPS["archive"] and src_fmt != "dir":
+            dst_fmt = "dir"
+        elif src_fmt == "dir":
+            dst_fmt = "zip"
+        else:
+            raise ConvertError("Specify --to when the output path has no extension")
+
+    if target_path.exists() and target_path.is_dir() and dst_fmt != "dir":
+        target_path = target_path / f"{source_path.stem}.{dst_fmt}"
+
+    if dst_fmt != "dir" and target_path.suffix:
+        actual = suffix_of(target_path)
+        if actual != dst_fmt:
+            raise ConvertError(
+                f"Output extension '.{actual}' does not match target format '{dst_fmt}'. "
+                f"Use an output path ending in '.{dst_fmt}' or pass a matching --to value."
+            )
+    elif dst_fmt != "dir":
+        target_path = target_path.with_suffix("." + dst_fmt)
+
+    target_path.parent.mkdir(parents=True, exist_ok=True)
+    route = find_route(src_fmt, dst_fmt)
+    result = ConversionResult(source_path, target_path, src_fmt, dst_fmt)
+
+    if not route:
+        _copy(source_path, target_path)
+        result.notes.append("Same format: file copied without re-encoding")
+        return result
+
+    result.chain = [src_fmt] + [step.target_format for step in route]
+    result.converters = [step.converter.name for step in route]
+    ctx = ConvertContext(options=dict(options or {}), verbose=verbose)
+    with tempfile.TemporaryDirectory(prefix="convert-anything-") as temp_name:
+        ctx.temp_dir = Path(temp_name)
+        current = source_path
+        for index, step in enumerate(route):
+            last = index == len(route) - 1
+            output = target_path if last else ctx.temp_dir / f"step-{index + 1}.{step.target_format}"
+            if verbose:
+                print(f"[{index + 1}/{len(route)}] {step.label()} -> {output}")
+            step.converter.prepare()
+            try:
+                step.converter.run(current, output, ctx)
+            except MissingDependency:
+                raise
+            except Exception as exc:  # normalize third-party failures
+                from .errors import ConversionFailed
+
+                raise ConversionFailed(
+                    f"{step.converter.name} failed on {step.source_format} -> "
+                    f"{step.target_format}: {exc}"
+                ) from exc
+            current = output
+    return result
+
+
+def probe(path: str | Path) -> dict[str, Any]:
+    """Inspect a file or directory and report useful conversion metadata."""
+    item = Path(path)
+    if not item.exists():
+        raise ConvertError(f"Input does not exist: {item}")
+    fmt = detect(item)
+    info: dict[str, Any] = {
+        "path": str(item.resolve()),
+        "format": fmt,
+        "group": group_of(fmt),
+        "engine": ENGINE_BY_GROUP.get(group_of(fmt), "built-in"),
+    }
+    if item.is_dir():
+        info["entries"] = sum(1 for _ in item.rglob("*"))
+        return info
+    info["size_bytes"] = item.stat().st_size
+
+    ffprobe = deps.ffprobe_bin()
+    if ffprobe and group_of(fmt) in {"audio", "video", "image"}:
+        command = [
+            ffprobe, "-v", "error", "-of", "json",
+            "-show_entries", "format=duration,size:stream=codec_name,codec_type,width,height",
+            str(item),
+        ]
+        process = subprocess.run(command, capture_output=True, text=True)
+        if process.returncode == 0:
+            try:
+                info["media"] = json.loads(process.stdout)
+            except json.JSONDecodeError:
+                pass
+    if group_of(fmt) == "image" and fmt != "svg":
+        try:
+            from PIL import Image
+
+            with Image.open(item) as image:
+                info["image"] = {"width": image.width, "height": image.height, "mode": image.mode}
+        except Exception:
+            pass
+    if group_of(fmt) == "text":
+        text = item.read_text(encoding="utf-8", errors="replace")
+        info["text"] = {"lines": len(text.splitlines()), "characters": len(text)}
+    return info
+
+
+def formats() -> dict[str, list[dict[str, str]]]:
+    """List every supported format, grouped by media type."""
+    ensure_loaded()
+    result: dict[str, list[dict[str, str]]] = {}
+    converters = all_converters()
+    for group, values in GROUPS.items():
+        rows = []
+        for fmt in sorted(values):
+            engines = sorted(
+                {
+                    converter.name
+                    for converter in converters
+                    if fmt in converter.source_formats() | converter.target_formats()
+                }
+            )
+            rows.append({"format": fmt, "group": group, "converters": ", ".join(engines)})
+        result[group] = rows
+    return result
+
+
+def doctor() -> dict[str, Any]:
+    """Report runtime readiness and actionable installation hints."""
+    states = deps.status()
+    ensure_loaded()
+    report: dict[str, Any] = {
+        "python": "ok",
+        "dependencies": states,
+        "converters": len(all_converters()),
+        "formats": len(ALL_FORMATS),
+        "aliases": len(ALIASES),
+        "hints": [],
+    }
+    if not states["ffmpeg"]:
+        report["hints"].append("ffmpeg unlocks all audio, video and frame conversions.")
+    if not states["pillow"]:
+        report["hints"].append("Pillow unlocks raster image conversions; run: python -m pip install Pillow")
+    if not states["cairosvg"]:
+        report["hints"].append("CairoSVG is optional and enables SVG rasterization.")
+    if not states["tesseract"]:
+        report["hints"].append("Tesseract is optional and enables image-to-text OCR.")
+    return report
+
+
+def batch_convert(
+    input_dir: str | Path,
+    output_dir: str | Path,
+    target_format: str,
+    *,
+    source_format: str | None = None,
+    options: dict[str, str] | None = None,
+    recursive: bool = False,
+    overwrite: bool = False,
+) -> list[ConversionResult]:
+    """Convert every input file in a directory to one target format."""
+    root = Path(input_dir)
+    out_root = Path(output_dir)
+    if not root.is_dir():
+        raise ConvertError(f"Input is not a directory: {root}")
+    out_root.mkdir(parents=True, exist_ok=True)
+    pattern = "**/*" if recursive else "*"
+    results: list[ConversionResult] = []
+    for item in sorted(root.glob(pattern)):
+        if not item.is_file():
+            continue
+        relative = item.relative_to(root).with_suffix("." + normalize(target_format))
+        destination = out_root / relative
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        results.append(
+            convert(
+                item,
+                destination,
+                source_format=source_format,
+                target_format=target_format,
+                options=options,
+                overwrite=overwrite,
+            )
+        )
+    return results

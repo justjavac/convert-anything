@@ -1,0 +1,35 @@
+"""Public exception types for convert-anything."""
+
+
+class ConvertError(Exception):
+    """Base class for all conversion errors."""
+
+
+class UnsupportedConversion(ConvertError):
+    """No converter chain exists between the requested formats."""
+
+    def __init__(self, source: str, target: str, suggestions: list[str] | None = None):
+        self.source = source
+        self.target = target
+        self.suggestions = suggestions or []
+        hint = ""
+        if self.suggestions:
+            hint = " Reachable targets from this source: " + ", ".join(self.suggestions) + "."
+        super().__init__(
+            f"No conversion route from '{source}' to '{target}'.{hint} "
+            f"Use 'convert-anything route {source} {target}' to inspect, or "
+            f"'convert-anything formats' to list supported formats."
+        )
+
+
+class MissingDependency(ConvertError):
+    """An optional runtime (ffmpeg, Pillow, cairosvg, ...) is not installed."""
+
+    def __init__(self, name: str, install_hint: str):
+        self.name = name
+        self.install_hint = install_hint
+        super().__init__(f"Missing dependency '{name}'. Install it with: {install_hint}")
+
+
+class ConversionFailed(ConvertError):
+    """A converter was found but failed while running."""
