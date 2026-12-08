@@ -1,0 +1,105 @@
+# AGENTS.md
+
+本文件面向在本仓库中工作的编码代理与贡献者。人类贡献者请先阅读 README.md。
+
+## 项目定位
+
+`convert-anything` 的核心交付物是 **面向 AI Agent 的 Skill**，不是 CLI：
+
+- 用户以自然语言提出转换请求；Agent 加载 `skills/convert-anything/SKILL.md`
+  后完成探测、规划、执行与验证。CLI 与 Python API 只是 skill 调用的执行层。
+- 目标：文本 / 数据、图片、音频、视频、归档格式之间尽可能互相转换。
+- 口径：**1000+ 种可识别输入格式名**（扩展名、编码器名、ffmpeg 容器名），
+  归一化为 **43 种规范输出格式**后再进入路由图。不要混为一谈。
+- 方法：小转换器 + 代价图路由。没有单一"万能编码器"，而是把每个可实现的
+  单向能力注册为 `Converter`，由路由器串联多步链条。
+- 边界：不联网、不上传文件、不嵌入模型；能力来自本机 Python、Pillow 与 ffmpeg。
+  做不到时明确报错并给出建议，绝不写出一个后缀正确但内容无效的文件。
+- 文档重心：README 与 skill 正文必须以「Agent 如何使用」为主线，CLI 命令放在
+  「底层执行层」章节，不作为首要入口。
+
+## 仓库结构
+
+```
+convert_anything/
+  cli.py               # argparse CLI
+  core.py              # 路由、转换、probe、doctor、batch
+  formats.py           # 格式别名合并、分组、魔数嗅探
+  alias_data.py        # 1000+ 输入扩展名/编码器/容器别名
+  deps.py              # 可选依赖发现与安装提示
+  converters/
+    base.py            # Converter 协议、注册表、ConvertContext
+    text.py            # 标准库文本/结构化数据转换
+    image.py           # Pillow 光栅图像转换
+    ffmpeg_media.py    # 音频、视频、抽帧、波形
+    archive.py         # zip/tar/tar.gz/gz
+    special.py         # 文本→图片、图片→ASCII、SVG、OCR
+skills/convert-anything/  # agent skill（见该目录的 SKILL.md）
+tests/                    # unittest 端到端测试
+docs/assets/              # README 使用的 SVG（由 Archify 生成）
+```
+
+## 开发环境
+
+- Python >= 3.10；推荐 3.11+。
+- 必需：`Pillow>=10`。
+- 可选但强烈建议：`ffmpeg`/`ffprobe` 在 PATH 中（音频、视频、抽帧等）。
+- 可选：`cairosvg`（SVG 栅格化）、`tesseract` 可执行文件（OCR）。
+
+```bash
+python -m pip install -e .
+python -m unittest discover -s tests -v
+python -m convert_anything doctor
+```
+
+## 硬性约定
+
+1. **不要猜测格式**：源格式可用扩展名，但必须提供魔数嗅探兜底；显式
+   `--from` 优先级最高。目标格式必须与实际输出扩展名一致，否则拒绝执行。
+2. **转换器必须声明代价**：`cost` 代表相对代价。字节级包装器（如 gzip）
+   的代价必须足够高，避免路由器把它当作跨领域捷径。
+3. **依赖惰性检查**：`requires` 声明依赖名；`prepare()` 会调用 `require()`。
+   缺少依赖时抛出 `MissingDependency`，提示安装命令。
+4. **失败要响亮**：第三方进程失败时包装为 `ConversionFailed` 并保留 stderr
+   尾部信息；不要吞掉异常、不要生成空文件。
+5. **安全**：归档解压必须校验成员路径，拒绝 `..` 越界；不执行输入文件，
+   不访问网络；临时文件仅在系统临时目录创建并自动清理。
+6. **编码**：文本统一 UTF-8；读文件用 `errors="replace"`，不让解码异常
+   阻断转换；结构化数据使用 `ensure_ascii=False`。
+7. **测试**：新增或修改转换器时，必须在 `tests/test_convert.py` 增加端到端
+   用例；依赖不可用时用 `skipTest` 明确跳过。
+
+## 新增转换器
+
+1. 在 `convert_anything/converters/` 中继承 `Converter`。
+2. 设置 `name`、`sources`、`targets`、`cost`、`requires`、`note`。
+   selector 支持单格式（`"mp3"`）与整组（`"@image"`）。
+3. 实现 `run(source: Path, target: Path, ctx: ConvertContext) -> None`；
+   选项通过 `ctx.options` / `ctx.flag()` / `ctx.number()` 读取。
+4. 模块末尾调用 `register(YourConverter())`；`base.ensure_loaded()` 会导入
+   所有转换器模块。
+5. 在 `references/formats.md`（skill 文档）与 README 的格式表中同步能力说明。
+
+## Skill
+
+`skills/convert-anything/SKILL.md` 是本项目的核心交付物。它以自然语言请求为
+入口，指导 Agent 完成探测 → 路由 → 转换 → 验证闭环；`references/` 按需加载，
+`scripts/convert.py` 是 CLI 的薄包装，必须能从仓库根目录运行。
+
+修改 `convert_anything/` 中的运行时代码后，必须同步复制一份到
+`skills/convert-anything/scripts/convert_anything/`，保证通过 `npx skills add`
+单独安装 skill 的用户拿到同样的能力。可用 `diff -r --exclude=__pycache__
+convert_anything skills/convert-anything/scripts/convert_anything` 核对一致性。
+
+修改转换能力时，必须同步检查：SKILL.md 的工作流与示例请求、`references/` 中的
+格式与选项表、README 的 Agent 使用章节。Skill 格式必须通过官方
+`quick_validate.py` / `package_skill.py` 校验。仓库根目录的 `install.py` 用于
+自动安装 skill 并运行 `doctor` 验证，改动安装路径约定时须同步更新该脚本。
+
+## 提交前检查清单
+
+- `python -m unittest discover -s tests` 全部通过。
+- `python -m convert_anything doctor` 无异常。
+- `python -m convert_anything formats` 中的格式表与 README 一致。
+- 若改动 README 图表，保留 `docs/assets/` 的明暗两套 SVG，并使用 Archify
+  重新导出（源候选文件在 `.archify/`）。
