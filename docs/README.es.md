@@ -41,9 +41,9 @@ No hay que memorizar sintaxis de comandos, parámetros ni alias de formatos. El 
 ## Qué hace
 
 - **Conversión entre cualquier formato**: texto/datos, imágenes, audio, vídeo y archivos, encadenando formatos intermedios cuando hace falta.
-- **Alcance de reconocimiento**: más de 1.000 extensiones reales, nombres de códecs y contenedores (incluidos los demuxers de ffmpeg); el enrutador conserva 53 formatos de salida canónicos ejecutados por 22 convertidores.
+- **Alcance de reconocimiento**: más de 1.000 extensiones reales, nombres de códecs y contenedores (incluidos los demuxers de ffmpeg); el enrutador conserva 77 formatos de salida canónicos ejecutados por 24 convertidores.
 - **Puentes entre dominios**: texto → imagen / SVG / PDF; imagen → ASCII / OCR opcional; vídeo → audio / fotograma / GIF; audio → forma de onda; directorio ↔ archivo comprimido.
-- **Documentos y texto**: extracción de texto real de PDF con pypdf, de DOCX/XLSX/PPTX, ODF y EPUB; conversión SRT ↔ WebVTT.
+- **Documentos y texto**: extracción de texto real de PDF con pypdf, de DOCX/XLSX/PPTX, ODF, EPUB, RTF, cuadernos Jupyter y FB2; conversión SRT ↔ WebVTT, ASS/SSA, SBV y LRC.
 - **Errores claros**: distingue formatos no compatibles, dependencias ausentes y fallos de codificación, con sugerencias de siguiente paso.
 
 ---
@@ -102,12 +102,12 @@ falta formatos o recetas concretos.
 | Categoría | Formatos canónicos |
 | --- | --- |
 | Texto / datos | `txt` `md` `html` `xml` `json` `csv` `tsv` `yaml` `ini` `base64` `hex` `url` `log` |
-| Imagen | `png` `jpg` `webp` `bmp` `gif` `tiff` `ico` `svg` `pdf` |
-| Audio | `mp3` `wav` `flac` `aac` `m4a` `ogg` `opus` `wma` `aiff` |
-| Vídeo | `mp4` `mkv` `webm` `avi` `mov` `flv` `wmv` |
-| Archivo | `zip` `tar` `tar.gz` `tar.bz2` `tar.xz` `7z` `gz`, directorios |
-| Documento | `docx` `xlsx` `pptx` `odt` `epub` |
-| Subtítulo | `srt` `vtt` |
+| Imagen | `png` `jpg` `webp` `bmp` `gif` `tiff` `ico` `ppm` `pgm` `pbm` `tga` `svg` `pdf` |
+| Audio | `mp3` `wav` `flac` `aac` `m4a` `ogg` `opus` `wma` `aiff` `ac3` `eac3` `m4b` `caf` `amr` `wv` |
+| Vídeo | `mp4` `mkv` `webm` `avi` `mov` `flv` `wmv` `m4v` `ts` `ogv` `3gp` `vob` |
+| Archivo | `zip` `tar` `tar.gz` `tar.bz2` `tar.xz` `7z` `gz` `bz2` `xz`, directorios |
+| Documento | `docx` `xlsx` `pptx` `odt` `epub` `rtf` `ipynb` `fb2` |
+| Subtítulo | `srt` `vtt` `ass` `ssa` `sbv` `lrc` |
 
 Más de 1.000 alias de entrada (por ejemplo `jpeg`, `tif`, `mk3d`, `apng`, `flac`,
 `docx`, `bashrc`, `h265`, `matroska`) se normalizan a estos formatos canónicos antes
@@ -180,16 +180,17 @@ sincroniza la copia incluida. Consulta [AGENTS.md](../AGENTS.md).
 python -m unittest discover -s tests -v
 ```
 
-Dieciséis pruebas de extremo a extremo cubren texto/datos, Markdown/HTML,
+Veintidós pruebas de extremo a extremo cubren texto/datos, Markdown/HTML,
 renderizado de texto, imágenes y ASCII, audio/vídeo (si ffmpeg está disponible),
 extracción de texto de documentos y PDF, conversión de subtítulos, ida y vuelta
-de archivos (incluido 7z), rasterización SVG, enrutado, convertidores
-personalizados y la CLI.
+de archivos y compresión de un solo archivo (incluidos 7z, bz2, xz), rasterización
+SVG, enrutado, convertidores personalizados y la CLI.
 
 - Las conversiones entre dominios usan formatos intermedios y pueden ser con pérdida (p. ej. `video → ASCII` conserva solo la estructura de luminancia).
 - 1.000+ se refiere a nombres de formatos de entrada reconocibles; la decodificación real depende de Pillow / ffmpeg / dependencias opcionales.
 - La rasterización SVG requiere resvg-py o CairoSVG; el OCR, Tesseract; la rasterización PDF depende de la compilación de ffmpeg.
-- La extracción de texto PDF usa pypdf y el 7z py7zr; Office/ODF/EPUB se leen con la biblioteca estándar, sin conservar el diseño.
+- La extracción de texto PDF usa pypdf y el 7z py7zr; Office/ODF/EPUB/RTF/Notebook/FB2 se leen con la biblioteca estándar, sin conservar el diseño.
+- LRC no tiene hora de fin; al convertir a formatos con duración se usa el inicio del siguiente cue o 3 segundos.
 - No se incluyen modelos de síntesis ni reconocimiento de voz; la extracción de archivos rechaza el path traversal y nunca ejecuta archivos del interior.
 
 </details>

@@ -41,9 +41,9 @@ Aucune syntaxe de commande, aucun paramètre ni alias de format à mémoriser. L
 ## Ce qu'il fait
 
 - **Conversion tout-format** : texte/données, images, audio, vidéo et archives, avec enchaînement automatique des formats intermédiaires si nécessaire.
-- **Portée de reconnaissance** : plus de 1 000 extensions réelles, noms de codecs et conteneurs (y compris les demuxers ffmpeg) ; le routeur conserve 53 formats de sortie canoniques exécutés par 22 convertisseurs.
+- **Portée de reconnaissance** : plus de 1 000 extensions réelles, noms de codecs et conteneurs (y compris les demuxers ffmpeg) ; le routeur conserve 77 formats de sortie canoniques exécutés par 24 convertisseurs.
 - **Ponts entre domaines** : texte → image / SVG / PDF ; image → ASCII / OCR optionnel ; vidéo → audio / image / GIF ; audio → forme d'onde ; répertoire ↔ archive.
-- **Documents et texte** : extraction du texte réel des PDF avec pypdf, des DOCX/XLSX/PPTX, ODF et EPUB ; conversion SRT ↔ WebVTT.
+- **Documents et texte** : extraction du texte réel des PDF avec pypdf, des DOCX/XLSX/PPTX, ODF, EPUB, RTF, notebooks Jupyter et FB2 ; conversion SRT ↔ WebVTT, ASS/SSA, SBV et LRC.
 - **Erreurs explicites** : distingue les formats non pris en charge, les dépendances manquantes et les échecs d'encodage, avec des conseils d'action.
 
 ---
@@ -102,12 +102,12 @@ métadonnées de `SKILL.md`, charge le corps lors du déclenchement, et ne lit
 | Catégorie | Formats canoniques |
 | --- | --- |
 | Texte / données | `txt` `md` `html` `xml` `json` `csv` `tsv` `yaml` `ini` `base64` `hex` `url` `log` |
-| Image | `png` `jpg` `webp` `bmp` `gif` `tiff` `ico` `svg` `pdf` |
-| Audio | `mp3` `wav` `flac` `aac` `m4a` `ogg` `opus` `wma` `aiff` |
-| Vidéo | `mp4` `mkv` `webm` `avi` `mov` `flv` `wmv` |
-| Archive | `zip` `tar` `tar.gz` `tar.bz2` `tar.xz` `7z` `gz`, répertoires |
-| Document | `docx` `xlsx` `pptx` `odt` `epub` |
-| Sous-titre | `srt` `vtt` |
+| Image | `png` `jpg` `webp` `bmp` `gif` `tiff` `ico` `ppm` `pgm` `pbm` `tga` `svg` `pdf` |
+| Audio | `mp3` `wav` `flac` `aac` `m4a` `ogg` `opus` `wma` `aiff` `ac3` `eac3` `m4b` `caf` `amr` `wv` |
+| Vidéo | `mp4` `mkv` `webm` `avi` `mov` `flv` `wmv` `m4v` `ts` `ogv` `3gp` `vob` |
+| Archive | `zip` `tar` `tar.gz` `tar.bz2` `tar.xz` `7z` `gz` `bz2` `xz`, répertoires |
+| Document | `docx` `xlsx` `pptx` `odt` `epub` `rtf` `ipynb` `fb2` |
+| Sous-titre | `srt` `vtt` `ass` `ssa` `sbv` `lrc` |
 
 Plus de 1 000 alias d'entrée (par exemple `jpeg`, `tif`, `mk3d`, `apng`, `flac`,
 `docx`, `bashrc`, `h265`, `matroska`) sont normalisés vers ces formats canoniques
@@ -180,16 +180,17 @@ modification du runtime, synchronisez la copie embarquée. Voir [AGENTS.md](../A
 python -m unittest discover -s tests -v
 ```
 
-Seize tests de bout en bout couvrent la conversion texte/données, Markdown/HTML,
+Vingt-deux tests de bout en bout couvrent la conversion texte/données, Markdown/HTML,
 le rendu de texte, l'image et l'ASCII, l'audio/vidéo (si ffmpeg est présent),
 l'extraction de texte de documents et PDF, la conversion de sous-titres, les
-allers-retours d'archives (y compris 7z), la rasterisation SVG, le routage, les
-convertisseurs personnalisés et la CLI.
+allers-retours d'archives et de compression mono-fichier (y compris 7z, bz2, xz),
+la rasterisation SVG, le routage, les convertisseurs personnalisés et la CLI.
 
 - Les conversions inter-domaines passent par des formats intermédiaires et peuvent être avec perte (ex. `video → ASCII` ne garde que la structure de luminance).
 - 1 000+ désigne les noms de formats d'entrée reconnaissables ; le décodage dépend de Pillow / ffmpeg / dépendances optionnelles.
 - La rasterisation SVG requiert resvg-py ou CairoSVG, l'OCR Tesseract, et la rasterisation PDF dépend de la compilation de ffmpeg.
-- L'extraction de texte PDF utilise pypdf, le 7z py7zr ; Office/ODF/EPUB sont lus avec la bibliothèque standard, sans mise en page.
+- L'extraction de texte PDF utilise pypdf, le 7z py7zr ; Office/ODF/EPUB/RTF/Notebook/FB2 sont lus avec la bibliothèque standard, sans mise en page.
+- LRC n'a pas d'heure de fin ; vers un format minuté, le début du cue suivant ou 3 secondes servent de valeur par défaut.
 - Aucun modèle de synthèse ou de reconnaissance vocale n'est inclus ; l'extraction d'archive refuse les traversées de chemin et n'exécute aucun fichier.
 
 </details>

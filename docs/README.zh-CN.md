@@ -41,9 +41,9 @@
 ## 它能做什么
 
 - **任意格式互转**：文本 / 数据、图片、音频、视频、压缩包之间互相转换，必要时自动走多步中间格式。
-- **识别范围**：1000+ 种真实扩展名、编码器名称和容器格式（含 ffmpeg 的 demuxer 名称）；路由层保留 53 种规范输出格式，由 22 个转换器执行。
+- **识别范围**：1000+ 种真实扩展名、编码器名称和容器格式（含 ffmpeg 的 demuxer 名称）；路由层保留 77 种规范输出格式，由 24 个转换器执行。
 - **跨类别桥接**：文本 → 图片 / SVG / PDF；图片 → ASCII / 可选 OCR；视频 → 音频 / 单帧 / GIF；音频 → 波形图；目录 ↔ 压缩包。
-- **文档与文本**：用 pypdf 抽取 PDF 真实文本；抽取 DOCX/XLSX/PPTX、ODF 与 EPUB 文本；SRT ↔ WebVTT 字幕互转。
+- **文档与文本**：用 pypdf 抽取 PDF 真实文本；抽取 DOCX/XLSX/PPTX、ODF、EPUB、RTF、Jupyter Notebook 与 FB2 文本；SRT ↔ WebVTT、ASS/SSA、SBV、LRC 字幕互转。
 - **失败也说清楚**：明确区分「不支持」「缺依赖」「编码失败」，并给出下一步建议。
 
 ---
@@ -100,12 +100,12 @@ Skill 采用渐进加载：Agent 平时只读取 `SKILL.md` 的元数据，触�
 | 类别 | 规范格式 |
 | --- | --- |
 | 文本 / 数据 | `txt` `md` `html` `xml` `json` `csv` `tsv` `yaml` `ini` `base64` `hex` `url` `log` |
-| 图片 | `png` `jpg` `webp` `bmp` `gif` `tiff` `ico` `svg` `pdf` |
-| 音频 | `mp3` `wav` `flac` `aac` `m4a` `ogg` `opus` `wma` `aiff` |
-| 视频 | `mp4` `mkv` `webm` `avi` `mov` `flv` `wmv` |
-| 归档 | `zip` `tar` `tar.gz` `tar.bz2` `tar.xz` `7z` `gz`、目录 |
-| 文档 | `docx` `xlsx` `pptx` `odt` `epub` |
-| 字幕 | `srt` `vtt` |
+| 图片 | `png` `jpg` `webp` `bmp` `gif` `tiff` `ico` `ppm` `pgm` `pbm` `tga` `svg` `pdf` |
+| 音频 | `mp3` `wav` `flac` `aac` `m4a` `ogg` `opus` `wma` `aiff` `ac3` `eac3` `m4b` `caf` `amr` `wv` |
+| 视频 | `mp4` `mkv` `webm` `avi` `mov` `flv` `wmv` `m4v` `ts` `ogv` `3gp` `vob` |
+| 归档 | `zip` `tar` `tar.gz` `tar.bz2` `tar.xz` `7z` `gz` `bz2` `xz`、目录 |
+| 文档 | `docx` `xlsx` `pptx` `odt` `epub` `rtf` `ipynb` `fb2` |
+| 字幕 | `srt` `vtt` `ass` `ssa` `sbv` `lrc` |
 
 1000+ 种输入别名（例如 `jpeg`、`tif`、`mk3d`、`apng`、`flac`、`docx`、
 `bashrc`、`h265`、`matroska`）会先归一化到上述规范格式，再进入路由图。
@@ -176,14 +176,15 @@ register(MyConverter())
 python -m unittest discover -s tests -v
 ```
 
-16 个端到端用例覆盖文本/数据互转、Markdown/HTML、文本渲染、图像转换与 ASCII 化、
-音频/视频转换（依赖 ffmpeg 时）、文档与 PDF 文本抽取、字幕互转、归档往返（含 7z）、
-SVG 栅格化、路由、自定义转换器与 CLI。
+22 个端到端用例覆盖文本/数据互转、Markdown/HTML、文本渲染、图像转换与 ASCII 化、
+音频/视频转换（依赖 ffmpeg 时）、文档与 PDF 文本抽取、字幕互转、归档与单文件压缩往返
+（含 7z、bz2、xz）、SVG 栅格化、路由、自定义转换器与 CLI。
 
 - 跨领域转换依赖中间格式，可能有损（例如 `视频 → ASCII` 只保留亮度结构）。
 - 1000+ 是**可识别的输入格式名**；实际解码能力取决于 Pillow / ffmpeg / 可选依赖。
 - SVG 栅格化需要 resvg-py 或 CairoSVG；OCR 需要本机 Tesseract；PDF 栅格化取决于 ffmpeg 构建。
-- PDF 文本抽取依赖 pypdf；7z 依赖 py7zr；Office/ODF/EPUB 用标准库抽取文本，不保留版式。
+- PDF 文本抽取依赖 pypdf；7z 依赖 py7zr；Office/ODF/EPUB/RTF/Notebook/FB2 用标准库抽取文本，不保留版式。
+- LRC 没有结束时间；转成带时长的格式时，用下一句起点或 3 秒兜底。
 - 不提供语音合成或语音识别模型；归档解压会拒绝路径越界成员，且不执行归档内文件。
 
 </details>

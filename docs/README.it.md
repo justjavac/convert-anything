@@ -41,9 +41,9 @@ Nessuna sintassi di comandi, parametri o alias di formati da ricordare. L'Agent 
 ## Cosa fa
 
 - **Conversione da qualsiasi formato a qualsiasi formato**: testo/dati, immagini, audio, video e archivi, con concatenazione automatica di formati intermedi quando serve.
-- **Ambito di riconoscimento**: 1.000+ estensioni reali, nomi di codec e formati contenitore (inclusi i demuxer ffmpeg); il router mantiene 53 formati di output canonici eseguiti da 22 convertitori.
+- **Ambito di riconoscimento**: 1.000+ estensioni reali, nomi di codec e formati contenitore (inclusi i demuxer ffmpeg); il router mantiene 77 formati di output canonici eseguiti da 24 convertitori.
 - **Ponti tra domini**: testo → immagine / SVG / PDF; immagine → ASCII / OCR opzionale; video → audio / fotogramma / GIF; audio → forma d'onda; directory ↔ archivio.
-- **Documenti e testo**: estrazione del testo reale dai PDF con pypdf, da DOCX/XLSX/PPTX, ODF ed EPUB; conversione SRT ↔ WebVTT.
+- **Documenti e testo**: estrazione del testo reale dai PDF con pypdf, da DOCX/XLSX/PPTX, ODF, EPUB, RTF, notebook Jupyter e FB2; conversione SRT ↔ WebVTT, ASS/SSA, SBV e LRC.
 - **Errori chiari**: distingue formati non supportati, dipendenze mancanti e errori di codifica, con indicazioni sul da fare.
 
 ---
@@ -102,12 +102,12 @@ formati o ricette specifici.
 | Categoria | Formati canonici |
 | --- | --- |
 | Testo / dati | `txt` `md` `html` `xml` `json` `csv` `tsv` `yaml` `ini` `base64` `hex` `url` `log` |
-| Immagine | `png` `jpg` `webp` `bmp` `gif` `tiff` `ico` `svg` `pdf` |
-| Audio | `mp3` `wav` `flac` `aac` `m4a` `ogg` `opus` `wma` `aiff` |
-| Video | `mp4` `mkv` `webm` `avi` `mov` `flv` `wmv` |
-| Archivio | `zip` `tar` `tar.gz` `tar.bz2` `tar.xz` `7z` `gz`, directory |
-| Documento | `docx` `xlsx` `pptx` `odt` `epub` |
-| Sottotitolo | `srt` `vtt` |
+| Immagine | `png` `jpg` `webp` `bmp` `gif` `tiff` `ico` `ppm` `pgm` `pbm` `tga` `svg` `pdf` |
+| Audio | `mp3` `wav` `flac` `aac` `m4a` `ogg` `opus` `wma` `aiff` `ac3` `eac3` `m4b` `caf` `amr` `wv` |
+| Video | `mp4` `mkv` `webm` `avi` `mov` `flv` `wmv` `m4v` `ts` `ogv` `3gp` `vob` |
+| Archivio | `zip` `tar` `tar.gz` `tar.bz2` `tar.xz` `7z` `gz` `bz2` `xz`, directory |
+| Documento | `docx` `xlsx` `pptx` `odt` `epub` `rtf` `ipynb` `fb2` |
+| Sottotitolo | `srt` `vtt` `ass` `ssa` `sbv` `lrc` |
 
 1.000+ alias di input (per esempio `jpeg`, `tif`, `mk3d`, `apng`, `flac`, `docx`,
 `bashrc`, `h265`, `matroska`) vengono normalizzati a questi formati canonici prima
@@ -180,15 +180,17 @@ runtime sincronizza la copia inclusa. Vedi [AGENTS.md](../AGENTS.md).
 python -m unittest discover -s tests -v
 ```
 
-Sedici test end-to-end coprono testo/dati, Markdown/HTML, rendering del testo,
+Ventidue test end-to-end coprono testo/dati, Markdown/HTML, rendering del testo,
 immagini e ASCII, audio/video (se ffmpeg è disponibile), estrazione di testo da
-documenti e PDF, conversione dei sottotitoli, andata e ritorno degli archivi
-(compreso 7z), rasterizzazione SVG, routing, convertitori personalizzati e CLI.
+documenti e PDF, conversione dei sottotitoli, andata e ritorno di archivi e
+compressione di singoli file (inclusi 7z, bz2, xz), rasterizzazione SVG, routing,
+convertitori personalizzati e CLI.
 
 - Le conversioni tra domini usano formati intermedi e possono essere con perdita (es. `video → ASCII` conserva solo la struttura di luminanza).
 - 1.000+ si riferisce ai nomi di formati di input riconoscibili; la decodifica effettiva dipende da Pillow / ffmpeg / dipendenze opzionali.
 - La rasterizzazione SVG richiede resvg-py o CairoSVG, l'OCR Tesseract; la rasterizzazione PDF dipende dalla build di ffmpeg.
-- L'estrazione di testo PDF usa pypdf, il 7z py7zr; Office/ODF/EPUB sono letti con la libreria standard, senza conservare il layout.
+- L'estrazione di testo PDF usa pypdf, il 7z py7zr; Office/ODF/EPUB/RTF/Notebook/FB2 sono letti con la libreria standard, senza conservare il layout.
+- LRC non ha orario di fine; verso formati temporizzati si usa l'inizio del cue successivo o 3 secondi.
 - Non sono inclusi modelli di sintesi o riconoscimento vocale; l'estrazione degli archivi rifiuta il path traversal e non esegue file.
 
 </details>

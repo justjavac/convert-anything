@@ -41,9 +41,9 @@
 ## 它能做什麼
 
 - **任意格式互轉**：文字／資料、圖片、音訊、影片、壓縮檔之間互相轉換，必要時自動串接中間格式。
-- **辨識範圍**：1000+ 個真實副檔名、編碼器名稱與容器格式（含 ffmpeg demuxer 名稱）；路由層保留 53 種標準輸出格式，由 22 個轉換器執行。
+- **辨識範圍**：1000+ 個真實副檔名、編碼器名稱與容器格式（含 ffmpeg demuxer 名稱）；路由層保留 77 種標準輸出格式，由 24 個轉換器執行。
 - **跨類別橋接**：文字 → 圖片／SVG／PDF；圖片 → ASCII／選用 OCR；影片 → 音訊／單帧／GIF；音訊 → 波形圖；目錄 ↔ 壓縮檔。
-- **文件與文字**：用 pypdf 擷取 PDF 真實文字；擷取 DOCX/XLSX/PPTX、ODF 與 EPUB 文字；SRT ↔ WebVTT 字幕互轉。
+- **文件與文字**：用 pypdf 擷取 PDF 真實文字；擷取 DOCX/XLSX/PPTX、ODF、EPUB、RTF、Jupyter Notebook 與 FB2 文字；SRT ↔ WebVTT、ASS/SSA、SBV、LRC 字幕互轉。
 - **失敗也說清楚**：明確區分「不支援」「缺少依賴」「編碼失敗」，並給出下一步建議。
 
 ---
@@ -100,12 +100,12 @@ Skill 採用漸進式載入：Agent 一開始只讀取 `SKILL.md` 中繼資料�
 | 類別 | 標準格式 |
 | --- | --- |
 | 文字／資料 | `txt` `md` `html` `xml` `json` `csv` `tsv` `yaml` `ini` `base64` `hex` `url` `log` |
-| 圖片 | `png` `jpg` `webp` `bmp` `gif` `tiff` `ico` `svg` `pdf` |
-| 音訊 | `mp3` `wav` `flac` `aac` `m4a` `ogg` `opus` `wma` `aiff` |
-| 影片 | `mp4` `mkv` `webm` `avi` `mov` `flv` `wmv` |
-| 壓縮檔 | `zip` `tar` `tar.gz` `tar.bz2` `tar.xz` `7z` `gz`、目錄 |
-| 文件 | `docx` `xlsx` `pptx` `odt` `epub` |
-| 字幕 | `srt` `vtt` |
+| 圖片 | `png` `jpg` `webp` `bmp` `gif` `tiff` `ico` `ppm` `pgm` `pbm` `tga` `svg` `pdf` |
+| 音訊 | `mp3` `wav` `flac` `aac` `m4a` `ogg` `opus` `wma` `aiff` `ac3` `eac3` `m4b` `caf` `amr` `wv` |
+| 影片 | `mp4` `mkv` `webm` `avi` `mov` `flv` `wmv` `m4v` `ts` `ogv` `3gp` `vob` |
+| 壓縮檔 | `zip` `tar` `tar.gz` `tar.bz2` `tar.xz` `7z` `gz` `bz2` `xz`、目錄 |
+| 文件 | `docx` `xlsx` `pptx` `odt` `epub` `rtf` `ipynb` `fb2` |
+| 字幕 | `srt` `vtt` `ass` `ssa` `sbv` `lrc` |
 
 1000+ 個輸入別名（例如 `jpeg`、`tif`、`mk3d`、`apng`、`flac`、`docx`、
 `bashrc`、`h265`、`matroska`）會先正規化為上述標準格式再進入路由圖。
@@ -176,14 +176,15 @@ register(MyConverter())
 python -m unittest discover -s tests -v
 ```
 
-16 個端到端測試涵蓋文字／資料互轉、Markdown/HTML、文字渲染、圖片轉換與 ASCII 化、
-音訊／影片轉換（有 ffmpeg 時）、文件與 PDF 文字擷取、字幕互轉、壓縮檔往返（含 7z）、
-SVG 柵格化、路由、自訂轉換器與 CLI。
+22 個端到端測試涵蓋文字／資料互轉、Markdown/HTML、文字渲染、圖片轉換與 ASCII 化、
+音訊／影片轉換（有 ffmpeg 時）、文件與 PDF 文字擷取、字幕互轉、壓縮檔與單檔壓縮往返
+（含 7z、bz2、xz）、SVG 柵格化、路由、自訂轉換器與 CLI。
 
 - 跨領域轉換依賴中間格式，可能有損（例如 `video → ASCII` 只保留亮度結構）。
 - 1000+ 指的是可辨識的輸入格式名稱；實際解碼能力取決於 Pillow／ffmpeg／選用依賴。
 - SVG 柵格化需要 resvg-py 或 CairoSVG；OCR 需要本機 Tesseract；PDF 柵格化取決於 ffmpeg 建置。
-- PDF 文字擷取依賴 pypdf；7z 依賴 py7zr；Office/ODF/EPUB 以標準庫擷取文字，不保留版面。
+- PDF 文字擷取依賴 pypdf；7z 依賴 py7zr；Office/ODF/EPUB/RTF/Notebook/FB2 以標準庫擷取文字，不保留版面。
+- LRC 沒有結束時間；轉成含時長的格式時，使用下一句起點或 3 秒預設值。
 - 不提供語音合成或語音辨識模型；解壓縮會拒絕路徑遍歷，且不會執行壓縮檔內的檔案。
 
 </details>

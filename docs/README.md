@@ -41,9 +41,9 @@ No command syntax, parameters or format aliases to memorize. The Agent detects t
 ## What it does
 
 - **Any-to-any conversion**: text/data, images, audio, video and archives, automatically chaining intermediate formats when needed.
-- **Recognition scope**: 1,000+ real extensions, codec names and container formats (including ffmpeg demuxer names); the router keeps 53 canonical output formats executed by 22 converters.
+- **Recognition scope**: 1,000+ real extensions, codec names and container formats (including ffmpeg demuxer names); the router keeps 77 canonical output formats executed by 24 converters.
 - **Cross-domain bridges**: text → image / SVG / PDF; image → ASCII / optional OCR; video → audio / frame / GIF; audio → waveform; directory ↔ archive.
-- **Documents and text**: extract real text from PDF (pypdf), DOCX/XLSX/PPTX, ODF and EPUB; convert SRT ↔ WebVTT.
+- **Documents and text**: extract real text from PDF (pypdf), DOCX/XLSX/PPTX, ODF, EPUB, RTF, Jupyter notebooks and FB2; convert SRT ↔ WebVTT, ASS/SSA, SBV and LRC.
 - **Clear failures**: distinguishes unsupported formats, missing dependencies and encoding failures, with next-step advice.
 
 ---
@@ -102,12 +102,12 @@ recipes are needed.
 | Category | Canonical formats |
 | --- | --- |
 | Text / data | `txt` `md` `html` `xml` `json` `csv` `tsv` `yaml` `ini` `base64` `hex` `url` `log` |
-| Image | `png` `jpg` `webp` `bmp` `gif` `tiff` `ico` `svg` `pdf` |
-| Audio | `mp3` `wav` `flac` `aac` `m4a` `ogg` `opus` `wma` `aiff` |
-| Video | `mp4` `mkv` `webm` `avi` `mov` `flv` `wmv` |
-| Archive | `zip` `tar` `tar.gz` `tar.bz2` `tar.xz` `7z` `gz`, directories |
-| Document | `docx` `xlsx` `pptx` `odt` `epub` |
-| Subtitle | `srt` `vtt` |
+| Image | `png` `jpg` `webp` `bmp` `gif` `tiff` `ico` `ppm` `pgm` `pbm` `tga` `svg` `pdf` |
+| Audio | `mp3` `wav` `flac` `aac` `m4a` `ogg` `opus` `wma` `aiff` `ac3` `eac3` `m4b` `caf` `amr` `wv` |
+| Video | `mp4` `mkv` `webm` `avi` `mov` `flv` `wmv` `m4v` `ts` `ogv` `3gp` `vob` |
+| Archive | `zip` `tar` `tar.gz` `tar.bz2` `tar.xz` `7z` `gz` `bz2` `xz`, directories |
+| Document | `docx` `xlsx` `pptx` `odt` `epub` `rtf` `ipynb` `fb2` |
+| Subtitle | `srt` `vtt` `ass` `ssa` `sbv` `lrc` |
 
 1,000+ input aliases (for example `jpeg`, `tif`, `mk3d`, `apng`, `flac`, `docx`,
 `bashrc`, `h265`, `matroska`) normalize to these canonical formats before
@@ -180,16 +180,17 @@ code, sync the bundled copy. See [AGENTS.md](../AGENTS.md) for conventions.
 python -m unittest discover -s tests -v
 ```
 
-Sixteen end-to-end tests cover text/data conversion, Markdown/HTML, text
+Twenty-two end-to-end tests cover text/data conversion, Markdown/HTML, text
 rendering, image conversion and ASCII output, audio/video conversion (when
 ffmpeg is available), document/PDF text extraction, subtitle round-trips,
-archive round-trips (including 7z), SVG rasterization, routing, custom
-converters and the CLI.
+archive and single-file compression round-trips (including 7z, bz2 and xz),
+SVG rasterization, routing, custom converters and the CLI.
 
 - Cross-domain conversions use intermediate formats and may be lossy (for example `video → ASCII` keeps only luminance structure).
 - 1,000+ refers to recognizable input format names; actual decoding depends on Pillow / ffmpeg / optional dependencies.
 - SVG rasterization uses resvg-py (or CairoSVG); OCR requires Tesseract; PDF rasterization depends on the ffmpeg build.
-- PDF text extraction uses pypdf; 7z support uses py7zr; Office/ODF/EPUB text extraction uses the standard library and does not preserve visual layout.
+- PDF text extraction uses pypdf; 7z support uses py7zr; Office/ODF/EPUB/RTF/notebook/FB2 text extraction uses the standard library and does not preserve visual layout.
+- LRC has no end timestamps; converting LRC to timed formats uses the next cue start or a 3-second fallback.
 - No speech synthesis or recognition models are included; archive extraction rejects path traversal and never executes archived files.
 
 </details>
