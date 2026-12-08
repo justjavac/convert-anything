@@ -117,6 +117,26 @@ class ConversionTests(unittest.TestCase):
         with self.assertRaises(UnsupportedConversion):
             find_route("zzz", "mp3")
 
+    def test_custom_converter_extension(self) -> None:
+        from pathlib import Path
+
+        from convert_anything.converters.base import Converter, register
+
+        class MyConverter(Converter):
+            name = "my-converter"
+            sources = frozenset({"txt"})
+            targets = frozenset({"myfmt"})
+            cost = 5
+
+            def run(self, source: Path, target: Path, ctx) -> None:
+                target.write_text(source.read_text(encoding="utf-8"), encoding="utf-8")
+
+        register(MyConverter())
+        source = self.work / "extension.txt"
+        source.write_text("custom format", encoding="utf-8")
+        result = convert(source, self.work / "extension.myfmt")
+        self.assertEqual(result.target.read_text(encoding="utf-8"), "custom format")
+
     def test_cli(self) -> None:
         source = self.work / "cli.txt"
         source.write_text("cli payload", encoding="utf-8")

@@ -86,6 +86,7 @@ def _edges(converters: list[Converter]) -> dict[str, list[tuple[str, int, Conver
                 if source == target:
                     continue
                 graph.setdefault(source, []).append((target, converter.cost, converter))
+                graph.setdefault(target, [])
     return graph
 
 

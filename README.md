@@ -42,8 +42,9 @@
 ## 安装与启用
 
 Skill 自带完整 Python 运行时（`scripts/convert_anything/`），通过 `npx skills add`
-安装后即可使用，不需要先 `pip install` 本项目。唯一外部依赖是 Pillow 与 ffmpeg；
-缺失时 Agent 会通过 `doctor` 给出提示。
+安装后即可使用，不需要先 `pip install` 本项目。核心外部依赖是 Pillow 与 ffmpeg；
+SVG 栅格化和 OCR 分别需要可选的 CairoSVG 与 Tesseract。缺失时 Agent 会通过
+`doctor` 给出提示。
 
 ```bash
 npx skills add justjavac/convert-anything
