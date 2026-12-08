@@ -102,27 +102,48 @@ class SvgToImage(Converter):
     sources = frozenset({"svg"})
     targets = frozenset(_RASTER)
     cost = 5
-    requires = ("cairosvg",)
-    note = "Rasterize SVG with CairoSVG (optional dependency)"
+    note = "Rasterize SVG with resvg-py or CairoSVG (optional dependency)"
+
+    def available(self) -> bool:
+        from ..deps import status
+
+        states = status()
+        return states.get("resvg_py", False) or states.get("cairosvg", False)
 
     def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
-        import cairosvg
+        from io import BytesIO
+
+        from ..deps import MissingDependency, status
 
         ext = target.suffix.lstrip(".").lower()
-        kwargs: dict[str, object] = {}
-        if ctx.options.get("width"):
-            kwargs["output_width"] = int(ctx.options["width"])
-        if ctx.options.get("height"):
-            kwargs["output_height"] = int(ctx.options["height"])
-        if ext == "png":
-            cairosvg.svg2png(url=str(source), write_to=str(target), **kwargs)
-            return
-        import tempfile
+        states = status()
+        png_bytes: bytes
+        if states.get("resvg_py"):
+            import resvg_py
 
-        with tempfile.NamedTemporaryFile(suffix=".png") as handle:
-            cairosvg.svg2png(url=str(source), write_to=handle.name, **kwargs)
-            with Image.open(handle.name) as rendered:
-                rendered.convert("RGB").save(target, format=ext.upper())
+            kwargs: dict[str, object] = {"svg_path": str(source)}
+            if ctx.options.get("width"):
+                kwargs["width"] = int(ctx.options["width"])
+            if ctx.options.get("height"):
+                kwargs["height"] = int(ctx.options["height"])
+            png_bytes = resvg_py.svg_to_bytes(**kwargs)
+        elif states.get("cairosvg"):
+            import cairosvg
+
+            kwargs: dict[str, object] = {}
+            if ctx.options.get("width"):
+                kwargs["output_width"] = int(ctx.options["width"])
+            if ctx.options.get("height"):
+                kwargs["output_height"] = int(ctx.options["height"])
+            png_bytes = cairosvg.svg2png(url=str(source), **kwargs)
+        else:
+            raise MissingDependency("resvg_py", "python -m pip install resvg-py")
+
+        if ext == "png":
+            target.write_bytes(png_bytes)
+            return
+        with Image.open(BytesIO(png_bytes)) as rendered:
+            rendered.convert("RGB").save(target, format=ext.upper())
 
 
 class OcrImageToText(Converter):

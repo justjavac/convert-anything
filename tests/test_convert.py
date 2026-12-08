@@ -137,6 +137,99 @@ class ConversionTests(unittest.TestCase):
         result = convert(source, self.work / "extension.myfmt")
         self.assertEqual(result.target.read_text(encoding="utf-8"), "custom format")
 
+    def test_document_text_extraction(self) -> None:
+        import zipfile
+
+        docx = self.work / "sample.docx"
+        with zipfile.ZipFile(docx, "w") as archive:
+            archive.writestr(
+                "word/document.xml",
+                '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+                "<w:body><w:p><w:t>你好文档</w:t></w:p></w:body></w:document>",
+            )
+        text = convert(docx, self.work / "sample.txt").target
+        self.assertIn("你好文档", text.read_text(encoding="utf-8"))
+
+        xlsx = self.work / "sample.xlsx"
+        with zipfile.ZipFile(xlsx, "w") as archive:
+            archive.writestr(
+                "xl/sharedStrings.xml",
+                '<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+                '<si><t>name</t></si><si><t>Ada</t></si></sst>',
+            )
+            archive.writestr(
+                "xl/workbook.xml",
+                '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+                '<sheets><sheet name="People"/></sheets></workbook>',
+            )
+            archive.writestr(
+                "xl/worksheets/sheet1.xml",
+                '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+                '<sheetData><row><c t="s"><v>0</v></c><c t="s"><v>1</v></c></row></sheetData></worksheet>',
+            )
+        data = convert(xlsx, self.work / "sample.json").target
+        self.assertIn("Ada", data.read_text(encoding="utf-8"))
+
+    def test_pdf_text_extraction(self) -> None:
+        try:
+            from pypdf import PdfWriter
+        except ImportError:
+            self.skipTest("pypdf not installed")
+        pdf = self.work / "blank.pdf"
+        writer = PdfWriter()
+        writer.add_blank_page(width=200, height=200)
+        with open(pdf, "wb") as handle:
+            writer.write(handle)
+        result = convert(pdf, self.work / "blank.txt")
+        self.assertEqual(result.converters, ["pdf-text"])
+
+    def test_subtitle_roundtrip(self) -> None:
+        srt = self.work / "clip.srt"
+        srt.write_text(
+            "1\n00:00:01,000 --> 00:00:02,500\nHello\n\n",
+            encoding="utf-8",
+        )
+        vtt = convert(srt, self.work / "clip.vtt").target
+        self.assertIn("WEBVTT", vtt.read_text(encoding="utf-8"))
+        self.assertIn("00:00:01.000", vtt.read_text(encoding="utf-8"))
+        back = convert(vtt, self.work / "back.srt").target
+        self.assertIn("00:00:01,000", back.read_text(encoding="utf-8"))
+
+    def test_compressed_tar_variants(self) -> None:
+        folder = self.work / "payload"
+        folder.mkdir()
+        (folder / "x.txt").write_text("compressed", encoding="utf-8")
+        for ext in ("tar.bz2", "tar.xz"):
+            archive_path = convert(folder, self.work / f"payload.{ext}").target
+            extracted = convert(archive_path, self.work / f"restored-{ext.replace('.', '-')}").target
+            self.assertEqual((extracted / "x.txt").read_text(encoding="utf-8"), "compressed")
+
+    def test_7z_roundtrip(self) -> None:
+        try:
+            import py7zr  # noqa: F401
+        except ImportError:
+            self.skipTest("py7zr not installed")
+        folder = self.work / "seven"
+        folder.mkdir()
+        (folder / "a.txt").write_text("seven", encoding="utf-8")
+        archive_path = convert(folder, self.work / "seven.7z").target
+        extracted = convert(archive_path, self.work / "seven-restored").target
+        self.assertEqual((extracted / "a.txt").read_text(encoding="utf-8"), "seven")
+
+    def test_svg_rasterization(self) -> None:
+        from convert_anything.converters.base import direct_converters
+
+        if not any(c.name == "svg-rasterize" and c.available() for c in direct_converters("svg", "png")):
+            self.skipTest("no SVG rasterizer backend installed")
+        svg = self.work / "icon.svg"
+        svg.write_text(
+            '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10">'
+            '<rect width="20" height="10" fill="red"/></svg>',
+            encoding="utf-8",
+        )
+        image = convert(svg, self.work / "icon.png").target
+        self.assertEqual(detect(image), "png")
+
     def test_cli(self) -> None:
         source = self.work / "cli.txt"
         source.write_text("cli payload", encoding="utf-8")

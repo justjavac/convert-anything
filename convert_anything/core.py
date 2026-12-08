@@ -315,8 +315,12 @@ def doctor() -> dict[str, Any]:
         report["hints"].append("ffmpeg unlocks all audio, video and frame conversions.")
     if not states["pillow"]:
         report["hints"].append("Pillow unlocks raster image conversions; run: python -m pip install Pillow")
-    if not states["cairosvg"]:
-        report["hints"].append("CairoSVG is optional and enables SVG rasterization.")
+    if not states["resvg_py"] and not states["cairosvg"]:
+        report["hints"].append("resvg-py is optional and enables SVG rasterization.")
+    if not states["pypdf"]:
+        report["hints"].append("pypdf is optional and enables real PDF-to-text extraction.")
+    if not states["py7zr"]:
+        report["hints"].append("py7zr is optional and enables 7z packing and extraction.")
     if not states["tesseract"]:
         report["hints"].append("Tesseract is optional and enables image-to-text OCR.")
     return report

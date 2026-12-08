@@ -29,7 +29,9 @@ GROUPS: dict[str, set[str]] = {
     "image": {"png", "jpg", "webp", "bmp", "gif", "tiff", "ico", "svg", "pdf"},
     "audio": {"mp3", "wav", "flac", "aac", "m4a", "ogg", "opus", "wma", "aiff"},
     "video": {"mp4", "mkv", "webm", "avi", "mov", "flv", "wmv"},
-    "archive": {"zip", "tar", "tar.gz", "gz"},
+    "archive": {"zip", "tar", "tar.gz", "tar.bz2", "tar.xz", "7z", "gz"},
+    "document": {"docx", "xlsx", "pptx", "odt", "epub"},
+    "subtitle": {"srt", "vtt"},
 }
 
 ALL_FORMATS: frozenset[str] = frozenset(
@@ -46,7 +48,9 @@ ENGINE_BY_GROUP: dict[str, str] = {
     "image": "Pillow / ffmpeg",
     "audio": "ffmpeg",
     "video": "ffmpeg",
-    "archive": "Python standard library",
+    "archive": "Python standard library / py7zr",
+    "document": "Python standard library (OOXML / ODF / EPUB)",
+    "subtitle": "Python standard library",
 }
 
 _MAGIC: list[tuple[bytes, str]] = [
@@ -76,7 +80,7 @@ def normalize(fmt: str) -> str:
 def suffix_of(path: str | Path) -> str:
     """Return the canonical extension of a path, including compound archives."""
     name = Path(path).name.lower()
-    for compound in (".tar.gz",):
+    for compound in (".tar.gz", ".tar.bz2", ".tar.xz"):
         if name.endswith(compound):
             return normalize(compound.lstrip("."))
     suffix = Path(path).suffix.lower().lstrip(".")
