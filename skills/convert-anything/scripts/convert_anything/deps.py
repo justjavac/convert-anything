@@ -11,7 +11,10 @@ _INSTALL = {
     "pillow": "python -m pip install Pillow",
     "ffmpeg": "Install ffmpeg from https://ffmpeg.org/download.html and add it to PATH",
     "ffprobe": "Install ffmpeg (ffprobe ships with it) and add it to PATH",
+    "resvg_py": "python -m pip install resvg-py",
     "cairosvg": "python -m pip install cairosvg",
+    "pypdf": "python -m pip install pypdf",
+    "py7zr": "python -m pip install py7zr",
     "tesseract": "Install Tesseract OCR from https://tesseract-ocr.github.io/",
 }
 
@@ -39,12 +42,11 @@ def require(name: str) -> str:
         found = ffmpeg_bin()
     elif name == "ffprobe":
         found = ffprobe_bin()
-    elif name == "cairosvg":
+    elif name in {"resvg_py", "cairosvg", "pypdf", "py7zr"}:
         try:
-            import cairosvg  # noqa: F401
-
-            return "cairosvg"
-        except ImportError as exc:
+            __import__(name)
+            return name
+        except (ImportError, OSError) as exc:
             raise MissingDependency(name, _INSTALL[name]) from exc
     elif name == "tesseract":
         found = shutil.which("tesseract")
@@ -58,7 +60,7 @@ def require(name: str) -> str:
 def status() -> dict[str, bool]:
     """Return a snapshot of optional dependency availability."""
     result: dict[str, bool] = {}
-    for name in ("pillow", "ffmpeg", "ffprobe", "cairosvg", "tesseract"):
+    for name in ("pillow", "ffmpeg", "ffprobe", "resvg_py", "cairosvg", "pypdf", "py7zr", "tesseract"):
         try:
             require(name)
             result[name] = True

@@ -38,12 +38,19 @@ partial file.
 - `convert article.txt article.pdf` renders text to PNG before wrapping PDF.
 - Decoding: `convert secret.base64 plain.txt --from base64`.
 - XML bridge: `convert data.json data.xml -o root=catalog`.
+- Extract text: `convert report.pdf report.txt`, `convert slides.pptx slides.md`,
+  `convert sheet.xlsx sheet.json`, `convert book.epub book.txt`. These read text
+  and tables; they do not preserve visual layout.
+- Subtitles: `convert captions.srt captions.vtt` and the reverse.
 
 ## 5. Archives
 
 - `convert folder project.zip` packs a directory.
 - `convert project.zip extracted` extracts into a directory.
 - `convert project.zip project.tar.gz` unpacks then repacks.
+- `convert folder project.7z`, `convert folder project.tar.bz2` and
+  `convert folder project.tar.xz` use the additional archive targets; 7z needs
+  py7zr, the tar variants use the standard library.
 - `convert report.txt report.txt.gz` compresses a single file; note the `.gz`
   suffix. The extractor reverses it.
 
@@ -54,6 +61,7 @@ Extraction validates member paths and refuses entries outside the destination.
 | Symptom | Action |
 | --- | --- |
 | `Missing dependency 'ffmpeg'` | Run `doctor`, install ffmpeg, ensure it is on PATH |
+| `Missing dependency 'pypdf'`, `'py7zr'`, `'resvg_py'`, `'cairosvg'` or `'tesseract'` | Run `doctor` and relay the install hint for that optional backend |
 | `No conversion route from X to Y` | Run `route X Y --include-unavailable` and `formats`; suggest a reachable target |
 | `ffmpeg failed: ...` | Relay the last lines of captured stderr; check input integrity or codec availability |
 | `Output already exists` | Ask before adding `--overwrite` |

@@ -1,6 +1,6 @@
 ---
 name: convert-anything
-description: "An agent skill for local format conversion: given a natural-language request, probe the input, choose the cheapest converter chain, run the conversion and verify the output across text, image, audio, video and archive formats. This skill should be used when asked to convert, transcode, extract, pack or inspect files, or to determine which format conversions are supported."
+description: "An agent skill for local format conversion: given a natural-language request, probe the input, choose the cheapest converter chain, run the conversion and verify the output across text, image, audio, video, archive, document and subtitle formats. This skill should be used when asked to convert, transcode, extract text, pack or inspect files, or to determine which format conversions are supported."
 agent_created: true
 license: MIT
 ---
@@ -19,14 +19,16 @@ input, plan a converter chain, execute it with the bundled local engine and
 verify the result. The CLI is an implementation detail, not the product.
 
 The engine recognizes 1000+ input format names (extensions, codec names and
-ffmpeg containers) and routes them through 43 canonical output formats using 17
+ffmpeg containers) and routes them through 53 canonical output formats using 22
 registered converters. It composes them cheapest-first, so `txt → PDF` becomes
 `txt → PNG → PDF` automatically. Nothing is uploaded and no model generates
 content.
 
 The skill is self-contained: `scripts/convert_anything/` holds the complete
 runtime. It works after `npx skills add` without the source repository or a
-separate pip install of this project. Only Pillow and ffmpeg are external.
+separate pip install of this project. Pillow and ffmpeg are the core external
+dependencies; SVG rasterization (resvg-py or CairoSVG), PDF text (pypdf), 7z
+(py7zr) and OCR (Tesseract) are optional and reported by `doctor`.
 
 ## Installation
 
@@ -54,6 +56,8 @@ this file works for both humans and agents.
 - A user asks to convert one file or a whole directory into another format.
 - A user asks to transcode, resize, extract a frame or audio track, render text
   as an image, or pack/unpack archives.
+- A user asks to extract text from PDF, DOCX/XLSX/PPTX, ODF or EPUB, convert
+  SRT ↔ WebVTT subtitles, or use 7z / tar.bz2 / tar.xz archives.
 - A user asks which conversions are possible, or whether the machine is ready.
 
 Do not use for semantic generation such as speech synthesis, translation or
@@ -68,7 +72,9 @@ Treat all of the following as triggers for this skill:
 - "把 `data/` 里所有 CSV 转成 JSON，保留子目录。"
 - "`report.md` 能变成 PDF 吗？告诉我中间格式。"
 - "检查这台机器能不能做 webm → mp4，缺什么就给我安装命令。"
-- "把 `project.zip` 解压到 `./out`，再打包成 tar.gz。"
+- "把 `project.zip` 解压到 `./out`，再打包成 tar.gz 或 7z。"
+- "把 `report.pdf` 和 `slides.pptx` 里的文字抽成纯文本。"
+- "把 `clip.srt` 转成 WebVTT，保留时间轴。"
 
 Do not ask the user to remember command syntax or format aliases. Translate the
 request into engine calls internally and report the outcome in plain language.

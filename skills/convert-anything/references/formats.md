@@ -1,8 +1,9 @@
 # Supported formats and options
 
-The routing graph uses 43 canonical output formats. Recognition accepts 1000+
-input names: real extensions, codec names and ffmpeg container names from
-`alias_data.py`. Every alias is normalized to a canonical format before routing.
+The routing graph uses 53 canonical output formats and 22 registered converters.
+Recognition accepts 1000+ input names: real extensions, codec names and ffmpeg
+container names from `alias_data.py`. Every alias is normalized to a canonical
+format before routing.
 
 ## Format groups
 
@@ -12,11 +13,15 @@ input names: real extensions, codec names and ffmpeg container names from
 | image | `png` `jpg` `webp` `bmp` `gif` `tiff` `ico` `svg` `pdf` |
 | audio | `mp3` `wav` `flac` `aac` `m4a` `ogg` `opus` `wma` `aiff` |
 | video | `mp4` `mkv` `webm` `avi` `mov` `flv` `wmv` |
-| archive | `zip` `tar` `tar.gz` `gz` plus directories (`dir`) |
+| archive | `zip` `tar` `tar.gz` `tar.bz2` `tar.xz` `7z` `gz` plus directories (`dir`) |
+| document | `docx` `xlsx` `pptx` `odt` `epub` |
+| subtitle | `srt` `vtt` |
 
 Aliases: `jpeg → jpg`, `tif → tiff`, `htm → html`, `yml → yaml`, `tgz → tar.gz`,
-`aif → aiff`. Formats are detected from the extension first and magic bytes
-second.
+`tbz2 → tar.bz2`, `txz → tar.xz`, `aif → aiff`. Office/ODF/EPUB
+names (`docx`, `xlsx`, `pptx`, `odt`, `ods`, `odp`, `epub`) normalize to document
+formats and are read as text/table containers, not rendered documents. Formats
+are detected from the extension first and magic bytes second.
 
 ## Registered converters
 
@@ -31,12 +36,16 @@ second.
 | ffmpeg-image-to-video | image → video | ffmpeg |
 | ffmpeg-waveform | audio → image | ffmpeg |
 | ffmpeg-pdf-frame | PDF → image | ffmpeg build dependent |
-| pack-directory / extract-archive | directory ↔ archive | zipfile / tarfile |
+| pack-directory / extract-archive | directory ↔ zip/tar/tar.gz/tar.bz2/tar.xz | zipfile / tarfile |
+| pack-7z / extract-7z | directory ↔ 7z | py7zr (optional) |
 | gzip-file / gunzip-file | file ↔ gz | gzip |
+| document-text | DOCX/XLSX/PPTX/ODF/EPUB → txt/md/json | Python standard library |
+| pdf-text | PDF → txt/md | pypdf (optional) |
 | text-to-image | text → image / SVG | Pillow |
 | image-to-ascii | image → text | Pillow |
-| svg-rasterize | SVG → raster | CairoSVG (optional) |
+| svg-rasterize | SVG → raster | resvg-py or CairoSVG (optional) |
 | ocr-image-to-text | image → text | Tesseract (optional) |
+| subtitle-convert | SRT ↔ WebVTT / txt / md | Python standard library |
 
 ## Common routes
 
@@ -49,7 +58,11 @@ second.
 - `mp4 → mp3`, `mp4 → png`, `mp4 → gif`, `mp3 → png` (waveform).
 - `png → mp4`: still image to a video clip.
 - `folder → zip → tar.gz`: repack through a directory.
+- `folder → 7z`, `folder → tar.bz2`, `folder → tar.xz`: additional archive targets.
 - `file → gz → file`: byte-level compression wrapper.
+- `pdf → txt`, `docx → txt`, `xlsx → json`, `epub → md`: text/table extraction.
+- `srt → vtt → srt`: subtitle round-trip without timing loss.
+- `svg → png`: rasterization via resvg-py or CairoSVG.
 
 ## Converter options
 
@@ -72,8 +85,11 @@ by converters that do not use them.
 
 ## Limitations
 
-- SVG rasterization requires CairoSVG; OCR requires a system Tesseract binary.
+- SVG rasterization needs resvg-py (or CairoSVG); OCR needs a system Tesseract
+  binary; PDF text extraction needs pypdf; 7z needs py7zr.
 - PDF rasterization depends on the ffmpeg build having a PDF decoder.
+- Office/ODF/EPUB extraction reads text and tables only; visual layout, images
+  and formulas are not preserved.
 - Byte-level gzip routes are deliberately expensive so the router will not use
   them as a shortcut between media domains.
 - Cross-domain conversions can be lossy; the CLI reports the chain used.

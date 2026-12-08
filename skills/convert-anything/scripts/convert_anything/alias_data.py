@@ -24,7 +24,7 @@ c h cc cpp cxx hpp hh hxx h++ cu cuh m mm
 cs csx fs fsi fsx vb bas pas pp d di nim zig cr v sv svh vhd vhdl
 asm s S f f03 f08 f90 f95 f77 for cob cbl ada adb ads agda idr lean
 lisp lsp cl clj cljs cljc edn scm rkt ss el elm erl hrl ex exs lm lfe
-pl pm t pod r rmd jl lua sql psql mysql sqlite awk bash zsh fish csh ksh
+pl pm t pod r rmd jl lua sql psql awk bash zsh fish csh ksh
 php php3 php4 php5 phtml blade razor cshtml vbhtml pug jade haml slim erb
 vue svelte astro hbs handlebars mustache ejs njk liquid twig
 css scss sass less styl stylus postcss
@@ -34,7 +34,7 @@ justfile rakefile gemfile podfile brewfile npmrc yarnrc pnpmfile
 gitconfig hgrc sshconfig hosts passwd group fstab sudoers sysctl crontab
 service socket timer target mount automount path scope slice desktop policy
 rules link plist manifest xaml axml resx strings plist
-srt vtt sub ass ssa lrc sbv sup
+sub ass ssa lrc sbv sup
 eml mbox msg mboxrd mboxo mbx
 pem key pub crt cer csr pem ca-bundle
 url urls webloc locator
@@ -183,13 +183,46 @@ pvr qcp roq shn smv swf tts vc1 vro wtv yuv dvr-ms rm rmvb asf
 """
 
 _ARCHIVE_ZIP = """
-zip jar war ear apk epub odt ods odp docx xlsx pptx whl crx vsix ipa
+zip jar war apk whl crx vsix ipa
 """
 _ARCHIVE_TAR = """
-tar tar.gz tgz tar.bz2 tbz tbz2 tar.xz txz tar.lzma tar.zst
+tar
+"""
+_ARCHIVE_TAR_GZ = """
+tar.gz tgz
+"""
+_ARCHIVE_TAR_BZ2 = """
+tar.bz2 tbz tbz2
+"""
+_ARCHIVE_TAR_XZ = """
+tar.xz txz tar.lzma tar.zst
+"""
+_ARCHIVE_7Z = """
+7z
 """
 _ARCHIVE_GZ = """
 gz gzip
+"""
+_DOCUMENT_DOCX = """
+docx docm dotx dotm
+"""
+_DOCUMENT_XLSX = """
+xlsx xlsm xlsb xltx xltm
+"""
+_DOCUMENT_PPTX = """
+pptx pptm potx potm
+"""
+_DOCUMENT_ODF = """
+odt ods odp odb
+"""
+_DOCUMENT_EPUB = """
+epub
+"""
+_SUBTITLE_SRT = """
+srt
+"""
+_SUBTITLE_VTT = """
+vtt webvtt
 """
 
 _GROUPS: dict[str, str] = {
@@ -227,7 +260,18 @@ _GROUPS: dict[str, str] = {
     "wmv": _VIDEO_WMV,
     "zip": _ARCHIVE_ZIP,
     "tar": _ARCHIVE_TAR,
+    "tar.gz": _ARCHIVE_TAR_GZ,
+    "tar.bz2": _ARCHIVE_TAR_BZ2,
+    "tar.xz": _ARCHIVE_TAR_XZ,
+    "7z": _ARCHIVE_7Z,
     "gz": _ARCHIVE_GZ,
+    "docx": _DOCUMENT_DOCX,
+    "xlsx": _DOCUMENT_XLSX,
+    "pptx": _DOCUMENT_PPTX,
+    "odt": _DOCUMENT_ODF,
+    "epub": _DOCUMENT_EPUB,
+    "srt": _SUBTITLE_SRT,
+    "vtt": _SUBTITLE_VTT,
 }
 
 EXTENSION_ALIASES: dict[str, str] = {}
@@ -630,6 +674,7 @@ for _canonical in (
     "base64", "hex", "url", "log", "png", "jpg", "webp", "bmp", "gif",
     "tiff", "ico", "svg", "pdf", "mp3", "wav", "flac", "aac", "m4a",
     "ogg", "opus", "wma", "aiff", "mp4", "mkv", "webm", "avi", "mov",
-    "flv", "wmv", "zip", "tar", "tar.gz", "gz",
+    "flv", "wmv", "zip", "tar", "tar.gz", "tar.bz2", "tar.xz", "7z", "gz",
+    "docx", "xlsx", "pptx", "odt", "epub", "srt", "vtt",
 ):
     EXTENSION_ALIASES[_canonical] = _canonical

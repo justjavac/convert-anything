@@ -87,7 +87,7 @@ def ensure_loaded() -> None:
     """Import converter modules once, which registers their instances."""
     if _REGISTRY:
         return
-    from . import archive, ffmpeg_media, image, special, text  # noqa: F401
+    from . import archive, document, ffmpeg_media, image, special, subtitle, text  # noqa: F401
 
 
 def direct_converters(source: str, target: str) -> list[Converter]:
