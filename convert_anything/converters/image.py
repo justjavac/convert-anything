@@ -17,10 +17,16 @@ _PILLOW_FORMAT = {
     "tiff": "TIFF",
     "ico": "ICO",
     "pdf": "PDF",
+    "ppm": "PPM",
+    "pgm": "PPM",
+    "pbm": "PPM",
+    "tga": "TGA",
 }
 
 # SVG and PDF are handled by dedicated converters because Pillow cannot read them.
-_IMAGE_FORMATS = frozenset({"png", "jpg", "webp", "bmp", "gif", "tiff", "ico"})
+_IMAGE_FORMATS = frozenset(
+    {"png", "jpg", "webp", "bmp", "gif", "tiff", "ico", "ppm", "pgm", "pbm", "tga"}
+)
 
 
 class ImageConverter(Converter):
@@ -66,6 +72,14 @@ class ImageConverter(Converter):
                 image = image.convert("P", palette=Image.Palette.ADAPTIVE)
             if dst == "ico" and max(image.size) > 256:
                 image.thumbnail((256, 256), Image.Resampling.LANCZOS)
+            if dst == "ppm":
+                image = image.convert("RGB")
+            elif dst == "pgm":
+                image = image.convert("L")
+            elif dst == "pbm":
+                image = image.convert("1")
+            elif dst == "tga" and image.mode == "CMYK":
+                image = image.convert("RGB")
 
             kwargs: dict[str, object] = {}
             if dst in {"jpg", "webp"}:

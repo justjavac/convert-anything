@@ -230,6 +230,113 @@ class ConversionTests(unittest.TestCase):
         image = convert(svg, self.work / "icon.png").target
         self.assertEqual(detect(image), "png")
 
+    def test_image_extra_formats(self) -> None:
+        from PIL import Image
+
+        source = self.work / "seed.png"
+        Image.new("RGB", (16, 12), "navy").save(source)
+        tga = convert(source, self.work / "image.tga").target
+        self.assertEqual(detect(tga), "tga")
+        pgm = convert(tga, self.work / "image.pgm").target
+        self.assertEqual(pgm.read_bytes()[:2], b"P5")
+        pbm = convert(pgm, self.work / "image.pbm").target
+        self.assertEqual(pbm.read_bytes()[:2], b"P4")
+        ppm = convert(pbm, self.work / "image.ppm").target
+        self.assertEqual(ppm.read_bytes()[:2], b"P6")
+        back = convert(ppm, self.work / "image-back.png").target
+        self.assertEqual(detect(back), "png")
+
+    def test_audio_extra_formats(self) -> None:
+        import shutil
+
+        if not shutil.which("ffmpeg"):
+            self.skipTest("ffmpeg not installed")
+        wav = self.work / "tone.wav"
+        subprocess.run(
+            ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+             "-f", "lavfi", "-i", "sine=frequency=440:duration=1", str(wav)],
+            check=True,
+        )
+        for ext in ("ac3", "eac3", "m4b", "caf", "amr", "wv"):
+            out = convert(wav, self.work / f"tone.{ext}").target
+            self.assertEqual(detect(out), ext)
+            self.assertGreater(out.stat().st_size, 100)
+
+    def test_video_extra_formats(self) -> None:
+        import shutil
+
+        if not shutil.which("ffmpeg"):
+            self.skipTest("ffmpeg not installed")
+        movie = self.work / "clip.mp4"
+        subprocess.run(
+            ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+             "-f", "lavfi", "-i", "testsrc=duration=1:size=176x144:rate=10",
+             "-c:v", "libx264", "-pix_fmt", "yuv420p", str(movie)],
+            check=True,
+        )
+        for ext in ("m4v", "ts", "ogv", "3gp", "vob"):
+            out = convert(movie, self.work / f"clip.{ext}").target
+            self.assertEqual(detect(out), ext)
+            self.assertGreater(out.stat().st_size, 1000)
+
+    def test_single_file_bz2_xz(self) -> None:
+        source = self.work / "payload.txt"
+        source.write_text("compress me", encoding="utf-8")
+        for ext in ("bz2", "xz"):
+            packed = convert(source, self.work / f"payload.{ext}").target
+            restored = convert(packed, self.work / f"restored-{ext}.txt").target
+            self.assertEqual(restored.read_text(encoding="utf-8"), "compress me")
+
+    def test_document_extra_formats(self) -> None:
+        rtf = self.work / "sample.rtf"
+        rtf.write_text(
+            r"{\rtf1\ansi{\fonttbl\f0 Arial;}\f0 Hello \b RTF\b0\par Second line\par}",
+            encoding="utf-8",
+        )
+        rtf_text = convert(rtf, self.work / "sample-rtf.txt").target
+        self.assertIn("Hello RTF", rtf_text.read_text(encoding="utf-8"))
+        self.assertIn("Second line", rtf_text.read_text(encoding="utf-8"))
+
+        notebook = self.work / "sample.ipynb"
+        notebook.write_text(
+            json.dumps({
+                "cells": [
+                    {"cell_type": "markdown", "source": ["# Title"]},
+                    {"cell_type": "code", "source": ["print(1)"], "outputs": [{"text": ["1"]}]},
+                ]
+            }),
+            encoding="utf-8",
+        )
+        markdown = convert(notebook, self.work / "sample-ipynb.md").target
+        self.assertIn("# Title", markdown.read_text(encoding="utf-8"))
+        self.assertIn("print(1)", markdown.read_text(encoding="utf-8"))
+
+        fb2 = self.work / "sample.fb2"
+        fb2.write_text(
+            '<?xml version="1.0" encoding="utf-8"?><FictionBook><body><section>'
+            "<title><p>Book</p></title><p>First paragraph.</p></section></body></FictionBook>",
+            encoding="utf-8",
+        )
+        fb2_text = convert(fb2, self.work / "sample-fb2.txt").target
+        self.assertIn("First paragraph.", fb2_text.read_text(encoding="utf-8"))
+
+    def test_subtitle_extra_formats(self) -> None:
+        srt = self.work / "sample.srt"
+        srt.write_text(
+            "1\n00:00:01,000 --> 00:00:02,500\nHello\n\n"
+            "2\n00:00:03,000 --> 00:00:04,000\nWorld\n",
+            encoding="utf-8",
+        )
+        ass = convert(srt, self.work / "sample.ass").target
+        self.assertIn("[Events]", ass.read_text(encoding="utf-8"))
+        self.assertIn("0:00:02.50", ass.read_text(encoding="utf-8"))
+        sbv = convert(ass, self.work / "sample.sbv").target
+        self.assertIn("0:00:01.000,0:00:02.500", sbv.read_text(encoding="utf-8"))
+        lrc = convert(sbv, self.work / "sample.lrc").target
+        self.assertIn("[00:01.00]Hello", lrc.read_text(encoding="utf-8"))
+        vtt = convert(lrc, self.work / "sample.vtt").target
+        self.assertIn("WEBVTT", vtt.read_text(encoding="utf-8"))
+
     def test_cli(self) -> None:
         source = self.work / "cli.txt"
         source.write_text("cli payload", encoding="utf-8")

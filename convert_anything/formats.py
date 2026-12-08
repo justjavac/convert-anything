@@ -26,12 +26,21 @@ GROUPS: dict[str, set[str]] = {
         "txt", "md", "html", "xml", "json", "csv", "tsv", "yaml",
         "base64", "hex", "url", "log", "ini",
     },
-    "image": {"png", "jpg", "webp", "bmp", "gif", "tiff", "ico", "svg", "pdf"},
-    "audio": {"mp3", "wav", "flac", "aac", "m4a", "ogg", "opus", "wma", "aiff"},
-    "video": {"mp4", "mkv", "webm", "avi", "mov", "flv", "wmv"},
-    "archive": {"zip", "tar", "tar.gz", "tar.bz2", "tar.xz", "7z", "gz"},
-    "document": {"docx", "xlsx", "pptx", "odt", "epub"},
-    "subtitle": {"srt", "vtt"},
+    "image": {
+        "png", "jpg", "webp", "bmp", "gif", "tiff", "ico", "svg", "pdf",
+        "ppm", "pgm", "pbm", "tga",
+    },
+    "audio": {
+        "mp3", "wav", "flac", "aac", "m4a", "ogg", "opus", "wma", "aiff",
+        "ac3", "eac3", "m4b", "caf", "amr", "wv",
+    },
+    "video": {
+        "mp4", "mkv", "webm", "avi", "mov", "flv", "wmv",
+        "m4v", "ts", "ogv", "3gp", "vob",
+    },
+    "archive": {"zip", "tar", "tar.gz", "tar.bz2", "tar.xz", "7z", "gz", "bz2", "xz"},
+    "document": {"docx", "xlsx", "pptx", "odt", "epub", "rtf", "ipynb", "fb2"},
+    "subtitle": {"srt", "vtt", "ass", "ssa", "sbv", "lrc"},
 }
 
 ALL_FORMATS: frozenset[str] = frozenset(
@@ -49,7 +58,7 @@ ENGINE_BY_GROUP: dict[str, str] = {
     "audio": "ffmpeg",
     "video": "ffmpeg",
     "archive": "Python standard library / py7zr",
-    "document": "Python standard library (OOXML / ODF / EPUB)",
+    "document": "Python standard library (OOXML / ODF / EPUB / RTF / notebook)",
     "subtitle": "Python standard library",
 }
 
@@ -68,6 +77,8 @@ _MAGIC: list[tuple[bytes, str]] = [
     (b"\x1a\x45\xdf\xa3", "mkv"),
     (b"7z\xbc\xaf\x27\x1c", "7z"),
     (b"\x1f\x8b", "gz"),
+    (b"BZh", "bz2"),
+    (b"\xfd7zXZ\x00", "xz"),
 ]
 
 

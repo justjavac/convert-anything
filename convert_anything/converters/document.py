@@ -154,6 +154,130 @@ def _epub_text(root: zipfile.ZipFile) -> str:
     return "\n\n".join(chunks)
 
 
+def _rtf_text(raw: str) -> str:
+    """Extract readable text from RTF without a full RTF engine."""
+    out: list[str] = []
+    stack: list[bool] = []
+    ignore = False
+    skip = {
+        "fonttbl", "colortbl", "stylesheet", "info", "pict", "object",
+        "header", "footer", "footnote", "annotation", "field", "fldinst",
+        "listtable", "listoverridetable", "rsidtbl", "generator",
+    }
+    index = 0
+    while index < len(raw):
+        char = raw[index]
+        if char == "{":
+            stack.append(ignore)
+            index += 1
+            continue
+        if char == "}":
+            ignore = stack.pop() if stack else False
+            index += 1
+            continue
+        if char == "\\":
+            index += 1
+            if index >= len(raw):
+                break
+            symbol = raw[index]
+            if symbol in "\\{}":
+                if not ignore:
+                    out.append(symbol)
+                index += 1
+                continue
+            if symbol == "'":
+                hex_value = raw[index + 1:index + 3]
+                if not ignore:
+                    try:
+                        out.append(bytes.fromhex(hex_value).decode("cp1252", errors="replace"))
+                    except ValueError:
+                        pass
+                index += 3
+                continue
+            if symbol == "*":
+                ignore = True
+                index += 1
+                continue
+            end = index
+            while end < len(raw) and raw[end].isalpha():
+                end += 1
+            word = raw[index:end]
+            param_end = end
+            if param_end < len(raw) and raw[param_end] == "-":
+                param_end += 1
+            while param_end < len(raw) and raw[param_end].isdigit():
+                param_end += 1
+            param = raw[end:param_end]
+            if param_end < len(raw) and raw[param_end] == " ":
+                param_end += 1
+            index = param_end
+            if word in skip:
+                ignore = True
+                continue
+            if ignore:
+                continue
+            if word in {"par", "line", "sect", "page"}:
+                out.append("\n")
+            elif word == "tab":
+                out.append("\t")
+            elif word in {"emdash", "endash", "bullet"}:
+                out.append({"emdash": "—", "endash": "–", "bullet": "•"}[word])
+            elif word == "u":
+                try:
+                    code = int(param or "0")
+                except ValueError:
+                    code = 0
+                if code < 0:
+                    code += 65536
+                out.append(chr(code))
+                if index < len(raw) and raw[index] not in "\\{}":
+                    index += 1
+            continue
+        if char not in "\r\n" and not ignore:
+            out.append(char)
+        index += 1
+    lines = [re.sub(r"[ \t]+", " ", line).strip() for line in "".join(out).splitlines()]
+    return "\n".join(line for line in lines if line)
+
+
+def _ipynb_text(path: Path, markdown: bool) -> str:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8", errors="replace"))
+    except json.JSONDecodeError:
+        return ""
+    chunks: list[str] = []
+    for cell in data.get("cells", []):
+        kind = cell.get("cell_type", "")
+        source = "".join(cell.get("source", []))
+        if kind == "markdown":
+            chunks.append(source)
+        elif kind == "code":
+            chunks.append(f"```\n{source}\n```" if markdown else source)
+        elif kind == "raw":
+            chunks.append(source)
+        for output in cell.get("outputs", []):
+            payload = output.get("text")
+            if payload is None:
+                payload = output.get("data", {}).get("text/plain")
+            if payload:
+                chunks.append("".join(payload))
+    return "\n\n".join(chunk.strip() for chunk in chunks if chunk.strip())
+
+
+def _fb2_text(path: Path) -> str:
+    try:
+        root = ET.parse(path).getroot()
+    except (ET.ParseError, OSError):
+        return ""
+    chunks: list[str] = []
+    for node in root.iter():
+        if _local(node.tag) in {"p", "subtitle", "v", "text-author"}:
+            value = "".join(node.itertext()).strip()
+            if value:
+                chunks.append(value)
+    return "\n".join(chunks)
+
+
 def _flatten_sheets(sheets: list[dict[str, object]]) -> str:
     lines: list[str] = []
     for sheet in sheets:
@@ -165,31 +289,41 @@ def _flatten_sheets(sheets: list[dict[str, object]]) -> str:
 
 class DocumentTextConverter(Converter):
     name = "document-text"
-    sources = frozenset({"docx", "xlsx", "pptx", "odt", "epub"})
+    sources = frozenset({"docx", "xlsx", "pptx", "odt", "epub", "rtf", "ipynb", "fb2"})
     targets = frozenset({"txt", "md", "json"})
     cost = 6
-    note = "Extract text from DOCX, XLSX, PPTX, ODF and EPUB containers"
+    note = "Extract text from DOCX, XLSX, PPTX, ODF, EPUB, RTF, notebooks and FB2"
 
     def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
         fmt = source.suffix.lower().lstrip(".")
-        with zipfile.ZipFile(source) as root:
-            if fmt == "docx":
-                text = _docx_text(root)
-                data: object = {"type": "docx", "text": text}
-            elif fmt == "pptx":
-                text = _pptx_text(root)
-                data = {"type": "pptx", "text": text}
-            elif fmt == "xlsx":
-                sheets = _xlsx_data(root)
-                text = _flatten_sheets(sheets)
-                data = {"type": "xlsx", "sheets": sheets}
-            elif fmt == "odt":
-                text = _odf_text(root)
-                data = {"type": "odt", "text": text}
-            else:
-                text = _epub_text(root)
-                data = {"type": "epub", "text": text}
         suffix = target.suffix.lower()
+        if fmt == "rtf":
+            text = _rtf_text(source.read_text(encoding="utf-8", errors="replace"))
+            data: object = {"type": "rtf", "text": text}
+        elif fmt == "ipynb":
+            text = _ipynb_text(source, markdown=suffix == ".md")
+            data = {"type": "ipynb", "text": text}
+        elif fmt == "fb2":
+            text = _fb2_text(source)
+            data = {"type": "fb2", "text": text}
+        else:
+            with zipfile.ZipFile(source) as root:
+                if fmt == "docx":
+                    text = _docx_text(root)
+                    data = {"type": "docx", "text": text}
+                elif fmt == "pptx":
+                    text = _pptx_text(root)
+                    data = {"type": "pptx", "text": text}
+                elif fmt == "xlsx":
+                    sheets = _xlsx_data(root)
+                    text = _flatten_sheets(sheets)
+                    data = {"type": "xlsx", "sheets": sheets}
+                elif fmt == "odt":
+                    text = _odf_text(root)
+                    data = {"type": "odt", "text": text}
+                else:
+                    text = _epub_text(root)
+                    data = {"type": "epub", "text": text}
         if suffix == ".json":
             target.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
         else:

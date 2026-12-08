@@ -19,6 +19,21 @@ _AUDIO_CODEC = {
     "opus": "libopus",
     "wma": "wmav2",
     "aiff": "pcm_s16be",
+    "ac3": "ac3",
+    "eac3": "eac3",
+    "m4b": "aac",
+    "caf": "pcm_s16le",
+    "amr": "libopencore_amrnb",
+    "wv": "wavpack",
+}
+
+_AUDIO_CONTAINER = {
+    "ac3": "ac3",
+    "eac3": "eac3",
+    "m4b": "ipod",
+    "caf": "caf",
+    "amr": "amr",
+    "wv": "wv",
 }
 
 _VIDEO_CODEC = {
@@ -29,7 +44,22 @@ _VIDEO_CODEC = {
     "avi": ("mpeg4", "libmp3lame"),
     "flv": ("flv1", "libmp3lame"),
     "wmv": ("wmv2", "wmav2"),
+    "m4v": ("libx264", "aac"),
+    "ts": ("libx264", "aac"),
+    "ogv": ("libtheora", "libvorbis"),
+    "3gp": ("libx264", "aac"),
+    "vob": ("mpeg2video", "ac3"),
 }
+
+_VIDEO_CONTAINER = {
+    "m4v": "mp4",
+    "ts": "mpegts",
+    "ogv": "ogg",
+    "3gp": "3gp",
+    "vob": "vob",
+}
+
+_FASTSTART = frozenset({"mp4", "mov", "m4v"})
 
 _IMAGE_TARGETS = frozenset({"png", "jpg", "webp", "bmp"})
 
@@ -47,12 +77,17 @@ def _ffmpeg(args: list[str]) -> None:
 
 def _audio_args(target: str, ctx: ConvertContext) -> list[str]:
     args = ["-vn", "-c:a", _AUDIO_CODEC.get(target, "libmp3lame")]
-    if ctx.options.get("bitrate") and target not in {"wav", "flac", "aiff"}:
+    if ctx.options.get("bitrate") and target not in {"wav", "flac", "aiff", "caf", "wv"}:
         args += ["-b:a", ctx.options["bitrate"]]
-    if ctx.options.get("sample_rate"):
-        args += ["-ar", ctx.options["sample_rate"]]
-    if ctx.options.get("channels"):
-        args += ["-ac", ctx.options["channels"]]
+    if target == "amr":
+        args += ["-ar", ctx.options.get("sample_rate", "8000"), "-ac", ctx.options.get("channels", "1")]
+    else:
+        if ctx.options.get("sample_rate"):
+            args += ["-ar", ctx.options["sample_rate"]]
+        if ctx.options.get("channels"):
+            args += ["-ac", ctx.options["channels"]]
+    if target in _AUDIO_CONTAINER:
+        args += ["-f", _AUDIO_CONTAINER[target]]
     return args
 
 
@@ -100,7 +135,11 @@ class VideoToVideo(Converter):
             args += ["-an"]
         else:
             args += ["-c:a", acodec]
-        args += ["-movflags", "+faststart", str(target)]
+        if ext in _FASTSTART:
+            args += ["-movflags", "+faststart"]
+        if ext in _VIDEO_CONTAINER:
+            args += ["-f", _VIDEO_CONTAINER[ext]]
+        args.append(str(target))
         _ffmpeg(args)
 
 
@@ -183,7 +222,11 @@ class ImageToVideo(Converter):
             args += ["-an"]
         else:
             args += ["-c:a", acodec]
-        args += ["-movflags", "+faststart", str(target)]
+        if ext in _FASTSTART:
+            args += ["-movflags", "+faststart"]
+        if ext in _VIDEO_CONTAINER:
+            args += ["-f", _VIDEO_CONTAINER[ext]]
+        args.append(str(target))
         _ffmpeg(args)
 
 

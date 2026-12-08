@@ -16,7 +16,7 @@ gitignore gitattributes gitmodules gitkeep editorconfig npmignore dockerignore
 eslintignore prettierignore stylelintignore helmignore hgignore svnignore ignore
 license licence copyleft readme authors changelog changes history news notes todo
 nfo me adoc asciidoc org rst rest tex latex sty cls bib idx ist dtx ins
-py pyw pyi pyx pxd pyx ipynb rpy sage pyx
+py pyw pyi pyx pxd pyx rpy sage pyx
 js jsx mjs cjs ts tsx mts cts coffee litcoffee
 rb rake gemspec guardfile procfile
 go mod sum rs java kt kts scala groovy gradle gvy
@@ -34,7 +34,7 @@ justfile rakefile gemfile podfile brewfile npmrc yarnrc pnpmfile
 gitconfig hgrc sshconfig hosts passwd group fstab sudoers sysctl crontab
 service socket timer target mount automount path scope slice desktop policy
 rules link plist manifest xaml axml resx strings plist
-sub ass ssa lrc sbv sup
+sub sup
 eml mbox msg mboxrd mboxo mbx
 pem key pub crt cer csr pem ca-bundle
 url urls webloc locator
@@ -42,7 +42,7 @@ patch diff
 
 abap adb ads ahk als aml applescript arc as asy au3 awk bat bicep bzl
 cbl cgi circom cljs cpx csh cson d dpr ebuild ecl elm ex exs factor fish
-fsi g4 gd glsl gnu gvy hlsl hsc hxml idr ipynb kts l lsp matlab mli mts
+fsi g4 gd glsl gnu gvy hlsl hsc hxml idr kts l lsp matlab mli mts
 nix nu pde perl pkl psm1 psd1 purs rake rmd sbt sc scm sml sol styl
 svelte tcl toml vala vbs vhd vhdl xaml zig
 ackrc agignore aliases bash_history bash_logout bash_profile bashrc
@@ -54,7 +54,7 @@ sshconfig ssh_config sshd_config resolv.conf fstab sudoers sysctl.conf
 crontab passwd group shadow gshadow services protocols rpc hosts
 htaccess htpasswd nginxconf apacheconf squid.conf my.cnf my.ini cnf cf
 netdev network
-rtf ics ical vcf vcard ldif textile creole mediawiki wiki rdoc pod man
+ics ical vcf vcard ldif textile creole mediawiki wiki rdoc pod man
 man1 man3 todo readme authors news history changes changelog contributing
 license copyleft codeowners
 gpx kml osm xspf m3u m3u8 pls cue lst list idx ndx seq aln fasta fa fna
@@ -127,6 +127,18 @@ ico cur
 _IMAGE_OTHER = """
 psd eps ps ai raw cr2 nef arw dng heic heif avif jxl dds exr hdr
 """
+_IMAGE_PPM = """
+ppm pnm
+"""
+_IMAGE_PGM = """
+pgm
+"""
+_IMAGE_PBM = """
+pbm
+"""
+_IMAGE_TGA = """
+tga targa icb vda vst
+"""
 
 # Audio containers and codec names understood by ffmpeg.
 _AUDIO_MP3 = """
@@ -139,7 +151,7 @@ _AUDIO_FLAC = """
 flac fla
 """
 _AUDIO_M4A = """
-m4a m4b m4p m4r alac
+m4a m4p m4r alac
 """
 _AUDIO_OGG = """
 ogg oga ogm spx
@@ -151,13 +163,31 @@ _AUDIO_WMA = """
 wma asf wm
 """
 _AUDIO_AIFF = """
-aiff aif aifc snd au caf amr ape mpc wv tta ac3 dts dtshd eac3 gsm voc
+aiff aif aifc snd au ape mpc tta dts dtshd gsm voc
 ra ram mka mid midi xspf m3u m3u8 pls cue dsf dff mp1
+"""
+_AUDIO_AC3 = """
+ac3
+"""
+_AUDIO_EAC3 = """
+eac3 ec3
+"""
+_AUDIO_M4B = """
+m4b
+"""
+_AUDIO_CAF = """
+caf
+"""
+_AUDIO_AMR = """
+amr awb
+"""
+_AUDIO_WV = """
+wv wavpack
 """
 
 # Video containers and codec names understood by ffmpeg.
 _VIDEO_MP4 = """
-mp4 m4v mp4v f4v 3gp 3g2
+mp4 mp4v f4v
 """
 _VIDEO_MKV = """
 mkv mk3d mka mks
@@ -178,8 +208,23 @@ _VIDEO_WMV = """
 wmv asx
 """
 _VIDEO_OTHER = """
-mpg mpeg mpe m2v m1v ts mts m2ts m2t vob ogv dv mxf mvi nsv nut pva
+mpg mpeg mpe m2v m1v dv mxf mvi nsv nut pva
 pvr qcp roq shn smv swf tts vc1 vro wtv yuv dvr-ms rm rmvb asf
+"""
+_VIDEO_M4V = """
+m4v
+"""
+_VIDEO_TS = """
+ts mts m2ts m2t
+"""
+_VIDEO_OGV = """
+ogv
+"""
+_VIDEO_3GP = """
+3gp 3g2
+"""
+_VIDEO_VOB = """
+vob
 """
 
 _ARCHIVE_ZIP = """
@@ -195,13 +240,19 @@ _ARCHIVE_TAR_BZ2 = """
 tar.bz2 tbz tbz2
 """
 _ARCHIVE_TAR_XZ = """
-tar.xz txz tar.lzma tar.zst
+tar.xz txz
 """
 _ARCHIVE_7Z = """
 7z
 """
 _ARCHIVE_GZ = """
 gz gzip
+"""
+_ARCHIVE_BZ2 = """
+bz2 bzip2
+"""
+_ARCHIVE_XZ = """
+xz
 """
 _DOCUMENT_DOCX = """
 docx docm dotx dotm
@@ -218,11 +269,32 @@ odt ods odp odb
 _DOCUMENT_EPUB = """
 epub
 """
+_DOCUMENT_RTF = """
+rtf
+"""
+_DOCUMENT_IPYNB = """
+ipynb
+"""
+_DOCUMENT_FB2 = """
+fb2
+"""
 _SUBTITLE_SRT = """
 srt
 """
 _SUBTITLE_VTT = """
 vtt webvtt
+"""
+_SUBTITLE_ASS = """
+ass
+"""
+_SUBTITLE_SSA = """
+ssa
+"""
+_SUBTITLE_SBV = """
+sbv
+"""
+_SUBTITLE_LRC = """
+lrc
 """
 
 _GROUPS: dict[str, str] = {
@@ -242,6 +314,10 @@ _GROUPS: dict[str, str] = {
     "webp": _IMAGE_WEBP,
     "tiff": _IMAGE_TIFF,
     "ico": _IMAGE_ICO,
+    "ppm": _IMAGE_PPM,
+    "pgm": _IMAGE_PGM,
+    "pbm": _IMAGE_PBM,
+    "tga": _IMAGE_TGA,
     "pdf": _IMAGE_OTHER,
     "mp3": _AUDIO_MP3,
     "wav": _AUDIO_WAV,
@@ -251,6 +327,12 @@ _GROUPS: dict[str, str] = {
     "opus": _AUDIO_OPUS,
     "wma": _AUDIO_WMA,
     "aiff": _AUDIO_AIFF,
+    "ac3": _AUDIO_AC3,
+    "eac3": _AUDIO_EAC3,
+    "m4b": _AUDIO_M4B,
+    "caf": _AUDIO_CAF,
+    "amr": _AUDIO_AMR,
+    "wv": _AUDIO_WV,
     "mp4": _VIDEO_MP4 + "\n" + _VIDEO_OTHER,
     "mkv": _VIDEO_MKV,
     "webm": _VIDEO_WEBM,
@@ -258,6 +340,11 @@ _GROUPS: dict[str, str] = {
     "mov": _VIDEO_MOV,
     "flv": _VIDEO_FLV,
     "wmv": _VIDEO_WMV,
+    "m4v": _VIDEO_M4V,
+    "ts": _VIDEO_TS,
+    "ogv": _VIDEO_OGV,
+    "3gp": _VIDEO_3GP,
+    "vob": _VIDEO_VOB,
     "zip": _ARCHIVE_ZIP,
     "tar": _ARCHIVE_TAR,
     "tar.gz": _ARCHIVE_TAR_GZ,
@@ -265,13 +352,22 @@ _GROUPS: dict[str, str] = {
     "tar.xz": _ARCHIVE_TAR_XZ,
     "7z": _ARCHIVE_7Z,
     "gz": _ARCHIVE_GZ,
+    "bz2": _ARCHIVE_BZ2,
+    "xz": _ARCHIVE_XZ,
     "docx": _DOCUMENT_DOCX,
     "xlsx": _DOCUMENT_XLSX,
     "pptx": _DOCUMENT_PPTX,
     "odt": _DOCUMENT_ODF,
     "epub": _DOCUMENT_EPUB,
+    "rtf": _DOCUMENT_RTF,
+    "ipynb": _DOCUMENT_IPYNB,
+    "fb2": _DOCUMENT_FB2,
     "srt": _SUBTITLE_SRT,
     "vtt": _SUBTITLE_VTT,
+    "ass": _SUBTITLE_ASS,
+    "ssa": _SUBTITLE_SSA,
+    "sbv": _SUBTITLE_SBV,
+    "lrc": _SUBTITLE_LRC,
 }
 
 EXTENSION_ALIASES: dict[str, str] = {}
@@ -674,7 +770,10 @@ for _canonical in (
     "base64", "hex", "url", "log", "png", "jpg", "webp", "bmp", "gif",
     "tiff", "ico", "svg", "pdf", "mp3", "wav", "flac", "aac", "m4a",
     "ogg", "opus", "wma", "aiff", "mp4", "mkv", "webm", "avi", "mov",
-    "flv", "wmv", "zip", "tar", "tar.gz", "tar.bz2", "tar.xz", "7z", "gz",
-    "docx", "xlsx", "pptx", "odt", "epub", "srt", "vtt",
+    "flv", "wmv", "m4v", "ts", "ogv", "3gp", "vob", "zip", "tar", "tar.gz",
+    "tar.bz2", "tar.xz", "7z", "gz", "bz2", "xz",
+    "ppm", "pgm", "pbm", "tga", "ac3", "eac3", "m4b", "caf", "amr", "wv",
+    "docx", "xlsx", "pptx", "odt", "epub", "rtf", "ipynb", "fb2",
+    "srt", "vtt", "ass", "ssa", "sbv", "lrc",
 ):
     EXTENSION_ALIASES[_canonical] = _canonical
