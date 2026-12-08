@@ -10,7 +10,7 @@
   后完成探测、规划、执行与验证。CLI 与 Python API 只是 skill 调用的执行层。
 - 目标：文本 / 数据、图片、音频、视频、归档格式之间尽可能互相转换。
 - 口径：**1000+ 种可识别输入格式名**（扩展名、编码器名、ffmpeg 容器名），
-  归一化为 **43 种规范输出格式**后再进入路由图。不要混为一谈。
+  归一化为 **53 种规范输出格式**、由 **22 个转换器**执行。不要混为一谈。
 - 方法：小转换器 + 代价图路由。没有单一"万能编码器"，而是把每个可实现的
   单向能力注册为 `Converter`，由路由器串联多步链条。
 - 边界：不联网、不上传文件、不嵌入模型；能力来自本机 Python、Pillow 与 ffmpeg。
@@ -36,7 +36,9 @@ convert_anything/
     text.py            # 标准库文本/结构化数据转换
     image.py           # Pillow 光栅图像转换
     ffmpeg_media.py    # 音频、视频、抽帧、波形
-    archive.py         # zip/tar/tar.gz/gz
+    archive.py         # zip/tar 系列（含 tar.bz2/tar.xz）、7z、gz
+    document.py        # PDF/DOCX/XLSX/PPTX/ODF/EPUB 文本与表格抽取
+    subtitle.py        # SRT ↔ WebVTT
     special.py         # 文本→图片、图片→ASCII、SVG、OCR
 skills/convert-anything/  # agent skill（见该目录的 SKILL.md）
 tests/                    # unittest 端到端测试
@@ -48,7 +50,8 @@ docs/assets/              # README 使用的 SVG（由 Archify 生成）
 - Python >= 3.10；推荐 3.11+。
 - 必需：`Pillow>=10`。
 - 可选但强烈建议：`ffmpeg`/`ffprobe` 在 PATH 中（音频、视频、抽帧等）。
-- 可选：`cairosvg`（SVG 栅格化）、`tesseract` 可执行文件（OCR）。
+- 可选：`resvg-py` / `cairosvg`（SVG 栅格化）、`pypdf`（PDF 文本）、`py7zr`
+  （7z）、`tesseract` 可执行文件（OCR）。
 
 ```bash
 python -m pip install -e .
@@ -61,7 +64,9 @@ python -m convert_anything doctor
 1. **不要猜测格式**：源格式可用扩展名，但必须提供魔数嗅探兜底；显式
    `--from` 优先级最高。目标格式必须与实际输出扩展名一致，否则拒绝执行。
 2. **转换器必须声明代价**：`cost` 代表相对代价。字节级包装器（如 gzip）
-   的代价必须足够高，避免路由器把它当作跨领域捷径。
+   的代价必须足够高，避免路由器把它当作跨领域捷径。新增「有损旁路」时同样
+   要核对：例如 `pdf-text` 的代价高于 `image-to-ascii`，否则纯色图片会被
+   路由成「图片 → PDF → 空文本」。
 3. **依赖惰性检查**：`requires` 声明依赖名；`prepare()` 会调用 `require()`。
    缺少依赖时抛出 `MissingDependency`，提示安装命令。
 4. **失败要响亮**：第三方进程失败时包装为 `ConversionFailed` 并保留 stderr

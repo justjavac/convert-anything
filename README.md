@@ -41,8 +41,9 @@ No command syntax, parameters or format aliases to memorize. The Agent detects t
 ## What it does
 
 - **Any-to-any conversion**: text/data, images, audio, video and archives, automatically chaining intermediate formats when needed.
-- **Recognition scope**: 1,000+ real extensions, codec names and container formats (including ffmpeg demuxer names); the router keeps 43 canonical output formats executed by 17 converters.
+- **Recognition scope**: 1,000+ real extensions, codec names and container formats (including ffmpeg demuxer names); the router keeps 53 canonical output formats executed by 22 converters.
 - **Cross-domain bridges**: text → image / SVG / PDF; image → ASCII / optional OCR; video → audio / frame / GIF; audio → waveform; directory ↔ archive.
+- **Documents and text**: extract real text from PDF (pypdf), DOCX/XLSX/PPTX, ODF and EPUB; convert SRT ↔ WebVTT.
 - **Clear failures**: distinguishes unsupported formats, missing dependencies and encoding failures, with next-step advice.
 
 ---
@@ -54,8 +55,9 @@ No command syntax, parameters or format aliases to memorize. The Agent detects t
 
 The Skill ships a complete Python runtime (`scripts/convert_anything/`). After
 `npx skills add`, it works without installing this project with pip. The core
-external dependencies are Pillow and ffmpeg; SVG rasterization and OCR need
-optional CairoSVG and Tesseract. Missing dependencies are reported by `doctor`.
+external dependencies are Pillow and ffmpeg; SVG rasterization needs resvg-py
+(or CairoSVG), PDF text extraction needs pypdf, 7z needs py7zr and OCR needs
+Tesseract. Missing dependencies are reported by `doctor`.
 
 ```bash
 npx skills add justjavac/convert-anything
@@ -103,7 +105,9 @@ recipes are needed.
 | Image | `png` `jpg` `webp` `bmp` `gif` `tiff` `ico` `svg` `pdf` |
 | Audio | `mp3` `wav` `flac` `aac` `m4a` `ogg` `opus` `wma` `aiff` |
 | Video | `mp4` `mkv` `webm` `avi` `mov` `flv` `wmv` |
-| Archive | `zip` `tar` `tar.gz` `gz`, directories |
+| Archive | `zip` `tar` `tar.gz` `tar.bz2` `tar.xz` `7z` `gz`, directories |
+| Document | `docx` `xlsx` `pptx` `odt` `epub` |
+| Subtitle | `srt` `vtt` |
 
 1,000+ input aliases (for example `jpeg`, `tif`, `mk3d`, `apng`, `flac`, `docx`,
 `bashrc`, `h265`, `matroska`) normalize to these canonical formats before
@@ -176,13 +180,16 @@ code, sync the bundled copy. See [AGENTS.md](AGENTS.md) for conventions.
 python -m unittest discover -s tests -v
 ```
 
-Ten end-to-end tests cover text/data conversion, Markdown/HTML, text rendering,
-image conversion and ASCII output, audio/video conversion (when ffmpeg is
-available), archive round-trips, routing, custom converters and the CLI.
+Sixteen end-to-end tests cover text/data conversion, Markdown/HTML, text
+rendering, image conversion and ASCII output, audio/video conversion (when
+ffmpeg is available), document/PDF text extraction, subtitle round-trips,
+archive round-trips (including 7z), SVG rasterization, routing, custom
+converters and the CLI.
 
 - Cross-domain conversions use intermediate formats and may be lossy (for example `video → ASCII` keeps only luminance structure).
 - 1,000+ refers to recognizable input format names; actual decoding depends on Pillow / ffmpeg / optional dependencies.
-- SVG rasterization requires CairoSVG; OCR requires Tesseract; PDF rasterization depends on the ffmpeg build.
+- SVG rasterization uses resvg-py (or CairoSVG); OCR requires Tesseract; PDF rasterization depends on the ffmpeg build.
+- PDF text extraction uses pypdf; 7z support uses py7zr; Office/ODF/EPUB text extraction uses the standard library and does not preserve visual layout.
 - No speech synthesis or recognition models are included; archive extraction rejects path traversal and never executes archived files.
 
 </details>

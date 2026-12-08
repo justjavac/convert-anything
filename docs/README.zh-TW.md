@@ -41,8 +41,9 @@
 ## 它能做什麼
 
 - **任意格式互轉**：文字／資料、圖片、音訊、影片、壓縮檔之間互相轉換，必要時自動串接中間格式。
-- **辨識範圍**：1000+ 個真實副檔名、編碼器名稱與容器格式（含 ffmpeg demuxer 名稱）；路由層保留 43 種標準輸出格式，由 17 個轉換器執行。
+- **辨識範圍**：1000+ 個真實副檔名、編碼器名稱與容器格式（含 ffmpeg demuxer 名稱）；路由層保留 53 種標準輸出格式，由 22 個轉換器執行。
 - **跨類別橋接**：文字 → 圖片／SVG／PDF；圖片 → ASCII／選用 OCR；影片 → 音訊／單帧／GIF；音訊 → 波形圖；目錄 ↔ 壓縮檔。
+- **文件與文字**：用 pypdf 擷取 PDF 真實文字；擷取 DOCX/XLSX/PPTX、ODF 與 EPUB 文字；SRT ↔ WebVTT 字幕互轉。
 - **失敗也說清楚**：明確區分「不支援」「缺少依賴」「編碼失敗」，並給出下一步建議。
 
 ---
@@ -54,8 +55,8 @@
 
 Skill 內建完整 Python 執行環境（`scripts/convert_anything/`）。透過 `npx skills add`
 安裝後即可使用，不需要先 `pip install` 本專案。核心外部依賴是 Pillow 與 ffmpeg；
-SVG 柵格化與 OCR 分別需要選用的 CairoSVG 與 Tesseract。缺少依賴時，`doctor`
-會給出提示。
+SVG 柵格化需要 resvg-py（或 CairoSVG），PDF 文字擷取與 7z 分別需要 pypdf 與
+py7zr，OCR 需要 Tesseract。缺少依賴時，`doctor` 會給出提示。
 
 ```bash
 npx skills add justjavac/convert-anything
@@ -102,7 +103,9 @@ Skill 採用漸進式載入：Agent 一開始只讀取 `SKILL.md` 中繼資料�
 | 圖片 | `png` `jpg` `webp` `bmp` `gif` `tiff` `ico` `svg` `pdf` |
 | 音訊 | `mp3` `wav` `flac` `aac` `m4a` `ogg` `opus` `wma` `aiff` |
 | 影片 | `mp4` `mkv` `webm` `avi` `mov` `flv` `wmv` |
-| 壓縮檔 | `zip` `tar` `tar.gz` `gz`、目錄 |
+| 壓縮檔 | `zip` `tar` `tar.gz` `tar.bz2` `tar.xz` `7z` `gz`、目錄 |
+| 文件 | `docx` `xlsx` `pptx` `odt` `epub` |
+| 字幕 | `srt` `vtt` |
 
 1000+ 個輸入別名（例如 `jpeg`、`tif`、`mk3d`、`apng`、`flac`、`docx`、
 `bashrc`、`h265`、`matroska`）會先正規化為上述標準格式再進入路由圖。
@@ -173,12 +176,14 @@ register(MyConverter())
 python -m unittest discover -s tests -v
 ```
 
-10 個端到端測試涵蓋文字／資料互轉、Markdown/HTML、文字渲染、圖片轉換與 ASCII 化、
-音訊／影片轉換（有 ffmpeg 時）、壓縮檔往返、路由、自訂轉換器與 CLI。
+16 個端到端測試涵蓋文字／資料互轉、Markdown/HTML、文字渲染、圖片轉換與 ASCII 化、
+音訊／影片轉換（有 ffmpeg 時）、文件與 PDF 文字擷取、字幕互轉、壓縮檔往返（含 7z）、
+SVG 柵格化、路由、自訂轉換器與 CLI。
 
 - 跨領域轉換依賴中間格式，可能有損（例如 `video → ASCII` 只保留亮度結構）。
 - 1000+ 指的是可辨識的輸入格式名稱；實際解碼能力取決於 Pillow／ffmpeg／選用依賴。
-- SVG 柵格化需要 CairoSVG；OCR 需要本機 Tesseract；PDF 柵格化取決於 ffmpeg 建置。
+- SVG 柵格化需要 resvg-py 或 CairoSVG；OCR 需要本機 Tesseract；PDF 柵格化取決於 ffmpeg 建置。
+- PDF 文字擷取依賴 pypdf；7z 依賴 py7zr；Office/ODF/EPUB 以標準庫擷取文字，不保留版面。
 - 不提供語音合成或語音辨識模型；解壓縮會拒絕路徑遍歷，且不會執行壓縮檔內的檔案。
 
 </details>

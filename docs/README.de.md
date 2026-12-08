@@ -41,8 +41,9 @@ Keine Befehlssyntax, Parameter oder Format-Aliase nötig. Der Agent erkennt die 
 ## Was es leistet
 
 - **Konvertierung zwischen beliebigen Formaten**: Text/Daten, Bilder, Audio, Video und Archive, bei Bedarf mit automatisch verketteten Zwischenformaten.
-- **Erkennungsumfang**: 1.000+ echte Dateiendungen, Codec-Namen und Container-Formate (einschließlich ffmpeg-Demuxer-Namen); der Router behält 43 kanonische Ausgabeformate, ausgeführt von 17 Konvertern.
+- **Erkennungsumfang**: 1.000+ echte Dateiendungen, Codec-Namen und Container-Formate (einschließlich ffmpeg-Demuxer-Namen); der Router behält 53 kanonische Ausgabeformate, ausgeführt von 22 Konvertern.
 - **Brücken zwischen Bereichen**: Text → Bild / SVG / PDF; Bild → ASCII / optionales OCR; Video → Audio / Frame / GIF; Audio → Wellenform; Verzeichnis ↔ Archiv.
+- **Dokumente und Text**: echter PDF-Text über pypdf, Text aus DOCX/XLSX/PPTX, ODF und EPUB, SRT ↔ WebVTT.
 - **Klare Fehler**: unterscheidet nicht unterstützte Formate, fehlende Abhängigkeiten und Kodierungsfehler – jeweils mit nächstem Schritt.
 
 ---
@@ -55,8 +56,8 @@ Keine Befehlssyntax, Parameter oder Format-Aliase nötig. Der Agent erkennt die 
 Das Skill enthält eine vollständige Python-Laufzeit (`scripts/convert_anything/`).
 Nach `npx skills add` funktioniert es, ohne dieses Projekt per pip zu installieren.
 Die zentralen externen Abhängigkeiten sind Pillow und ffmpeg; SVG-Rasterisierung
-und OCR benötigen optional CairoSVG bzw. Tesseract. `doctor` meldet fehlende
-Abhängigkeiten.
+benötigt resvg-py (oder CairoSVG), PDF-Text pypdf, 7z py7zr und OCR Tesseract.
+`doctor` meldet fehlende Abhängigkeiten.
 
 ```bash
 npx skills add justjavac/convert-anything
@@ -103,7 +104,9 @@ Skills nutzen progressives Laden: Der Agent sieht zuerst nur die Metadaten von
 | Bild | `png` `jpg` `webp` `bmp` `gif` `tiff` `ico` `svg` `pdf` |
 | Audio | `mp3` `wav` `flac` `aac` `m4a` `ogg` `opus` `wma` `aiff` |
 | Video | `mp4` `mkv` `webm` `avi` `mov` `flv` `wmv` |
-| Archiv | `zip` `tar` `tar.gz` `gz`, Verzeichnisse |
+| Archiv | `zip` `tar` `tar.gz` `tar.bz2` `tar.xz` `7z` `gz`, Verzeichnisse |
+| Dokument | `docx` `xlsx` `pptx` `odt` `epub` |
+| Untertitel | `srt` `vtt` |
 
 1.000+ Eingabe-Aliase (z. B. `jpeg`, `tif`, `mk3d`, `apng`, `flac`, `docx`,
 `bashrc`, `h265`, `matroska`) werden vor dem Routing auf diese kanonischen
@@ -176,13 +179,15 @@ an der Laufzeit die eingebettete Kopie synchronisieren. Siehe [AGENTS.md](../AGE
 python -m unittest discover -s tests -v
 ```
 
-Zehn End-to-End-Tests decken Text/Daten, Markdown/HTML, Textrendering, Bilder und
-ASCII, Audio/Video (mit ffmpeg), Archiv-Hin-und-zurück, Routing, eigene Converter
-und die CLI ab.
+Sechzehn End-to-End-Tests decken Text/Daten, Markdown/HTML, Textrendering, Bilder
+und ASCII, Audio/Video (mit ffmpeg), Dokument- und PDF-Textextraktion,
+Untertitel-Konvertierung, Archiv-Hin-und-zurück (inkl. 7z), SVG-Rasterisierung,
+Routing, eigene Converter und die CLI ab.
 
 - Bereichsübergreifende Konvertierungen nutzen Zwischenformate und können verlustbehaftet sein (z. B. `video → ASCII` behält nur Helligkeitsstruktur).
 - 1.000+ meint erkennbare Eingabeformatnamen; tatsächliches Decoding hängt von Pillow / ffmpeg / optionalen Abhängigkeiten ab.
-- SVG-Rasterisierung braucht CairoSVG, OCR Tesseract, PDF-Rasterisierung einen passenden ffmpeg-Build.
+- SVG-Rasterisierung braucht resvg-py oder CairoSVG, OCR Tesseract, PDF-Rasterisierung einen passenden ffmpeg-Build.
+- PDF-Text nutzt pypdf, 7z py7zr; Office/ODF/EPUB-Text wird mit der Standardbibliothek extrahiert, ohne Layout zu erhalten.
 - Keine Modelle für Sprachsynthese oder -erkennung; Archiv-Extraktion verweigert Pfad-Traversal und führt keine Dateien aus.
 
 </details>
