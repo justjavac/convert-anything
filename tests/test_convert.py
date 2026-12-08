@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from convert_anything import convert, doctor, find_route, probe
+from convert_anything import batch_convert, convert, doctor, find_route, probe
 from convert_anything.cli import main
 from convert_anything.errors import UnsupportedConversion
 from convert_anything.formats import detect
@@ -416,6 +416,31 @@ class ConversionTests(unittest.TestCase):
         extensionless = self.work / "picture"
         extensionless.write_bytes(source.read_bytes())
         self.assertEqual(sniff(extensionless), "webp")
+
+    def test_image_to_audio_route_is_rejected(self) -> None:
+        from convert_anything.errors import UnsupportedConversion
+
+        for source in ("png", "txt", "pdf"):
+            with self.assertRaises(UnsupportedConversion) as caught:
+                find_route(source, "mp3")
+            self.assertIn("silent", str(caught.exception))
+        self.assertEqual([step.target_format for step in find_route("gz", "mp3")], ["mp3"])
+
+    def test_batch_reports_partial_failures(self) -> None:
+        inbox = self.work / "inbox"
+        inbox.mkdir()
+        (inbox / "ok.txt").write_text("payload", encoding="utf-8")
+        (inbox / "broken.png").write_bytes(b"not an image")
+
+        report = batch_convert(inbox, self.work / "out", "json")
+        self.assertEqual(len(report.results), 1)
+        self.assertEqual(len(report.failures), 1)
+        self.assertTrue((self.work / "out" / "ok.json").exists())
+        self.assertIn("broken.png", str(report.failures[0].source))
+
+        fast = batch_convert(inbox, self.work / "out-fast", "json", fail_fast=True)
+        self.assertEqual(len(fast.results), 0)
+        self.assertEqual(len(fast.failures), 1)
 
     def test_cli(self) -> None:
         source = self.work / "cli.txt"
