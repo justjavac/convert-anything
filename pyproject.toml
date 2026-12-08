@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "convert-anything"
+version = "0.1.0"
+description = "A local-first CLI that converts any audio, image, video, text or archive format into another"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { file = "LICENSE" }
+dependencies = ["Pillow>=10.0"]
+
+[project.optional-dependencies]
+svg = ["cairosvg>=2.7"]
+ocr = []  # requires a system Tesseract binary
+dev = ["pytest>=8"]
+
+[project.scripts]
+convert-anything = "convert_anything.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["convert_anything*"]

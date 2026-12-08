@@ -1,0 +1,635 @@
+"""Extension aliases recognized by convert-anything.
+
+These aliases map real-world file extensions onto the canonical formats in
+``formats.GROUPS``. They make the skill accept 1000+ input format names while
+keeping the routing graph small: every alias is resolved to one canonical
+format before conversion. Text-style aliases are read as UTF-8 text; media
+aliases are decoded by content sniffing in ffmpeg/Pillow.
+"""
+
+from __future__ import annotations
+
+# Plain text and source-code extensions. All are handled by the text engine.
+_TEXT = """
+txt text asc ascii log out cfg conf config ini properties settings prefs env dotenv
+gitignore gitattributes gitmodules gitkeep editorconfig npmignore dockerignore
+eslintignore prettierignore stylelintignore helmignore hgignore svnignore ignore
+license licence copyleft readme authors changelog changes history news notes todo
+nfo me adoc asciidoc org rst rest tex latex sty cls bib idx ist dtx ins
+py pyw pyi pyx pxd pyx ipynb rpy sage pyx
+js jsx mjs cjs ts tsx mts cts coffee litcoffee
+rb rake gemspec guardfile procfile
+go mod sum rs java kt kts scala groovy gradle gvy
+c h cc cpp cxx hpp hh hxx h++ cu cuh m mm
+cs csx fs fsi fsx vb bas pas pp d di nim zig cr v sv svh vhd vhdl
+asm s S f f03 f08 f90 f95 f77 for cob cbl ada adb ads agda idr lean
+lisp lsp cl clj cljs cljc edn scm rkt ss el elm erl hrl ex exs lm lfe
+pl pm t pod r rmd jl lua sql psql mysql sqlite awk bash zsh fish csh ksh
+php php3 php4 php5 phtml blade razor cshtml vbhtml pug jade haml slim erb
+vue svelte astro hbs handlebars mustache ejs njk liquid twig
+css scss sass less styl stylus postcss
+graphql gql sparql rq ttl nt n3 owl rdf proto thrift avsc avdl capnp fbs
+tf tfvars hcl nomad pkr bzl bazel buck make mk cmake ninja dockerfile
+justfile rakefile gemfile podfile brewfile npmrc yarnrc pnpmfile
+gitconfig hgrc sshconfig hosts passwd group fstab sudoers sysctl crontab
+service socket timer target mount automount path scope slice desktop policy
+rules link plist manifest xaml axml resx strings plist
+srt vtt sub ass ssa lrc sbv sup
+eml mbox msg mboxrd mboxo mbx
+pem key pub crt cer csr pem ca-bundle
+url urls webloc locator
+patch diff
+
+abap adb ads ahk als aml applescript arc as asy au3 awk bat bicep bzl
+cbl cgi circom cljs cpx csh cson d dpr ebuild ecl elm ex exs factor fish
+fsi g4 gd glsl gnu gvy hlsl hsc hxml idr ipynb kts l lsp matlab mli mts
+nix nu pde perl pkl psm1 psd1 purs rake rmd sbt sc scm sml sol styl
+svelte tcl toml vala vbs vhd vhdl xaml zig
+ackrc agignore aliases bash_history bash_logout bash_profile bashrc
+profile zprofile zshrc zsh_history zshsessions inputrc screenrc
+tmux.conf vimrc gvimrc emacs spacemacs Xresources Xdefaults gitconfig
+gitignore gitattributes gitmodules gitkeep mailmap yarnignore yarnrc
+cvsrc curlrc wgetrc netrc dircolors known_hosts authorized_keys
+sshconfig ssh_config sshd_config resolv.conf fstab sudoers sysctl.conf
+crontab passwd group shadow gshadow services protocols rpc hosts
+htaccess htpasswd nginxconf apacheconf squid.conf my.cnf my.ini cnf cf
+netdev network
+rtf ics ical vcf vcard ldif textile creole mediawiki wiki rdoc pod man
+man1 man3 todo readme authors news history changes changelog contributing
+license copyleft codeowners
+gpx kml osm xspf m3u m3u8 pls cue lst list idx ndx seq aln fasta fa fna
+fastq fq sam bed gff gtf genbank gb embl pdb mol sdf smi inchi xyz cif
+pdbqt gro top itp mdp
+justfile rakefile brewfile procfile guardfile props targets nuspec
+podspec csproj fsproj vbproj vcproj vcxproj cmake makefile mk bazel ninja
+lock cargo
+coffee litcoffee iced res resi reason re rei antlr y lex bison wast wat
+janet hy fnl xsh wsf nsi iss inf
+jinja jinja2 j2 tpl tmpl template ftl vm tag tld dust swig php blade
+ddl dml
+"""
+
+# Structured text formats with a dedicated converter.
+_JSON = """
+json jsonc json5 jsonl ndjson geojson topojson jsonld jsonnet avsc
+"""
+
+_CSV = """
+csv csvw dsv psv tsv tab dat
+"""
+
+_XML = """
+xml xsd xsl xslt dtd sgml sgm wsdl xmi bpmn opml xspf plist sitemap
+"""
+
+_YAML = """
+yaml yml
+"""
+
+_HTML = """
+html htm xhtml shtml asp aspx jsp phtml
+"""
+
+_MD = """
+md markdown mdown mkd mkdn mdwn mdtext mdx rmd
+"""
+
+_INI = """
+ini cfg conf config properties settings prefs reg regedit desktop theme
+"""
+
+_ENCODED = """
+base64 b64 hex urlencoded
+"""
+
+# Image formats recognized by Pillow or ffmpeg.
+_IMAGE_JPG = """
+jpg jpeg jpe jfif jif jfi pjpg
+"""
+_IMAGE_PNG = """
+png apng
+"""
+_IMAGE_GIF = """
+gif gif87a gif89a
+"""
+_IMAGE_BMP = """
+bmp dib
+"""
+_IMAGE_WEBP = """
+webp
+"""
+_IMAGE_TIFF = """
+tif tiff
+"""
+_IMAGE_ICO = """
+ico cur
+"""
+_IMAGE_OTHER = """
+psd eps ps ai raw cr2 nef arw dng heic heif avif jxl dds exr hdr
+"""
+
+# Audio containers and codec names understood by ffmpeg.
+_AUDIO_MP3 = """
+mp3 mp2 mp1 mpga mpa
+"""
+_AUDIO_WAV = """
+wav wave bwf rf64
+"""
+_AUDIO_FLAC = """
+flac fla
+"""
+_AUDIO_M4A = """
+m4a m4b m4p m4r alac
+"""
+_AUDIO_OGG = """
+ogg oga ogm spx
+"""
+_AUDIO_OPUS = """
+opus
+"""
+_AUDIO_WMA = """
+wma asf wm
+"""
+_AUDIO_AIFF = """
+aiff aif aifc snd au caf amr ape mpc wv tta ac3 dts dtshd eac3 gsm voc
+ra ram mka mid midi xspf m3u m3u8 pls cue dsf dff mp1
+"""
+
+# Video containers and codec names understood by ffmpeg.
+_VIDEO_MP4 = """
+mp4 m4v mp4v f4v 3gp 3g2
+"""
+_VIDEO_MKV = """
+mkv mk3d mka mks
+"""
+_VIDEO_WEBM = """
+webm
+"""
+_VIDEO_AVI = """
+avi divx xvid
+"""
+_VIDEO_MOV = """
+mov qt
+"""
+_VIDEO_FLV = """
+flv
+"""
+_VIDEO_WMV = """
+wmv asx
+"""
+_VIDEO_OTHER = """
+mpg mpeg mpe m2v m1v ts mts m2ts m2t vob ogv dv mxf mvi nsv nut pva
+pvr qcp roq shn smv swf tts vc1 vro wtv yuv dvr-ms rm rmvb asf
+"""
+
+_ARCHIVE_ZIP = """
+zip jar war ear apk epub odt ods odp docx xlsx pptx whl crx vsix ipa
+"""
+_ARCHIVE_TAR = """
+tar tar.gz tgz tar.bz2 tbz tbz2 tar.xz txz tar.lzma tar.zst
+"""
+_ARCHIVE_GZ = """
+gz gzip
+"""
+
+_GROUPS: dict[str, str] = {
+    "txt": _TEXT,
+    "json": _JSON,
+    "csv": _CSV,
+    "xml": _XML,
+    "yaml": _YAML,
+    "html": _HTML,
+    "md": _MD,
+    "ini": _INI,
+    "base64": _ENCODED,
+    "jpg": _IMAGE_JPG,
+    "png": _IMAGE_PNG,
+    "gif": _IMAGE_GIF,
+    "bmp": _IMAGE_BMP,
+    "webp": _IMAGE_WEBP,
+    "tiff": _IMAGE_TIFF,
+    "ico": _IMAGE_ICO,
+    "pdf": _IMAGE_OTHER,
+    "mp3": _AUDIO_MP3,
+    "wav": _AUDIO_WAV,
+    "flac": _AUDIO_FLAC,
+    "m4a": _AUDIO_M4A,
+    "ogg": _AUDIO_OGG,
+    "opus": _AUDIO_OPUS,
+    "wma": _AUDIO_WMA,
+    "aiff": _AUDIO_AIFF,
+    "mp4": _VIDEO_MP4 + "\n" + _VIDEO_OTHER,
+    "mkv": _VIDEO_MKV,
+    "webm": _VIDEO_WEBM,
+    "avi": _VIDEO_AVI,
+    "mov": _VIDEO_MOV,
+    "flv": _VIDEO_FLV,
+    "wmv": _VIDEO_WMV,
+    "zip": _ARCHIVE_ZIP,
+    "tar": _ARCHIVE_TAR,
+    "gz": _ARCHIVE_GZ,
+}
+
+EXTENSION_ALIASES: dict[str, str] = {}
+for _canonical, _blob in _GROUPS.items():
+    for _token in _blob.split():
+        _token = _token.strip().lower().lstrip(".")
+        if _token:
+            EXTENSION_ALIASES.setdefault(_token, _canonical)
+
+# ffmpeg demuxer/container names accepted as input format identifiers.
+_FFMPEG_ALIASES = {
+    "3dostr": "mp4",
+    "4xm": "mp4",
+    "aa": "mp4",
+    "aac": "wav",
+    "aax": "mp4",
+    "ac3": "wav",
+    "ac4": "mp4",
+    "ace": "mp3",
+    "acm": "mp4",
+    "act": "mp3",
+    "adf": "mp4",
+    "adp": "mp4",
+    "ads": "mp4",
+    "adx": "mp4",
+    "aea": "mp3",
+    "afc": "mp4",
+    "aiff": "mp3",
+    "aix": "mp4",
+    "alaw": "wav",
+    "alias_pix": "png",
+    "alp": "mp4",
+    "amr": "mp4",
+    "amrnb": "mp4",
+    "amrwb": "mp4",
+    "anm": "mp4",
+    "apac": "mp4",
+    "apc": "mp4",
+    "ape": "mp3",
+    "apm": "mp4",
+    "apng": "mp4",
+    "aptx": "wav",
+    "aptx_hd": "wav",
+    "aqtitle": "mp4",
+    "argo_asf": "mp4",
+    "argo_brp": "mp4",
+    "argo_cvg": "mp4",
+    "asf": "mp4",
+    "asf_o": "mp4",
+    "ass": "mp4",
+    "ast": "mp3",
+    "au": "mp4",
+    "av1": "mp4",
+    "avi": "mp3",
+    "avisynth": "mp4",
+    "avr": "mp3",
+    "avs": "mp4",
+    "avs2": "mp4",
+    "avs3": "mp4",
+    "bethsoftvid": "mp4",
+    "bfi": "mp4",
+    "bfstm": "mp4",
+    "bin": "mp4",
+    "bink": "mp4",
+    "binka": "mp3",
+    "bit": "mp4",
+    "bitpacked": "mp4",
+    "bmp_pipe": "png",
+    "bmv": "mp4",
+    "boa": "mp3",
+    "bonk": "mp4",
+    "brender_pix": "png",
+    "brstm": "mp4",
+    "c93": "mp4",
+    "caf": "mp3",
+    "cavsvideo": "wav",
+    "cdg": "mp4",
+    "cdxl": "mp4",
+    "cine": "mp4",
+    "codec2": "mp4",
+    "codec2raw": "mp4",
+    "concat": "mp4",
+    "cri_pipe": "mp4",
+    "dash": "mp4",
+    "data": "mp4",
+    "daud": "mp3",
+    "dcstr": "mp4",
+    "dds_pipe": "mp4",
+    "derf": "mp4",
+    "dfa": "mp4",
+    "dfpwm": "mp4",
+    "dhav": "mp4",
+    "dirac": "mp4",
+    "dnxhd": "mp4",
+    "dpx_pipe": "mp4",
+    "dsf": "mp4",
+    "dshow": "mp4",
+    "dsicin": "mp4",
+    "dss": "mp3",
+    "dts": "mp4",
+    "dtshd": "mp4",
+    "dv": "mp4",
+    "dvbsub": "mp4",
+    "dvbtxt": "mp4",
+    "dxa": "mp4",
+    "ea": "mp4",
+    "ea_cdata": "mp4",
+    "eac3": "wav",
+    "epaf": "mp3",
+    "evc": "mp4",
+    "exr_pipe": "mp4",
+    "f32be": "wav",
+    "f32le": "wav",
+    "f64be": "wav",
+    "f64le": "wav",
+    "ffmetadata": "mp4",
+    "film_cpk": "mp4",
+    "filmstrip": "mp4",
+    "fits": "png",
+    "flac": "wav",
+    "flic": "mp4",
+    "flv": "mp4",
+    "frm": "mp4",
+    "fsb": "mp4",
+    "fwse": "mp3",
+    "g722": "mp4",
+    "g723_1": "mp4",
+    "g726": "mp4",
+    "g726le": "mp4",
+    "g729": "mp4",
+    "gdigrab": "mp4",
+    "gdv": "mp4",
+    "gem_pipe": "mp4",
+    "genh": "mp4",
+    "gif": "png",
+    "gif_pipe": "png",
+    "gsm": "mp4",
+    "gxf": "mp4",
+    "h261": "mp4",
+    "h263": "mp4",
+    "h264": "mp4",
+    "hca": "mp4",
+    "hcom": "mp4",
+    "hdr_pipe": "mp4",
+    "hevc": "mp4",
+    "hls": "mp4",
+    "hnm": "mp4",
+    "iamf": "wav",
+    "ico": "mp4",
+    "idcin": "mp4",
+    "idf": "mp4",
+    "iff": "mp4",
+    "ifv": "mp4",
+    "ilbc": "mp4",
+    "image2": "png",
+    "image2pipe": "png",
+    "imf": "mp4",
+    "ingenient": "png",
+    "ipmovie": "mp4",
+    "ipu": "mp4",
+    "ircam": "mp3",
+    "iss": "mp4",
+    "iv8": "mp4",
+    "ivf": "mp4",
+    "ivr": "mp4",
+    "j2k_pipe": "mp4",
+    "jacosub": "mp4",
+    "jpeg_pipe": "png",
+    "jpegls_pipe": "png",
+    "jpegxl_anim": "png",
+    "jpegxl_pipe": "png",
+    "jv": "png",
+    "kux": "mp4",
+    "kvag": "mp4",
+    "laf": "mp3",
+    "lavfi": "mp4",
+    "lc3": "mp4",
+    "libcdio": "mp4",
+    "libgme": "mp3",
+    "libmodplug": "mp4",
+    "libopenmpt": "mp4",
+    "live_flv": "mp4",
+    "lmlm4": "mp4",
+    "loas": "mp3",
+    "lrc": "mp4",
+    "luodat": "mp4",
+    "lvf": "mp4",
+    "lxf": "mp4",
+    "m4v": "mp4",
+    "matroska,webm": "mp4",
+    "mca": "mp3",
+    "mcc": "mp4",
+    "mgsts": "mp4",
+    "microdvd": "mp4",
+    "mjpeg": "png",
+    "mjpeg_2000": "png",
+    "mlp": "mp4",
+    "mlv": "mp4",
+    "mm": "mp4",
+    "mmf": "mp4",
+    "mods": "mp4",
+    "moflex": "mp4",
+    "mov,mp4,m4a,3gp,3g2,mj2": "mp4",
+    "mp3": "mp3",
+    "mpc": "mp4",
+    "mpc8": "mp4",
+    "mpeg": "mp4",
+    "mpegts": "mp4",
+    "mpegtsraw": "mp4",
+    "mpegvideo": "mp4",
+    "mpjpeg": "png",
+    "mpl2": "mp4",
+    "mpsub": "mp4",
+    "msf": "mp4",
+    "msnwctcp": "mp4",
+    "msp": "mp4",
+    "mtaf": "mp4",
+    "mtv": "mp4",
+    "mulaw": "wav",
+    "musx": "mp4",
+    "mv": "png",
+    "mvi": "png",
+    "mxf": "mp4",
+    "mxg": "mp4",
+    "nc": "mp4",
+    "nistsphere": "mp3",
+    "nsp": "mp3",
+    "nsv": "mp4",
+    "nut": "mp4",
+    "nuv": "mp4",
+    "obu": "mp4",
+    "ogg": "mp4",
+    "oma": "mp3",
+    "osq": "mp4",
+    "paf": "mp4",
+    "pam_pipe": "mp4",
+    "pbm_pipe": "mp4",
+    "pcx_pipe": "mp4",
+    "pdv": "mp4",
+    "pfm_pipe": "mp4",
+    "pgm_pipe": "mp4",
+    "pgmyuv_pipe": "mp4",
+    "pgx_pipe": "mp4",
+    "phm_pipe": "mp4",
+    "photocd_pipe": "mp4",
+    "pictor_pipe": "mp4",
+    "pjs": "mp4",
+    "pmp": "mp4",
+    "png_pipe": "png",
+    "pp_bnk": "mp3",
+    "ppm_pipe": "mp4",
+    "psd_pipe": "mp4",
+    "psxstr": "mp4",
+    "pva": "mp4",
+    "pvf": "mp3",
+    "qcp": "mp4",
+    "qdraw_pipe": "mp4",
+    "qoa": "mp4",
+    "qoi_pipe": "mp4",
+    "r3d": "mp4",
+    "rawvideo": "mp4",
+    "rcwt": "mp4",
+    "realtext": "mp4",
+    "redspark": "mp4",
+    "rka": "mp3",
+    "rl2": "mp4",
+    "rm": "mp4",
+    "roq": "mp4",
+    "rpl": "mp4",
+    "rsd": "mp4",
+    "rso": "mp4",
+    "rtp": "mp4",
+    "rtsp": "mp4",
+    "s16be": "wav",
+    "s16le": "wav",
+    "s24be": "wav",
+    "s24le": "wav",
+    "s32be": "wav",
+    "s32le": "wav",
+    "s337m": "mp4",
+    "s8": "wav",
+    "sami": "mp4",
+    "sap": "mp4",
+    "sbc": "mp4",
+    "sbg": "mp4",
+    "scc": "mp4",
+    "scd": "mp4",
+    "sdns": "mp4",
+    "sdp": "mp4",
+    "sdr2": "mp4",
+    "sds": "mp3",
+    "sdx": "mp4",
+    "ser": "zip",
+    "sga": "png",
+    "sgi_pipe": "mp4",
+    "shn": "mp4",
+    "siff": "mp4",
+    "simbiosis_imx": "mp4",
+    "sln": "wav",
+    "smjpeg": "png",
+    "smk": "mp4",
+    "smush": "mp4",
+    "sol": "mp4",
+    "sox": "mp3",
+    "spdif": "mp4",
+    "srt": "mp4",
+    "stl": "mp4",
+    "subviewer": "mp4",
+    "subviewer1": "mp4",
+    "sunrast_pipe": "mp4",
+    "sup": "mp4",
+    "svag": "mp4",
+    "svg_pipe": "mp4",
+    "svs": "mp4",
+    "swf": "mp4",
+    "tak": "mp4",
+    "tedcaptions": "mp4",
+    "thp": "mp4",
+    "tiertexseq": "mp4",
+    "tiff_pipe": "png",
+    "tmv": "mp4",
+    "truehd": "mp4",
+    "tta": "mp3",
+    "tty": "mp4",
+    "txd": "mp4",
+    "ty": "mp4",
+    "u16be": "wav",
+    "u16le": "wav",
+    "u24be": "wav",
+    "u24le": "wav",
+    "u32be": "wav",
+    "u32le": "wav",
+    "u8": "wav",
+    "usm": "mp4",
+    "v210": "zip",
+    "v210x": "zip",
+    "vag": "mp4",
+    "vbn_pipe": "mp4",
+    "vc1": "mp4",
+    "vc1test": "mp4",
+    "vfwcap": "mp4",
+    "vidc": "wav",
+    "vividas": "mp4",
+    "vivo": "mp4",
+    "vmd": "mp4",
+    "vobsub": "mp4",
+    "voc": "mp3",
+    "vpk": "mp4",
+    "vplayer": "mp4",
+    "vqf": "mp4",
+    "vvc": "mp4",
+    "w64": "mp4",
+    "wady": "mp4",
+    "wav": "mp3",
+    "wavarc": "zip",
+    "wc3movie": "mp4",
+    "webm_dash_manifest": "mp4",
+    "webp_pipe": "png",
+    "webvtt": "mp4",
+    "wsaud": "mp3",
+    "wsd": "mp4",
+    "wsvqa": "mp4",
+    "wtv": "mp4",
+    "wv": "mp4",
+    "wve": "mp3",
+    "xa": "mp4",
+    "xbin": "mp4",
+    "xbm_pipe": "mp4",
+    "xmd": "mp4",
+    "xmv": "mp4",
+    "xpm_pipe": "mp4",
+    "xvag": "mp4",
+    "xwd_pipe": "mp4",
+    "xwma": "mp4",
+    "yop": "mp4",
+    "yuv4mpegpipe": "mp4",
+}
+for _k, _v in _FFMPEG_ALIASES.items():
+    EXTENSION_ALIASES.setdefault(_k, _v)
+
+# Codec and container family names users say out loud.
+_CODEC_ALIASES = {
+    "h264": "mp4",
+    "h265": "mp4",
+    "hevc": "mp4",
+    "avc": "mp4",
+    "matroska": "mkv",
+    "vp8": "webm",
+    "vp9": "webm",
+    "av1": "webm",
+    "x264": "mp4",
+    "x265": "mp4",
+}
+for _k, _v in _CODEC_ALIASES.items():
+    EXTENSION_ALIASES.setdefault(_k, _v)
+
+# Keep canonical names authoritative even if they appeared in a blob above.
+for _canonical in (
+    "txt", "md", "html", "xml", "json", "csv", "tsv", "yaml", "ini",
+    "base64", "hex", "url", "log", "png", "jpg", "webp", "bmp", "gif",
+    "tiff", "ico", "svg", "pdf", "mp3", "wav", "flac", "aac", "m4a",
+    "ogg", "opus", "wma", "aiff", "mp4", "mkv", "webm", "avi", "mov",
+    "flv", "wmv", "zip", "tar", "tar.gz", "gz",
+):
+    EXTENSION_ALIASES[_canonical] = _canonical
