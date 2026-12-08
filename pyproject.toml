@@ -9,7 +9,7 @@ description = "A local-first CLI that converts text, documents, images, audio, v
 readme = "README.md"
 requires-python = ">=3.10"
 license = { file = "LICENSE" }
-dependencies = ["Pillow>=10.0"]
+dependencies = ["Pillow>=10.1"]
 
 [project.optional-dependencies]
 svg = ["resvg-py>=0.5", "cairosvg>=2.7"]

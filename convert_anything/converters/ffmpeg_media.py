@@ -100,7 +100,7 @@ class AudioToAudio(Converter):
     note = "Re-encode between mp3, wav, flac, aac, m4a, ogg, opus, wma and aiff"
 
     def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
-        _ffmpeg(["-i", str(source), *_audio_args(target.suffix.lstrip(".").lower(), ctx), str(target)])
+        _ffmpeg(["-i", str(source), *_audio_args(ctx.target_ext(target), ctx), str(target)])
 
 
 class VideoToVideo(Converter):
@@ -112,7 +112,7 @@ class VideoToVideo(Converter):
     note = "Transcode video containers and codecs; supports scale, fps, crf, bitrate, no_audio"
 
     def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
-        ext = target.suffix.lstrip(".").lower()
+        ext = ctx.target_ext(target)
         vcodec, acodec = _VIDEO_CODEC.get(ext, ("libx264", "aac"))
         args = ["-i", str(source)]
         filters: list[str] = []
@@ -152,7 +152,7 @@ class VideoToAudio(Converter):
     note = "Extract or transcode the audio track of a video"
 
     def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
-        ext = target.suffix.lstrip(".").lower()
+        ext = ctx.target_ext(target)
         args = ["-i", str(source)]
         if ctx.options.get("start"):
             args += ["-ss", ctx.options["start"]]
@@ -170,7 +170,7 @@ class VideoToImage(Converter):
     note = "Extract one frame, or render a short clip as an animated GIF"
 
     def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
-        ext = target.suffix.lstrip(".").lower()
+        ext = ctx.target_ext(target)
         args = []
         if ctx.options.get("start"):
             args += ["-ss", ctx.options["start"]]
@@ -211,7 +211,7 @@ class ImageToVideo(Converter):
     def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
         fps = str(ctx.number("fps", 25.0))
         duration = str(ctx.number("duration", 3.0))
-        ext = target.suffix.lstrip(".").lower()
+        ext = ctx.target_ext(target)
         vcodec, acodec = _VIDEO_CODEC.get(ext, ("libx264", "aac"))
         args = [
             "-loop", "1", "-framerate", fps, "-i", str(source),

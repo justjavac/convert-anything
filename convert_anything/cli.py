@@ -51,6 +51,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     probe = sub.add_parser("probe", help="Inspect input format and metadata")
     probe.add_argument("input")
+    probe.add_argument("-f", "--from", dest="source_format", help="Override the detected format")
     probe.add_argument("--json", action="store_true")
 
     route = sub.add_parser("route", help="Show the converter chain for two formats")
@@ -60,7 +61,10 @@ def build_parser() -> argparse.ArgumentParser:
     route.add_argument("--json", action="store_true")
 
     listed = sub.add_parser("formats", help="List supported formats")
-    listed.add_argument("--group", help="Limit to one group: text, image, audio, video, archive")
+    listed.add_argument(
+        "--group",
+        help="Limit to one group: text, image, audio, video, archive, document, subtitle",
+    )
     listed.add_argument("--json", action="store_true")
 
     doctor = sub.add_parser("doctor", help="Check runtime dependencies")
@@ -96,10 +100,13 @@ def main(argv: list[str] | None = None) -> int:
             _emit(
                 result,
                 args.json,
-                "Converted " + " -> ".join(result.chain) + f"\nOutput: {result.target}",
+                "Converted "
+                + " -> ".join(result.chain)
+                + f"\nOutput: {result.target}"
+                + "".join(f"\nnote: {note}" for note in result.notes),
             )
         elif args.command == "probe":
-            info = core.probe(args.input)
+            info = core.probe(args.input, args.source_format)
             _emit(info, args.json, f"{info['format']} ({info['group']}) — {info['path']}")
         elif args.command == "route":
             steps = core.find_route(

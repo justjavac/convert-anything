@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .base import Converter, ConvertContext, register
+from ..errors import ConversionFailed
 
 _TIME = re.compile(
     r"(?P<h>\d{1,3}):(?P<m>\d{2}):(?P<s>\d{2})[.,](?P<ms>\d{1,3})\s*-->\s*"
@@ -253,9 +254,14 @@ class SubtitleConverter(Converter):
     note = "Convert between SRT, WebVTT, ASS/SSA, SBV and LRC, or export plain cue text"
 
     def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
-        fmt = source.suffix.lower().lstrip(".")
+        fmt = ctx.source_ext(source)
         cues = parse_subtitles(source.read_text(encoding="utf-8-sig", errors="replace"), fmt)
-        suffix = target.suffix.lower().lstrip(".")
+        if not cues:
+            raise ConversionFailed(
+                f"No subtitle cues parsed from {source.name} as '{fmt}'. "
+                "Check the file content or pass the correct --from format."
+            )
+        suffix = ctx.target_ext(target)
         if suffix in {"txt", "md"}:
             target.write_text("\n\n".join(cue.text for cue in cues), encoding="utf-8")
             return

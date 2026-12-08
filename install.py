@@ -124,7 +124,7 @@ def main(argv: list[str] | None = None) -> int:
 
     doctor, error = _run_doctor(target)
     if args.with_deps and doctor and not doctor["dependencies"].get("pillow"):
-        subprocess.run([sys.executable, "-m", "pip", "install", "Pillow>=10"], check=False)
+        subprocess.run([sys.executable, "-m", "pip", "install", "Pillow>=10.1"], check=False)
         doctor, error = _run_doctor(target)
 
     files = sorted(str(path.relative_to(target)) for path in target.rglob("*") if path.is_file())

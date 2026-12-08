@@ -337,6 +337,86 @@ class ConversionTests(unittest.TestCase):
         vtt = convert(lrc, self.work / "sample.vtt").target
         self.assertIn("WEBVTT", vtt.read_text(encoding="utf-8"))
 
+    def test_forced_source_format_is_honored(self) -> None:
+        import zipfile
+
+        payload = self.work / "report.bin"
+        with zipfile.ZipFile(payload, "w") as archive:
+            archive.writestr(
+                "word/document.xml",
+                '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+                "<w:body><w:p><w:r><w:t>FORCED DOCX</w:t></w:r></w:p></w:body></w:document>",
+            )
+        text = convert(payload, self.work / "forced.txt", source_format="docx").target
+        self.assertIn("FORCED DOCX", text.read_text(encoding="utf-8"))
+        self.assertEqual(probe(payload, "docx")["format"], "docx")
+
+        captions = self.work / "captions.txt"
+        captions.write_text(
+            "[Events]\n"
+            "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+            "Dialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,Forced cue\n",
+            encoding="utf-8",
+        )
+        srt = convert(captions, self.work / "forced.srt", source_format="ass").target
+        self.assertIn("Forced cue", srt.read_text(encoding="utf-8"))
+
+    def test_ods_text_extraction(self) -> None:
+        import zipfile
+
+        ods = self.work / "sheet.ods"
+        content = (
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" '
+            'xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" '
+            'xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0">'
+            "<office:body><office:spreadsheet><table:table>"
+            "<table:table-row><table:table-cell><text:p>CellA1</text:p></table:table-cell>"
+            "<table:table-cell><text:p>CellB1</text:p></table:table-cell></table:table-row>"
+            "</table:table></office:spreadsheet></office:body></office:document-content>"
+        )
+        with zipfile.ZipFile(ods, "w") as archive:
+            archive.writestr("content.xml", content)
+        text = convert(ods, self.work / "sheet.txt").target
+        self.assertIn("CellA1", text.read_text(encoding="utf-8"))
+
+    def test_document_to_image_route_uses_text(self) -> None:
+        chain = [step.target_format for step in find_route("docx", "png")]
+        self.assertIn("txt", chain)
+        self.assertNotIn("json", chain)
+
+    def test_empty_subtitle_reports_failure(self) -> None:
+        from convert_anything.errors import ConversionFailed
+
+        bad = self.work / "bad.srt"
+        bad.write_text("this is not a subtitle\n", encoding="utf-8")
+        with self.assertRaises(ConversionFailed):
+            convert(bad, self.work / "bad.vtt")
+
+    def test_pdf_without_text_layer_is_reported(self) -> None:
+        from PIL import Image
+
+        try:
+            import pypdf  # noqa: F401
+        except ImportError:
+            self.skipTest("pypdf is not installed")
+        blank = self.work / "blank.pdf"
+        Image.new("RGB", (20, 20), "white").save(blank)
+        result = convert(blank, self.work / "blank.txt")
+        self.assertEqual(result.converters, ["pdf-text"])
+        self.assertTrue(any("no extractable text" in note for note in result.notes))
+
+    def test_sniff_riff_webp(self) -> None:
+        from PIL import Image
+
+        from convert_anything.formats import sniff
+
+        source = self.work / "picture.webp"
+        Image.new("RGB", (4, 4), "blue").save(source)
+        extensionless = self.work / "picture"
+        extensionless.write_bytes(source.read_bytes())
+        self.assertEqual(sniff(extensionless), "webp")
+
     def test_cli(self) -> None:
         source = self.work / "cli.txt"
         source.write_text("cli payload", encoding="utf-8")
