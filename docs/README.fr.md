@@ -180,7 +180,7 @@ modification du runtime, synchronisez la copie embarquée. Voir [AGENTS.md](../A
 python -m unittest discover -s tests -v
 ```
 
-Vingt-deux tests de bout en bout couvrent la conversion texte/données, Markdown/HTML,
+Vingt-huit tests de bout en bout couvrent la conversion texte/données, Markdown/HTML,
 le rendu de texte, l'image et l'ASCII, l'audio/vidéo (si ffmpeg est présent),
 l'extraction de texte de documents et PDF, la conversion de sous-titres, les
 allers-retours d'archives et de compression mono-fichier (y compris 7z, bz2, xz),

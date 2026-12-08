@@ -21,9 +21,11 @@ Aliases: `jpeg → jpg`, `tif → tiff`, `htm → html`, `yml → yaml`, `tgz �
 `tbz2 → tar.bz2`, `txz → tar.xz`, `aif → aiff`. Office/ODF/EPUB
 names (`docx`, `xlsx`, `pptx`, `odt`, `ods`, `odp`, `epub`) normalize to document
 formats and are read as text/table containers, not rendered documents. RTF,
-Jupyter notebooks and FB2 are also document sources; `m4v`/`mts`/`m2ts` normalize
-to video transport/MP4 variants. Formats are detected from the extension first
-and magic bytes second.
+Jupyter notebooks and FB2 are also document sources. `m2ts` normalizes to the
+`ts` video format, but `.mts` is treated as text (the TypeScript module
+extension); pass `--from ts` for AVCHD footage with that suffix. Formats are
+detected from the extension first and magic bytes second; an explicit `--from`
+always wins.
 
 ## Registered converters
 
@@ -88,6 +90,9 @@ and magic bytes second.
 | `lang=CODE` | OCR | Tesseract language |
 | `root=NAME` | JSON → XML | Root element name |
 | `dpi=N` | image → PDF | PDF resolution |
+| `page=N` | PDF → image | Page to rasterize, default 1 |
+| `color=NAME` | audio → waveform | Waveform color, default white |
+| `font_size=N` | text → image / SVG | Rendered font size |
 
 Options are passed as repeated `-o KEY=VALUE` flags. Unknown options are ignored
 by converters that do not use them.
@@ -97,6 +102,11 @@ by converters that do not use them.
 - SVG rasterization needs resvg-py (or CairoSVG); OCR needs a system Tesseract
   binary; PDF text extraction needs pypdf; 7z needs py7zr.
 - PDF rasterization depends on the ffmpeg build having a PDF decoder.
+- `pdf → txt/md` reports a `no extractable text layer` note when the PDF is
+  scanned; rasterize it to an image and use OCR for those documents.
+- Image → video produces a silent clip. Audio cannot be produced from an image
+  or from text, so `png → mp3` and `txt → mp3` are advertised by `route` but
+  fail at runtime; use a real audio or video source.
 - Office/ODF/EPUB/RTF/notebook/FB2 extraction reads text and tables only; visual
   layout, images and formulas are not preserved. RTF parsing handles common
   control words and code pages, not embedded objects.

@@ -13,7 +13,7 @@ from pathlib import Path
 
 from ..deps import require
 from ..errors import ConvertError
-from ..formats import expand, matches
+from ..formats import expand, matches, suffix_of
 
 
 @dataclass
@@ -23,6 +23,21 @@ class ConvertContext:
     options: dict[str, str] = field(default_factory=dict)
     temp_dir: Path | None = None
     verbose: bool = False
+    # Non-fatal observations surfaced in ConversionResult.notes.
+    notes: list[str] = field(default_factory=list)
+    # Canonical formats of the current routing step. Converters must prefer
+    # these over the file suffix: an explicit --from/--to wins, and intermediate
+    # files are named after the canonical format, not the user's extension.
+    source_format: str = ""
+    target_format: str = ""
+
+    def source_ext(self, path: Path) -> str:
+        """Canonical source format for this step, falling back to the suffix."""
+        return self.source_format or suffix_of(path)
+
+    def target_ext(self, path: Path) -> str:
+        """Canonical target format for this step, falling back to the suffix."""
+        return self.target_format or suffix_of(path)
 
     def flag(self, name: str) -> bool:
         return self.options.get(name, "").lower() in {"1", "true", "yes", "on"}

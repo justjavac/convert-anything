@@ -10,14 +10,17 @@
    confirm `media` metadata exists; for archives, list entries.
 
 Select `--to` explicitly when the output path has no extension. The CLI rejects
-an output extension that disagrees with `--to`.
+an output extension that disagrees with `--to`. Pass `--from` when the file
+suffix is missing, wrong or ambiguous (`.mts` is read as text, not AVCHD video):
+the routed format, not the file name, drives the converter.
 
 ## 2. Batch conversion
 
 Use `batch <input_dir> <output_dir> --to <fmt> [-r] [-o KEY=VALUE]`.
 Relative paths are preserved inside the output directory. Inspect the JSON list
 of results when automating; each entry contains `chain`, `converters`, `target`
-and `notes`.
+and `notes`. A batch stops at the first failing file: outputs produced before
+the failure remain on disk, so report both the error and the completed files.
 
 ## 3. Audio and video
 
@@ -70,6 +73,8 @@ Extraction validates member paths and refuses entries outside the destination.
 | `Missing dependency 'pypdf'`, `'py7zr'`, `'resvg_py'`, `'cairosvg'` or `'tesseract'` | Run `doctor` and relay the install hint for that optional backend |
 | `No conversion route from X to Y` | Run `route X Y --include-unavailable` and `formats`; suggest a reachable target |
 | `ffmpeg failed: ...` | Relay the last lines of captured stderr; check input integrity or codec availability |
+| `note: PDF has no extractable text layer` | Scanned PDF: rasterize with `pdf → png`, then OCR or read the image |
+| `No subtitle cues parsed` | Confirm the subtitle format; pass the matching `--from` |
 | `Output already exists` | Ask before adding `--overwrite` |
 | `Output extension does not match target format` | Correct the extension or pass a matching `--to` |
 | Empty or corrupt output | Re-run with `--verbose`, inspect each chain step |

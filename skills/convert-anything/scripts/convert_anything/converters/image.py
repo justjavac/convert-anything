@@ -38,7 +38,7 @@ class ImageConverter(Converter):
     note = "Resize, rotate, grayscale and re-encode raster images"
 
     def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
-        dst = target.suffix.lower().lstrip(".")
+        dst = ctx.target_ext(target)
         with Image.open(source) as original:
             image = ImageOps.exif_transpose(original)
             if getattr(image, "n_frames", 1) > 1:

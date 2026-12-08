@@ -180,7 +180,7 @@ sincroniza la copia incluida. Consulta [AGENTS.md](../AGENTS.md).
 python -m unittest discover -s tests -v
 ```
 
-Veintidós pruebas de extremo a extremo cubren texto/datos, Markdown/HTML,
+Veintiocho pruebas de extremo a extremo cubren texto/datos, Markdown/HTML,
 renderizado de texto, imágenes y ASCII, audio/vídeo (si ffmpeg está disponible),
 extracción de texto de documentos y PDF, conversión de subtítulos, ida y vuelta
 de archivos y compresión de un solo archivo (incluidos 7z, bz2, xz), rasterización

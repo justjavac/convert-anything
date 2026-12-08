@@ -376,10 +376,8 @@ class TextConverter(Converter):
     note = "Text, Markdown, HTML, JSON, CSV/TSV, YAML, XML, INI and binary encodings"
 
     def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
-        src = source.suffix.lower().lstrip(".") or "txt"
-        dst = target.suffix.lower().lstrip(".") or "txt"
-        src = {"jpeg": "jpg", "yml": "yaml"}.get(src, src)
-        dst = {"jpeg": "jpg", "yml": "yaml"}.get(dst, dst)
+        src = ctx.source_ext(source) or "txt"
+        dst = ctx.target_ext(target) or "txt"
         text = _read(source)
 
         # Encoding wrappers

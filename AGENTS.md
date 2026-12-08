@@ -48,7 +48,7 @@ docs/assets/              # README 使用的 SVG（由 Archify 生成）
 ## 开发环境
 
 - Python >= 3.10；推荐 3.11+。
-- 必需：`Pillow>=10`。
+- 必需：`Pillow>=10.1`（`ImageFont.load_default(size=)` 需要 10.1+）。
 - 可选但强烈建议：`ffmpeg`/`ffprobe` 在 PATH 中（音频、视频、抽帧等）。
 - 可选：`resvg-py` / `cairosvg`（SVG 栅格化）、`pypdf`（PDF 文本）、`py7zr`
   （7z）、`tesseract` 可执行文件（OCR）。
@@ -63,6 +63,9 @@ python -m convert_anything doctor
 
 1. **不要猜测格式**：源格式可用扩展名，但必须提供魔数嗅探兜底；显式
    `--from` 优先级最高。目标格式必须与实际输出扩展名一致，否则拒绝执行。
+   转换器实现必须通过 `ctx.source_ext()` / `ctx.target_ext()` 读取本步规范
+   格式，禁止用 `source.suffix` / `target.suffix` 反推：显式覆盖与中间临时
+   文件名都可能与真实格式不一致，按后缀推断会静默写出空文件。
 2. **转换器必须声明代价**：`cost` 代表相对代价。字节级包装器（如 gzip）
    的代价必须足够高，避免路由器把它当作跨领域捷径。新增「有损旁路」时同样
    要核对：例如 `pdf-text` 的代价高于 `image-to-ascii`，否则纯色图片会被

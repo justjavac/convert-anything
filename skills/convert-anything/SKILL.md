@@ -7,10 +7,6 @@ license: MIT
 
 # Convert Anything
 
-## Prompt to give the user
-
-> 请把 convert-anything skill 安装到当前 Agent 的 skills 目录：若工作区有 `install.py` 就运行 `python install.py --json`，否则运行 `npx skills add justjavac/convert-anything`，然后执行 `<skill>/scripts/convert.py doctor` 自检，并把安装路径与结果告诉我。
-
 ## Purpose
 
 Serve as the agent-facing entry point for local format conversion. An agent
@@ -48,8 +44,14 @@ npx -y skills@latest add <repository-url> --skill convert-anything --agent <agen
 ```
 
 After either method, run `python <installed>/scripts/convert.py doctor` to
-verify Pillow and ffmpeg availability. The user-facing prompt at the top of
-this file works for both humans and agents.
+verify Pillow and ffmpeg availability.
+
+### Prompt for a user who has not installed the skill yet
+
+> 请把 convert-anything skill 安装到当前 Agent 的 skills 目录：若工作区有 `install.py` 就运行 `python install.py --json`，否则运行 `npx skills add justjavac/convert-anything`，然后执行 `<skill>/scripts/convert.py doctor` 自检，并把安装路径与结果告诉我。
+
+This prompt is for the user, not a step of the conversion workflow: when the
+skill is already loaded, skip installation and start with `probe`.
 
 ## When to use
 
@@ -124,6 +126,11 @@ Equivalent module form: `python -m convert_anything <command> ...`.
   never execute extracted files.
 - Use `--json` when another program consumes the result.
 - Prefer explicit `--to` when the output path has no extension.
+- Prefer explicit `--from` when the suffix is missing, wrong or ambiguous; the
+  routed format drives the converter, not the file name. `.mts` is read as text
+  (TypeScript module), so AVCHD footage needs `--from ts`.
+- A `PDF has no extractable text layer` note means the PDF is scanned: rasterize
+  it for OCR. `No subtitle cues parsed` is an error: pass the correct format.
 - Keep engine commands internal unless the user asks for reproducibility.
 
 ## Reference material

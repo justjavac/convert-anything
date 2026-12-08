@@ -77,8 +77,10 @@ def _edges(converters: list[Converter]) -> dict[str, list[tuple[str, int, Conver
     graph: dict[str, list[tuple[str, int, Converter]]] = {fmt: [] for fmt in ALL_FORMATS}
     graph.setdefault("dir", [])
     def ordered(formats: set[str]) -> list[str]:
-        # Prefer png as an intermediate; keep the rest deterministic.
-        return sorted(formats, key=lambda item: (item != "png", item))
+        # Prefer png as an image intermediate and txt as a text intermediate.
+        # Without the txt preference an equal-cost tie picks `json` first,
+        # which would render a document's JSON envelope instead of its text.
+        return sorted(formats, key=lambda item: (item != "png", item != "txt", item))
 
     for converter in converters:
         for source in ordered(converter.source_formats()):
@@ -217,6 +219,8 @@ def convert(
         for index, step in enumerate(route):
             last = index == len(route) - 1
             output = target_path if last else ctx.temp_dir / f"step-{index + 1}.{step.target_format}"
+            ctx.source_format = step.source_format
+            ctx.target_format = step.target_format
             if verbose:
                 print(f"[{index + 1}/{len(route)}] {step.label()} -> {output}")
             step.converter.prepare()
@@ -232,15 +236,16 @@ def convert(
                     f"{step.target_format}: {exc}"
                 ) from exc
             current = output
+        result.notes.extend(ctx.notes)
     return result
 
 
-def probe(path: str | Path) -> dict[str, Any]:
+def probe(path: str | Path, source_format: str | None = None) -> dict[str, Any]:
     """Inspect a file or directory and report useful conversion metadata."""
     item = Path(path)
     if not item.exists():
         raise ConvertError(f"Input does not exist: {item}")
-    fmt = detect(item)
+    fmt = "dir" if item.is_dir() else detect(item, source_format)
     info: dict[str, Any] = {
         "path": str(item.resolve()),
         "format": fmt,

@@ -109,7 +109,14 @@ def sniff(path: str | Path) -> str | None:
         if not head.startswith(magic):
             continue
         if candidate == "wav":
-            return "wav" if head[8:12] == b"WAVE" else "avi"
+            form = head[8:12]
+            if form == b"WAVE":
+                return "wav"
+            if form == b"AVI ":
+                return "avi"
+            if form == b"WEBP":
+                return "webp"
+            return None
         return candidate
     if len(head) > 12 and head[4:8] == b"ftyp":
         return "mp4"

@@ -40,21 +40,14 @@ class DirectoryToArchive(Converter):
             for path in sorted(source.rglob("*")):
                 yield path, path.relative_to(source).as_posix()
 
-        ext = target.name.lower()
-        if ext.endswith(".zip"):
+        fmt = ctx.target_ext(target)
+        if fmt == "zip":
             with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:
                 for path, name in members():
                     if path.is_file():
                         archive.write(path, name)
         else:
-            if ext.endswith(".tar.bz2"):
-                mode = "w:bz2"
-            elif ext.endswith(".tar.xz"):
-                mode = "w:xz"
-            elif ext.endswith(".tar.gz"):
-                mode = "w:gz"
-            else:
-                mode = "w"
+            mode = {"tar.bz2": "w:bz2", "tar.xz": "w:xz", "tar.gz": "w:gz"}.get(fmt, "w")
             with tarfile.open(target, mode) as archive:
                 for path, name in members():
                     if path.is_file():
@@ -70,13 +63,13 @@ class ArchiveToDirectory(Converter):
 
     def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
         target.mkdir(parents=True, exist_ok=True)
-        name = source.name.lower()
-        if name.endswith(".zip"):
+        fmt = ctx.source_ext(source)
+        if fmt == "zip":
             with zipfile.ZipFile(source) as archive:
                 for member in archive.namelist():
                     _safe_join(target, member)  # validate before writing
                     archive.extract(member, path=target)
-        elif name.endswith((".tar", ".tar.gz", ".tgz", ".tar.bz2", ".tbz", ".tbz2", ".tar.xz", ".txz")):
+        elif fmt in _TAR_ARCHIVES:
             with tarfile.open(source, "r:*") as archive:
                 for member in archive.getmembers():
                     if not member.isfile():
@@ -162,7 +155,7 @@ class FileToCompressed(Converter):
     note = "Compress a single file with bzip2 or xz"
 
     def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
-        opener = bz2.open if target.suffix.lower() == ".bz2" else lzma.open
+        opener = bz2.open if ctx.target_ext(target) == "bz2" else lzma.open
         with open(source, "rb") as raw, opener(target, "wb") as packed:
             shutil.copyfileobj(raw, packed)
 
@@ -175,7 +168,7 @@ class CompressedToFile(Converter):
     note = "Decompress a bzip2 or xz file into its original content"
 
     def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
-        opener = bz2.open if source.suffix.lower() == ".bz2" else lzma.open
+        opener = bz2.open if ctx.source_ext(source) == "bz2" else lzma.open
         with opener(source, "rb") as packed, open(target, "wb") as raw:
             shutil.copyfileobj(packed, raw)
 

@@ -179,7 +179,7 @@ an der Laufzeit die eingebettete Kopie synchronisieren. Siehe [AGENTS.md](../AGE
 python -m unittest discover -s tests -v
 ```
 
-Zweiundzwanzig End-to-End-Tests decken Text/Daten, Markdown/HTML, Textrendering,
+Achtundzwanzig End-to-End-Tests decken Text/Daten, Markdown/HTML, Textrendering,
 Bilder und ASCII, Audio/Video (mit ffmpeg), Dokument- und PDF-Textextraktion,
 Untertitel-Konvertierung, Archiv- und Einzeldatei-Komprimierung (inkl. 7z, bz2, xz),
 SVG-Rasterisierung, Routing, eigene Converter und die CLI ab.

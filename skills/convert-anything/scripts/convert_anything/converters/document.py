@@ -295,13 +295,13 @@ class DocumentTextConverter(Converter):
     note = "Extract text from DOCX, XLSX, PPTX, ODF, EPUB, RTF, notebooks and FB2"
 
     def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
-        fmt = source.suffix.lower().lstrip(".")
-        suffix = target.suffix.lower()
+        fmt = ctx.source_ext(source)
+        suffix = ctx.target_ext(target)
         if fmt == "rtf":
             text = _rtf_text(source.read_text(encoding="utf-8", errors="replace"))
             data: object = {"type": "rtf", "text": text}
         elif fmt == "ipynb":
-            text = _ipynb_text(source, markdown=suffix == ".md")
+            text = _ipynb_text(source, markdown=suffix == "md")
             data = {"type": "ipynb", "text": text}
         elif fmt == "fb2":
             text = _fb2_text(source)
@@ -318,13 +318,13 @@ class DocumentTextConverter(Converter):
                     sheets = _xlsx_data(root)
                     text = _flatten_sheets(sheets)
                     data = {"type": "xlsx", "sheets": sheets}
-                elif fmt == "odt":
+                elif fmt in {"odt", "ods", "odp"}:
                     text = _odf_text(root)
                     data = {"type": "odt", "text": text}
                 else:
                     text = _epub_text(root)
                     data = {"type": "epub", "text": text}
-        if suffix == ".json":
+        if suffix == "json":
             target.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
         else:
             target.write_text(text, encoding="utf-8")
@@ -349,6 +349,11 @@ class PdfTextConverter(Converter):
             text = page.extract_text() or ""
             if text.strip():
                 pages.append(f"# Page {index}\n\n{text.strip()}")
+        if not pages:
+            ctx.notes.append(
+                "PDF has no extractable text layer; scanned pages need OCR "
+                "(convert PDF -> image, then OCR the image)."
+            )
         target.write_text("\n\n".join(pages), encoding="utf-8")
 
 

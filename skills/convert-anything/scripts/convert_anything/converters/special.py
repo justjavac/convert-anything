@@ -13,7 +13,10 @@ _RASTER = frozenset({"png", "jpg", "webp", "bmp"})
 _FONT_CANDIDATES = (
     "C:/Windows/Fonts/msyh.ttc",
     "C:/Windows/Fonts/simhei.ttf",
+    "/System/Library/Fonts/Supplemental/Arial.ttf",
+    "/System/Library/Fonts/PingFang.ttc",
     "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+    "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
 )
 
 
@@ -36,7 +39,7 @@ class TextToImage(Converter):
 
     def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
         text = source.read_text(encoding="utf-8", errors="replace")
-        ext = target.suffix.lstrip(".").lower()
+        ext = ctx.target_ext(target)
         if ext == "svg":
             font_size = int(ctx.number("font_size", 16))
             lines = text.splitlines() or [""]
@@ -115,7 +118,7 @@ class SvgToImage(Converter):
 
         from ..deps import MissingDependency, status
 
-        ext = target.suffix.lstrip(".").lower()
+        ext = ctx.target_ext(target)
         states = status()
         png_bytes: bytes
         if states.get("resvg_py"):
