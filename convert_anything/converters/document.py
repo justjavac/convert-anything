@@ -7,6 +7,8 @@ They extract text and tables, not visual layout.
 
 from __future__ import annotations
 
+import csv
+import io
 import json
 import re
 import zipfile
@@ -15,11 +17,14 @@ from pathlib import Path
 from xml.etree import ElementTree as ET
 
 from .base import Converter, ConvertContext, register
+from ..errors import ConversionFailed
 
 _W_NS = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 _A_NS = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
 _S_NS = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
 _TEXT_NS = "{urn:oasis:names:tc:opendocument:xmlns:text:1.0}"
+_TABLE_NS = "{urn:oasis:names:tc:opendocument:xmlns:table:1.0}"
+_OFFICE_NS = "{urn:oasis:names:tc:opendocument:xmlns:office:1.0}"
 
 
 def _xml(root: zipfile.ZipFile, name: str) -> ET.Element | None:
@@ -278,6 +283,58 @@ def _fb2_text(path: Path) -> str:
     return "\n".join(chunks)
 
 
+def _ods_sheets(root: zipfile.ZipFile) -> list[dict[str, object]]:
+    """Read worksheets from an OpenDocument spreadsheet without a full ODF engine."""
+    content = _xml(root, "content.xml")
+    if content is None:
+        return []
+    sheets: list[dict[str, object]] = []
+    for table in content.iter(f"{_TABLE_NS}table"):
+        rows: list[list[str]] = []
+        for row in table.iter(f"{_TABLE_NS}table-row"):
+            row_repeat = _repeat(row.attrib.get(f"{_TABLE_NS}number-rows-repeated"))
+            values: list[str] = []
+            for cell in row:
+                if cell.tag not in {f"{_TABLE_NS}table-cell", f"{_TABLE_NS}covered-table-cell"}:
+                    continue
+                column_repeat = _repeat(cell.attrib.get(f"{_TABLE_NS}number-columns-repeated"))
+                values.extend([_ods_cell(cell)] * column_repeat)
+            while values and not values[-1].strip():
+                values.pop()
+            if not values and row_repeat > 1:
+                continue  # the padding rows at the end of a sheet
+            for _ in range(min(row_repeat, 1000)):
+                rows.append(list(values))
+        while rows and not any(cell.strip() for cell in rows[-1]):
+            rows.pop()
+        sheets.append({"name": table.attrib.get(f"{_TABLE_NS}name", "Sheet"), "rows": rows})
+    return sheets
+
+
+def _repeat(raw: str | None) -> int:
+    try:
+        return max(1, min(int(raw or "1"), 1000))
+    except ValueError:
+        return 1
+
+
+def _ods_cell(cell: ET.Element) -> str:
+    paragraphs = ["".join(node.itertext()).strip() for node in cell.iter(f"{_TEXT_NS}p")]
+    text = "\n".join(value for value in paragraphs if value)
+    kind = cell.attrib.get(f"{_OFFICE_NS}value-type", "")
+    attribute = {
+        "float": "value",
+        "percentage": "value",
+        "currency": "value",
+        "date": "date-value",
+        "time": "time-value",
+        "boolean": "boolean-value",
+    }.get(kind)
+    if attribute:
+        return cell.attrib.get(f"{_OFFICE_NS}{attribute}", text) or text
+    return text
+
+
 def _flatten_sheets(sheets: list[dict[str, object]]) -> str:
     lines: list[str] = []
     for sheet in sheets:
@@ -287,12 +344,21 @@ def _flatten_sheets(sheets: list[dict[str, object]]) -> str:
     return "\n".join(lines)
 
 
+_WORD = frozenset({"docx", "docm", "dotx"})
+_SHEET = frozenset({"xlsx", "xlsm", "xltx", "ods"})
+_SLIDES = frozenset({"pptx", "pptm", "potx"})
+_TEXT_DOC = frozenset({"odt", "odp"})
+
+
 class DocumentTextConverter(Converter):
     name = "document-text"
-    sources = frozenset({"docx", "xlsx", "pptx", "odt", "epub", "rtf", "ipynb", "fb2"})
+    sources = frozenset(
+        {"docx", "docm", "dotx", "xlsx", "xlsm", "xltx", "pptx", "pptm", "potx",
+         "odt", "ods", "odp", "epub", "rtf", "ipynb", "fb2"}
+    )
     targets = frozenset({"txt", "md", "json"})
     cost = 6
-    note = "Extract text from DOCX, XLSX, PPTX, ODF, EPUB, RTF, notebooks and FB2"
+    note = "Extract text from DOCX/XLSX/PPTX (incl. macro and template variants), ODF, EPUB, RTF, notebooks and FB2"
 
     def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
         fmt = ctx.source_ext(source)
@@ -308,19 +374,19 @@ class DocumentTextConverter(Converter):
             data = {"type": "fb2", "text": text}
         else:
             with zipfile.ZipFile(source) as root:
-                if fmt == "docx":
+                if fmt in _WORD:
                     text = _docx_text(root)
-                    data = {"type": "docx", "text": text}
-                elif fmt == "pptx":
+                    data = {"type": fmt, "text": text}
+                elif fmt in _SLIDES:
                     text = _pptx_text(root)
-                    data = {"type": "pptx", "text": text}
-                elif fmt == "xlsx":
-                    sheets = _xlsx_data(root)
+                    data = {"type": fmt, "text": text}
+                elif fmt in _SHEET:
+                    sheets = _ods_sheets(root) if fmt == "ods" else _xlsx_data(root)
                     text = _flatten_sheets(sheets)
-                    data = {"type": "xlsx", "sheets": sheets}
-                elif fmt in {"odt", "ods", "odp"}:
+                    data = {"type": fmt, "sheets": sheets}
+                elif fmt in _TEXT_DOC:
                     text = _odf_text(root)
-                    data = {"type": "odt", "text": text}
+                    data = {"type": fmt, "text": text}
                 else:
                     text = _epub_text(root)
                     data = {"type": "epub", "text": text}
@@ -357,5 +423,90 @@ class PdfTextConverter(Converter):
         target.write_text("\n\n".join(pages), encoding="utf-8")
 
 
+class SheetTableConverter(Converter):
+    name = "sheet-to-table"
+    sources = frozenset(_SHEET)
+    targets = frozenset({"csv", "tsv"})
+    cost = 5
+    note = "Export one worksheet as CSV or TSV; option sheet=NAME or a 1-based index"
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        fmt = ctx.source_ext(source)
+        with zipfile.ZipFile(source) as root:
+            sheets = _ods_sheets(root) if fmt == "ods" else _xlsx_data(root)
+        if not sheets:
+            raise ConversionFailed(f"No worksheet found in {fmt} file: {source.name}")
+        choice = ctx.options.get("sheet", "").strip()
+        selected = _pick_sheet(sheets, choice)
+        delimiter = "\t" if ctx.target_ext(target) == "tsv" else ","
+        buffer = io.StringIO(newline="")
+        writer = csv.writer(buffer, delimiter=delimiter, lineterminator="\n")
+        for row in selected["rows"]:
+            writer.writerow(row)
+        target.write_text(buffer.getvalue(), encoding="utf-8")
+        if len(sheets) > 1 and not choice:
+            names = ", ".join(str(sheet["name"]) for sheet in sheets)
+            ctx.notes.append(
+                f"Exported the first worksheet '{selected['name']}'; "
+                f"pass -o sheet=NAME to pick another ({names})."
+            )
+
+
+def _pick_sheet(sheets: list[dict[str, object]], choice: str) -> dict[str, object]:
+    if not choice:
+        return sheets[0]
+    if choice.isdigit():
+        index = int(choice)
+        if 1 <= index <= len(sheets):
+            return sheets[index - 1]
+        raise ConversionFailed(
+            f"sheet={index} is out of range; the workbook has {len(sheets)} worksheet(s)"
+        )
+    for sheet in sheets:
+        if str(sheet["name"]).lower() == choice.lower():
+            return sheet
+    names = ", ".join(str(sheet["name"]) for sheet in sheets)
+    raise ConversionFailed(f"No worksheet named '{choice}'. Available: {names}")
+
+
+class PdfRender(Converter):
+    name = "pdf-render"
+    sources = frozenset({"pdf"})
+    targets = frozenset({"png", "jpg", "webp", "bmp", "tiff"})
+    cost = 5
+    requires = ("pypdfium2",)
+    note = "Rasterize a PDF page with pypdfium2; options page=1, dpi=150 or width="
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        import pypdfium2 as pdfium
+        from PIL import Image
+
+        document = pdfium.PdfDocument(str(source))
+        total = len(document)
+        if total == 0:
+            raise ConversionFailed(f"PDF has no pages: {source.name}")
+        number = int(ctx.number("page", 1))
+        if not 1 <= number <= total:
+            raise ConversionFailed(f"PDF has {total} page(s); page={number} is out of range")
+        page = document[number - 1]
+        point_width = page.get_size()[0]
+        width_option = ctx.number("width", 0)
+        scale = (width_option / point_width) if width_option else ctx.number("dpi", 150) / 72
+        rendered = page.render(scale=scale).to_pil()
+        destination = ctx.target_ext(target)
+        if destination in {"jpg", "bmp"}:
+            rendered = rendered.convert("RGB")
+        kwargs: dict[str, object] = {}
+        if destination in {"jpg", "webp"}:
+            kwargs["quality"] = int(ctx.number("quality", 90))
+        rendered.save(target, format={"jpg": "JPEG"}.get(destination, destination.upper()), **kwargs)
+        if total > 1:
+            ctx.notes.append(
+                f"Rendered page {number} of {total}; pass -o page=N to render another page."
+            )
+
+
 register(DocumentTextConverter())
 register(PdfTextConverter())
+register(SheetTableConverter())
+register(PdfRender())
