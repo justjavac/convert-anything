@@ -135,6 +135,9 @@ by converters that do not use them.
   selectable.
 - `pdf → txt/md` reports a `no extractable text layer` note when the PDF is
   scanned; rasterize it with `pdf → png` and use OCR for those documents.
+- Without pypdfium2, `pdf → image` falls back to rendering the extracted text
+  (`pdf → txt → png`); the result carries a note because the page layout is not
+  preserved.
 - Image → video produces a silent clip. Audio cannot come from an image or text
   source, so `png → mp3` and `txt → mp3` are rejected at routing time with a
   "silent video" reason; use an audio or video input.

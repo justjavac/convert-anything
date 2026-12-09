@@ -644,6 +644,28 @@ class ConversionTests(unittest.TestCase):
         for line in lines:
             self.assertLessEqual(font.getlength(line), 201)
 
+    def test_pdf_text_fallback_notes_the_missing_renderer(self) -> None:
+        from unittest.mock import patch
+
+        from PIL import Image
+
+        from convert_anything import deps
+        from convert_anything.errors import MissingDependency
+
+        pdf = self.work / "fallback.pdf"
+        Image.new("RGB", (60, 40), "white").save(pdf)
+        real_require = deps.require
+
+        def fake_require(name: str) -> str:
+            if name == "pypdfium2":
+                raise MissingDependency(name, deps.install_hint(name))
+            return real_require(name)
+
+        with patch.object(deps, "require", fake_require):
+            result = convert(pdf, self.work / "fallback.png")
+        self.assertIn("text-to-image", result.converters)
+        self.assertTrue(any("page layout" in note for note in result.notes))
+
     def test_formats_report_availability(self) -> None:
         from convert_anything.core import formats
 
