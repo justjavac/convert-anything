@@ -1,69 +1,224 @@
-"""Dependency discovery. All checks are lazy so importing the package is cheap."""
+"""Dependency discovery. All checks are lazy so importing the package is cheap.
+
+Binary dependencies are resolved in a platform-aware order:
+
+1. ``CONVERT_ANYTHING_<NAME>`` environment override (absolute path to the binary)
+2. ``PATH`` lookup via :func:`shutil.which`
+3. Well-known install locations for Windows, macOS and Linux (Homebrew, winget,
+   Scoop, Chocolatey, distro packages, snap)
+
+Step 3 matters on Windows, where ``ffmpeg`` and ``tesseract`` installers do not
+always add themselves to ``PATH``; without it the engine would report a working
+machine as unsupported.
+"""
 
 from __future__ import annotations
 
+import glob
+import os
 import shutil
+import sys
 from functools import lru_cache
 
 from .errors import MissingDependency
 
-_INSTALL = {
-    "pillow": "python -m pip install Pillow",
-    "ffmpeg": "Install ffmpeg from https://ffmpeg.org/download.html and add it to PATH",
-    "ffprobe": "Install ffmpeg (ffprobe ships with it) and add it to PATH",
+WINDOWS = sys.platform.startswith("win")
+MACOS = sys.platform == "darwin"
+
+_MODULES = {
+    "pillow": "PIL",
+    "resvg_py": "resvg_py",
+    "cairosvg": "cairosvg",
+    "pypdf": "pypdf",
+    "pypdfium2": "pypdfium2",
+    "py7zr": "py7zr",
+    "pillow_heif": "pillow_heif",
+}
+
+_PIP = {
+    "pillow": "python -m pip install 'Pillow>=10.1'",
     "resvg_py": "python -m pip install resvg-py",
     "cairosvg": "python -m pip install cairosvg",
     "pypdf": "python -m pip install pypdf",
+    "pypdfium2": "python -m pip install pypdfium2",
     "py7zr": "python -m pip install py7zr",
-    "tesseract": "Install Tesseract OCR from https://tesseract-ocr.github.io/",
+    "pillow_heif": "python -m pip install pillow-heif",
 }
+
+_BINARY_HINTS = {
+    "ffmpeg": {
+        "win": "winget install --id Gyan.FFmpeg -e (or download from https://ffmpeg.org/download.html and add its bin directory to PATH)",
+        "mac": "brew install ffmpeg",
+        "linux": "sudo apt install ffmpeg (or use your distribution's package manager)",
+    },
+    "ffprobe": {
+        "win": "winget install --id Gyan.FFmpeg -e (ffprobe ships with ffmpeg)",
+        "mac": "brew install ffmpeg",
+        "linux": "sudo apt install ffmpeg (ffprobe ships with ffmpeg)",
+    },
+    "tesseract": {
+        "win": "winget install --id UB-Mannheim.TesseractOCR -e (or https://github.com/UB-Mannheim/tesseract/wiki)",
+        "mac": "brew install tesseract",
+        "linux": "sudo apt install tesseract-ocr",
+    },
+}
+
+# Extra search locations used when the binary is missing from PATH.
+_BINARY_CANDIDATES: dict[str, tuple[str, ...]] = {
+    "ffmpeg": (
+        r"%LOCALAPPDATA%\Microsoft\WinGet\Links\ffmpeg.exe",
+        r"%LOCALAPPDATA%\Microsoft\WinGet\Packages\Gyan.FFmpeg*\**\bin\ffmpeg.exe",
+        r"%ProgramFiles%\ffmpeg\bin\ffmpeg.exe",
+        r"C:\ffmpeg\bin\ffmpeg.exe",
+        r"%ProgramData%\chocolatey\bin\ffmpeg.exe",
+        "~/scoop/shims/ffmpeg.exe",
+        "/opt/homebrew/bin/ffmpeg",
+        "/usr/local/bin/ffmpeg",
+        "/opt/local/bin/ffmpeg",
+        "/snap/bin/ffmpeg",
+        "/usr/bin/ffmpeg",
+    ),
+    "ffprobe": (
+        r"%LOCALAPPDATA%\Microsoft\WinGet\Links\ffprobe.exe",
+        r"%LOCALAPPDATA%\Microsoft\WinGet\Packages\Gyan.FFmpeg*\**\bin\ffprobe.exe",
+        r"%ProgramFiles%\ffmpeg\bin\ffprobe.exe",
+        r"C:\ffmpeg\bin\ffprobe.exe",
+        r"%ProgramData%\chocolatey\bin\ffprobe.exe",
+        "~/scoop/shims/ffprobe.exe",
+        "/opt/homebrew/bin/ffprobe",
+        "/usr/local/bin/ffprobe",
+        "/opt/local/bin/ffprobe",
+        "/snap/bin/ffprobe",
+        "/usr/bin/ffprobe",
+    ),
+    "tesseract": (
+        r"%ProgramFiles%\Tesseract-OCR\tesseract.exe",
+        r"%ProgramFiles(x86)%\Tesseract-OCR\tesseract.exe",
+        r"%LOCALAPPDATA%\Programs\Tesseract-OCR\tesseract.exe",
+        r"%LOCALAPPDATA%\Tesseract-OCR\tesseract.exe",
+        r"%ProgramData%\chocolatey\bin\tesseract.exe",
+        "~/scoop/shims/tesseract.exe",
+        "/opt/homebrew/bin/tesseract",
+        "/usr/local/bin/tesseract",
+        "/opt/local/bin/tesseract",
+        "/snap/bin/tesseract",
+        "/usr/bin/tesseract",
+    ),
+}
+
+
+def _platform_key() -> str:
+    if WINDOWS:
+        return "win"
+    return "mac" if MACOS else "linux"
+
+
+def install_hint(name: str) -> str:
+    """Return a platform-appropriate installation command for a dependency."""
+    if name in _PIP:
+        return _PIP[name]
+    hints = _BINARY_HINTS.get(name)
+    if hints:
+        return hints[_platform_key()]
+    return f"Install {name} and add it to PATH"
+
+
+def _expand(pattern: str) -> str:
+    expanded = os.path.expandvars(os.path.expanduser(pattern))
+    if WINDOWS:
+        expanded = expanded.replace("/", os.sep)
+    return expanded
+
+
+def resolve_binary(name: str) -> str | None:
+    """Locate an external executable across PATH and platform-specific locations."""
+    override = os.environ.get(f"CONVERT_ANYTHING_{name.upper()}")
+    if override:
+        candidate = _expand(override)
+        if os.path.isfile(candidate):
+            return candidate
+    found = shutil.which(name)
+    if found:
+        return found
+    for pattern in _BINARY_CANDIDATES.get(name, ()):
+        expanded = _expand(pattern)
+        if any(char in expanded for char in "*?["):
+            for match in sorted(glob.glob(expanded, recursive=True)):
+                if os.path.isfile(match):
+                    return match
+            continue
+        if os.path.isfile(expanded):
+            return expanded
+    return None
 
 
 @lru_cache(maxsize=1)
 def ffmpeg_bin() -> str | None:
-    return shutil.which("ffmpeg")
+    return resolve_binary("ffmpeg")
 
 
 @lru_cache(maxsize=1)
 def ffprobe_bin() -> str | None:
-    return shutil.which("ffprobe")
+    return resolve_binary("ffprobe")
+
+
+@lru_cache(maxsize=1)
+def tesseract_bin() -> str | None:
+    return resolve_binary("tesseract")
 
 
 def require(name: str) -> str:
     """Return the executable path (or module marker) for a dependency, or raise."""
-    if name == "pillow":
+    if name in _MODULES:
         try:
-            import PIL  # noqa: F401
-
-            return "pillow"
-        except ImportError as exc:  # pragma: no cover - depends on environment
-            raise MissingDependency(name, _INSTALL[name]) from exc
+            __import__(_MODULES[name])
+            return name
+        except (ImportError, OSError) as exc:  # pragma: no cover - depends on environment
+            raise MissingDependency(name, install_hint(name)) from exc
     if name == "ffmpeg":
         found = ffmpeg_bin()
     elif name == "ffprobe":
         found = ffprobe_bin()
-    elif name in {"resvg_py", "cairosvg", "pypdf", "py7zr"}:
-        try:
-            __import__(name)
-            return name
-        except (ImportError, OSError) as exc:
-            raise MissingDependency(name, _INSTALL[name]) from exc
     elif name == "tesseract":
-        found = shutil.which("tesseract")
+        found = tesseract_bin()
     else:
-        found = shutil.which(name)
+        found = resolve_binary(name)
     if not found:
-        raise MissingDependency(name, _INSTALL.get(name, f"Install {name} and add it to PATH"))
+        raise MissingDependency(name, install_hint(name))
     return found
 
 
 def status() -> dict[str, bool]:
-    """Return a snapshot of optional dependency availability."""
-    result: dict[str, bool] = {}
-    for name in ("pillow", "ffmpeg", "ffprobe", "resvg_py", "cairosvg", "pypdf", "py7zr", "tesseract"):
+    """Return a snapshot of optional dependency availability (cached per process)."""
+    return dict(_status_cached())
+
+
+def refresh_status() -> None:
+    """Drop cached probe results, e.g. after installing a dependency at runtime."""
+    _status_cached.cache_clear()
+    ffmpeg_bin.cache_clear()
+    ffprobe_bin.cache_clear()
+    tesseract_bin.cache_clear()
+
+
+@lru_cache(maxsize=1)
+def _status_cached() -> tuple[tuple[str, bool], ...]:
+    result: list[tuple[str, bool]] = []
+    for name in (
+        "pillow",
+        "ffmpeg",
+        "ffprobe",
+        "resvg_py",
+        "cairosvg",
+        "pypdf",
+        "pypdfium2",
+        "py7zr",
+        "pillow_heif",
+        "tesseract",
+    ):
         try:
             require(name)
-            result[name] = True
+            result.append((name, True))
         except MissingDependency:
-            result[name] = False
-    return result
+            result.append((name, False))
+    return tuple(result)

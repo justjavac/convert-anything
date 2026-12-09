@@ -28,18 +28,22 @@ GROUPS: dict[str, set[str]] = {
     },
     "image": {
         "png", "jpg", "webp", "bmp", "gif", "tiff", "ico", "svg", "pdf",
-        "ppm", "pgm", "pbm", "tga",
+        "ppm", "pgm", "pbm", "tga", "jp2", "qoi", "pcx", "sgi", "dds",
+        "icns", "avif", "heic",
     },
     "audio": {
         "mp3", "wav", "flac", "aac", "m4a", "ogg", "opus", "wma", "aiff",
-        "ac3", "eac3", "m4b", "caf", "amr", "wv",
+        "ac3", "eac3", "m4b", "caf", "amr", "wv", "mka", "tta",
     },
     "video": {
         "mp4", "mkv", "webm", "avi", "mov", "flv", "wmv",
-        "m4v", "ts", "ogv", "3gp", "vob",
+        "m4v", "ts", "ogv", "3gp", "vob", "m2ts", "asf", "f4v",
     },
     "archive": {"zip", "tar", "tar.gz", "tar.bz2", "tar.xz", "7z", "gz", "bz2", "xz"},
-    "document": {"docx", "xlsx", "pptx", "odt", "epub", "rtf", "ipynb", "fb2"},
+    "document": {
+        "docx", "docm", "dotx", "xlsx", "xlsm", "xltx", "pptx", "pptm",
+        "potx", "odt", "ods", "odp", "epub", "rtf", "ipynb", "fb2",
+    },
     "subtitle": {"srt", "vtt", "ass", "ssa", "sbv", "lrc"},
 }
 
@@ -54,7 +58,7 @@ GROUP_OF["dir"] = "archive"
 
 ENGINE_BY_GROUP: dict[str, str] = {
     "text": "Python standard library",
-    "image": "Pillow / ffmpeg",
+    "image": "Pillow / pypdfium2 / ffmpeg",
     "audio": "ffmpeg",
     "video": "ffmpeg",
     "archive": "Python standard library / py7zr",
@@ -79,12 +83,46 @@ _MAGIC: list[tuple[bytes, str]] = [
     (b"\x1f\x8b", "gz"),
     (b"BZh", "bz2"),
     (b"\xfd7zXZ\x00", "xz"),
+    (b"\x00\x00\x00\x0cjP  \r\n\x87\n", "jp2"),
+    (b"qoif", "qoi"),
+    (b"DDS ", "dds"),
+    (b"icns", "icns"),
+    (b"TTA1", "tta"),
+    (b"\x30\x26\xb2\x75\x8e\x66\xcf\x11", "asf"),
 ]
+
+# ISO base media brands (bytes 8..12 of the ftyp box) mapped to a container.
+_FTYP_BRANDS: dict[bytes, str] = {
+    b"avif": "avif",
+    b"avis": "avif",
+    b"heic": "heic",
+    b"heix": "heic",
+    b"hevc": "heic",
+    b"hevx": "heic",
+    b"mif1": "heic",
+    b"msf1": "heic",
+    b"M4A ": "m4a",
+    b"M4B ": "m4b",
+    b"qt  ": "mov",
+    b"f4v ": "f4v",
+    b"3gp4": "3gp",
+    b"3gp5": "3gp",
+    b"3g2a": "3gp",
+}
+
 
 
 def normalize(fmt: str) -> str:
-    """Normalize a format token (extension, alias or group reference)."""
+    """Normalize a format token (extension, alias or group reference).
+
+    A canonical name always wins over the alias table. The generated alias list
+    contains broad families (``docm -> docx``, ``avif -> pdf``, ``mka -> aiff``)
+    that are useful for routing an obscure extension, but they must never
+    rewrite a format the engine models explicitly.
+    """
     token = fmt.strip().lower().lstrip(".")
+    if token in ALL_FORMATS:
+        return token
     return ALIASES.get(token, token)
 
 
@@ -102,7 +140,7 @@ def sniff(path: str | Path) -> str | None:
     """Guess a format from magic bytes. Returns None when unknown."""
     try:
         with open(path, "rb") as handle:
-            head = handle.read(64)
+            head = handle.read(512)
     except OSError:
         return None
     for magic, candidate in _MAGIC:
@@ -118,8 +156,22 @@ def sniff(path: str | Path) -> str | None:
                 return "webp"
             return None
         return candidate
-    if len(head) > 12 and head[4:8] == b"ftyp":
-        return "mp4"
+    if len(head) >= 12 and head[4:8] == b"ftyp":
+        return _FTYP_BRANDS.get(head[8:12], "mp4")
+    # MPEG transport streams: 188-byte packets starting with 0x47. `.m2ts` and
+    # `.ts` share the packet layout, so the extension decides the canonical name.
+    if head[:1] == b"\x47" and len(head) > 189 and head[188:189] == b"\x47":
+        return "ts"
+    if head[:2] == b"\x0a\x05" and len(head) > 3:
+        return "pcx"
+    if head[:2] in {b"\x01\xda", b"\xda\x01"}:
+        return "sgi"
+    if (
+        head[:1] == b"\x0a"
+        and head[1:2] in {b"\x00", b"\x02", b"\x03", b"\x04", b"\x05"}
+        and head[2:3] in {b"\x00", b"\x01"}
+    ):
+        return "pcx"
     return None
 
 

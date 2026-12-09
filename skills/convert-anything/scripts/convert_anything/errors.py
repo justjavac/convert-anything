@@ -33,10 +33,14 @@ class UnsupportedConversion(ConvertError):
 class MissingDependency(ConvertError):
     """An optional runtime (ffmpeg, Pillow, cairosvg, ...) is not installed."""
 
-    def __init__(self, name: str, install_hint: str):
+    def __init__(self, name: str, install_hint: str, detail: str | None = None):
         self.name = name
         self.install_hint = install_hint
-        super().__init__(f"Missing dependency '{name}'. Install it with: {install_hint}")
+        self.detail = detail
+        message = f"Missing dependency '{name}'. Install it with: {install_hint}"
+        if detail:
+            message += f" (needed for {detail})"
+        super().__init__(message)
 
 
 class ConversionFailed(ConvertError):

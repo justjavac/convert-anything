@@ -65,10 +65,14 @@ class Converter:
         )
 
     def available(self) -> bool:
-        from ..deps import status
+        from ..deps import MissingDependency, require
 
-        states = status()
-        return all(states.get(dep, True) for dep in self.requires)
+        for dependency in self.requires:
+            try:
+                require(dependency)
+            except MissingDependency:
+                return False
+        return True
 
     def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
         raise NotImplementedError
@@ -92,6 +96,14 @@ def register(converter: Converter) -> Converter:
     """Register a converter instance."""
     _REGISTRY.append(converter)
     return converter
+
+
+def unregister(converter: Converter) -> None:
+    """Remove a converter from the registry (used by tests and plugins)."""
+    try:
+        _REGISTRY.remove(converter)
+    except ValueError:
+        return
 
 
 def all_converters() -> tuple[Converter, ...]:

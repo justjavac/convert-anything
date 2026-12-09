@@ -31,6 +31,15 @@ def _parse_options(items: list[str] | None) -> dict[str, str]:
     return options
 
 
+def _configure_stdio() -> None:
+    """Force UTF-8 output so non-ASCII paths and text survive Windows consoles."""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):  # pragma: no cover - redirected streams
+            continue
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="convert-anything",
@@ -85,6 +94,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    _configure_stdio()
     parser = build_parser()
     args = parser.parse_args(argv)
     try:
@@ -127,7 +137,15 @@ def main(argv: list[str] | None = None) -> int:
                 _emit(data, True, "")
             else:
                 for group, rows in data.items():
-                    print(f"[{group}] " + ", ".join(row["format"] for row in rows))
+                    names = [
+                        row["format"] + ("" if row["available"] else "*") for row in rows
+                    ]
+                    print(f"[{group}] " + ", ".join(names))
+                if any(not row["available"] for rows in data.values() for row in rows):
+                    print(
+                        "\n* requires an optional dependency that is not installed; "
+                        "run 'doctor' for install hints."
+                    )
         elif args.command == "doctor":
             report = core.doctor()
             if args.json:
@@ -135,6 +153,16 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 for name, ok in report["dependencies"].items():
                     print(f"{'[ok]' if ok else '[--]'} {name}")
+                print(
+                    f"formats: {report['formats_available']}/{report['formats']} available "
+                    f"via {report['converters']} converters"
+                )
+                fonts = report.get("fonts", {})
+                if fonts:
+                    print(
+                        f"fonts: {fonts['files']} found, CJK-capable: "
+                        f"{'yes' if fonts['cjk_capable'] else 'no'}"
+                    )
                 for hint in report["hints"]:
                     print("hint: " + hint)
         elif args.command == "batch":

@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import heapq
 import json
+import os
 import shutil
+import stat
 import subprocess
+import sys
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -119,6 +122,10 @@ def _edges(converters: list[Converter]) -> dict[str, list[tuple[str, int, Conver
     return graph
 
 
+_COMPRESSORS = frozenset({"gzip-file", "compress-file"})
+_DECOMPRESSORS = frozenset({"gunzip-file", "decompress-file"})
+
+
 def find_route(
     source_format: str,
     target_format: str,
@@ -160,6 +167,13 @@ def find_route(
                 heapq.heappush(queue, (candidate, next(tie_breaker), neighbor))
 
     if target_format not in previous:
+        blocked = _blocked_dependency(source_format, target_format)
+        if blocked:
+            raise MissingDependency(
+                blocked,
+                deps.install_hint(blocked),
+                detail=f"{source_format} -> {target_format}",
+            )
         reachable = sorted({step[0] for step in graph[source_format]})
         raise UnsupportedConversion(source_format, target_format, reachable[:18])
 
@@ -170,6 +184,29 @@ def find_route(
         path.append(RouteStep(parent, cursor, converter))
         cursor = parent
     path.reverse()
+    names = {step.converter.name for step in path}
+    if names & _COMPRESSORS and names & _DECOMPRESSORS:
+        # gzip/bzip2/xz wrappers accept every format, so without this guard any
+        # pair of formats becomes "reachable" through compress-then-decompress,
+        # which silently writes the original bytes under a new extension.
+        blocked = _blocked_dependency(source_format, target_format)
+        if blocked:
+            raise MissingDependency(
+                blocked,
+                deps.install_hint(blocked),
+                detail=f"{source_format} -> {target_format}",
+            )
+        reachable = sorted({item[0] for item in graph[source_format]})
+        raise UnsupportedConversion(
+            source_format,
+            target_format,
+            reachable[:18],
+            reason=(
+                "The only chain would compress and then decompress the same bytes, "
+                "which cannot change the format. Decompress the file first, then "
+                "convert its contents."
+            ),
+        )
     if group_of(target_format) == "audio" and any(
         step.converter.name == "ffmpeg-image-to-video" for step in path
     ):
@@ -187,13 +224,48 @@ def find_route(
     return path
 
 
+def _blocked_dependency(source_format: str, target_format: str) -> str | None:
+    """Name the dependency that blocks a route that would otherwise exist.
+
+    Without this, a machine missing pypdfium2 reports "no route from pdf to png"
+    even though the route exists and only the optional dependency is absent.
+    """
+    try:
+        steps = find_route(source_format, target_format, include_unavailable=True)
+    except (UnsupportedConversion, MissingDependency):
+        return None
+    for step in steps:
+        if step.converter.available():
+            continue
+        for dependency in step.converter.requires:
+            try:
+                deps.require(dependency)
+            except MissingDependency:
+                return dependency
+        return None
+    return None
+
+
 def _copy(source: Path, target: Path) -> None:
     if source.is_dir():
         if target.exists():
-            shutil.rmtree(target)
+            _rmtree(target)
         shutil.copytree(source, target)
     else:
         shutil.copy2(source, target)
+
+
+def _rmtree(path: Path) -> None:
+    """Remove a tree, clearing the read-only bit that blocks deletion on Windows."""
+
+    def _on_error(function, target, _info):
+        try:
+            os.chmod(target, stat.S_IWRITE)
+            function(target)
+        except OSError:
+            raise
+
+    shutil.rmtree(path, **({"onexc": _on_error} if sys.version_info >= (3, 12) else {"onerror": _on_error}))
 
 
 def convert(
@@ -325,11 +397,12 @@ def probe(path: str | Path, source_format: str | None = None) -> dict[str, Any]:
     return info
 
 
-def formats() -> dict[str, list[dict[str, str]]]:
+def formats() -> dict[str, list[dict[str, Any]]]:
     """List every supported format, grouped by media type."""
     ensure_loaded()
-    result: dict[str, list[dict[str, str]]] = {}
+    result: dict[str, list[dict[str, Any]]] = {}
     converters = all_converters()
+    available = _available_formats(converters)
     for group, values in GROUPS.items():
         rows = []
         for fmt in sorted(values):
@@ -340,20 +413,38 @@ def formats() -> dict[str, list[dict[str, str]]]:
                     if fmt in converter.source_formats() | converter.target_formats()
                 }
             )
-            rows.append({"format": fmt, "group": group, "converters": ", ".join(engines)})
+            rows.append(
+                {
+                    "format": fmt,
+                    "group": group,
+                    "converters": ", ".join(engines),
+                    "available": fmt in available,
+                }
+            )
         result[group] = rows
     return result
+
+
+def _available_formats(converters: list[Converter] | tuple[Converter, ...]) -> set[str]:
+    """Formats reachable with the dependencies installed on this machine."""
+    reachable: set[str] = set()
+    for converter in converters:
+        if converter.available():
+            reachable |= converter.source_formats() | converter.target_formats()
+    return reachable & set(ALL_FORMATS)
 
 
 def doctor() -> dict[str, Any]:
     """Report runtime readiness and actionable installation hints."""
     states = deps.status()
     ensure_loaded()
+    converters = all_converters()
     report: dict[str, Any] = {
         "python": "ok",
         "dependencies": states,
-        "converters": len(all_converters()),
+        "converters": len(converters),
         "formats": len(ALL_FORMATS),
+        "formats_available": len(_available_formats(converters)),
         "aliases": len(ALIASES),
         "hints": [],
     }
@@ -365,10 +456,30 @@ def doctor() -> dict[str, Any]:
         report["hints"].append("resvg-py is optional and enables SVG rasterization.")
     if not states["pypdf"]:
         report["hints"].append("pypdf is optional and enables real PDF-to-text extraction.")
+    if not states["pypdfium2"]:
+        report["hints"].append(
+            "pypdfium2 is optional and enables PDF page rendering to PNG/JPEG/WebP."
+        )
+    if not states["pillow_heif"]:
+        report["hints"].append("pillow-heif is optional and adds HEIC/HEIF (iPhone photo) support.")
     if not states["py7zr"]:
         report["hints"].append("py7zr is optional and enables 7z packing and extraction.")
     if not states["tesseract"]:
         report["hints"].append("Tesseract is optional and enables image-to-text OCR.")
+    from .fonts import describe as describe_fonts
+
+    fonts = describe_fonts()
+    report["fonts"] = fonts
+    if not fonts["files"]:
+        report["hints"].append(
+            "No TrueType font was found; text rendering falls back to a small bitmap font. "
+            "Install a system font (e.g. Noto Sans) for readable output."
+        )
+    elif not fonts["cjk_capable"]:
+        report["hints"].append(
+            "No CJK-capable font detected; Chinese/Japanese/Korean text renders as boxes. "
+            "Install Noto Sans CJK or a system CJK font."
+        )
     return report
 
 

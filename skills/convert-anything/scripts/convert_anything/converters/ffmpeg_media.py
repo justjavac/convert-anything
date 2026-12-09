@@ -25,6 +25,8 @@ _AUDIO_CODEC = {
     "caf": "pcm_s16le",
     "amr": "libopencore_amrnb",
     "wv": "wavpack",
+    "mka": "flac",
+    "tta": "tta",
 }
 
 _AUDIO_CONTAINER = {
@@ -34,6 +36,8 @@ _AUDIO_CONTAINER = {
     "caf": "caf",
     "amr": "amr",
     "wv": "wv",
+    "mka": "matroska",
+    "tta": "tta",
 }
 
 _VIDEO_CODEC = {
@@ -49,6 +53,9 @@ _VIDEO_CODEC = {
     "ogv": ("libtheora", "libvorbis"),
     "3gp": ("libx264", "aac"),
     "vob": ("mpeg2video", "ac3"),
+    "m2ts": ("libx264", "aac"),
+    "asf": ("wmv2", "wmav2"),
+    "f4v": ("libx264", "aac"),
 }
 
 _VIDEO_CONTAINER = {
@@ -57,6 +64,9 @@ _VIDEO_CONTAINER = {
     "ogv": "ogg",
     "3gp": "3gp",
     "vob": "vob",
+    "m2ts": "mpegts",
+    "asf": "asf",
+    "f4v": "f4v",
 }
 
 _FASTSTART = frozenset({"mp4", "mov", "m4v"})
@@ -69,14 +79,19 @@ def _ffmpeg(args: list[str]) -> None:
     if not binary:
         raise ConversionFailed("ffmpeg was not found on PATH")
     command = [binary, "-hide_banner", "-nostdin", "-loglevel", "error", "-y", *args]
-    process = subprocess.run(command, capture_output=True, text=True)
+    # ffmpeg writes UTF-8 diagnostics; decoding with the locale codec corrupts
+    # non-ASCII paths on Windows (cp936/cp1252).
+    process = subprocess.run(
+        command, capture_output=True, text=True, encoding="utf-8", errors="replace"
+    )
     if process.returncode != 0:
-        detail = process.stderr.strip().splitlines()[-6:]
+        detail = (process.stderr or "").strip().splitlines()[-6:]
         raise ConversionFailed("ffmpeg failed: " + " | ".join(detail))
 
 
 def _audio_args(target: str, ctx: ConvertContext) -> list[str]:
-    args = ["-vn", "-c:a", _AUDIO_CODEC.get(target, "libmp3lame")]
+    codec = ctx.options.get("codec") or _AUDIO_CODEC.get(target, "libmp3lame")
+    args = ["-vn", "-c:a", codec]
     if ctx.options.get("bitrate") and target not in {"wav", "flac", "aiff", "caf", "wv"}:
         args += ["-b:a", ctx.options["bitrate"]]
     if target == "amr":
@@ -109,11 +124,13 @@ class VideoToVideo(Converter):
     targets = frozenset({"@video"})
     cost = 3
     requires = ("ffmpeg",)
-    note = "Transcode video containers and codecs; supports scale, fps, crf, bitrate, no_audio"
+    note = "Transcode video containers and codecs; supports scale, fps, crf, bitrate, vcodec, acodec, no_audio"
 
     def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
         ext = ctx.target_ext(target)
         vcodec, acodec = _VIDEO_CODEC.get(ext, ("libx264", "aac"))
+        vcodec = ctx.options.get("vcodec") or vcodec
+        acodec = ctx.options.get("acodec") or acodec
         args = ["-i", str(source)]
         filters: list[str] = []
         width = int(ctx.number("width", 0))
@@ -256,9 +273,30 @@ class PdfToImage(Converter):
     name = "ffmpeg-pdf-frame"
     sources = frozenset({"pdf"})
     targets = frozenset({"png", "jpg"})
-    cost = 7
+    cost = 9
     requires = ("ffmpeg",)
-    note = "Rasterize the first PDF page when the ffmpeg build includes a PDF decoder"
+    note = "Last-resort PDF rasterizer for ffmpeg builds that ship a PDF decoder"
+
+    def available(self) -> bool:
+        # Stock ffmpeg builds have no PDF demuxer, so this bridge is almost
+        # always unusable; pdf-render (pypdfium2) is the supported path. Keep it
+        # only for builds that do provide one, detected once per process.
+        from ..deps import ffmpeg_bin
+
+        binary = ffmpeg_bin()
+        if not binary:
+            return False
+        try:
+            process = subprocess.run(
+                [binary, "-hide_banner", "-demuxers"],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+            )
+        except OSError:  # pragma: no cover - broken binary
+            return False
+        return " pdf" in process.stdout
 
     def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
         args = ["-i", str(source)]
