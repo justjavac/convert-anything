@@ -451,6 +451,19 @@ class ConversionTests(unittest.TestCase):
         self.assertTrue((self.work / "cli.html").exists())
         self.assertEqual(main(["doctor", "--json"]), 0)
 
+    def test_route_output_is_a_compact_chain(self) -> None:
+        from contextlib import redirect_stdout
+        from io import StringIO
+
+        buffer = StringIO()
+        with redirect_stdout(buffer):
+            self.assertEqual(main(["route", "docx", "pdf"]), 0)
+        chain = buffer.getvalue().strip()
+        self.assertTrue(chain.startswith("docx -> "))
+        self.assertIn("(document-text)", chain)
+        self.assertIn("pdf (text-to-pdf)", chain)
+        self.assertNotIn("txt -> txt", chain)
+
     # -- cross-platform and newly added formats --------------------------
     def test_canonical_names_survive_the_alias_table(self) -> None:
         from convert_anything.formats import normalize

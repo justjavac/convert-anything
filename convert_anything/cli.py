@@ -125,8 +125,13 @@ def main(argv: list[str] | None = None) -> int:
                 args.target,
                 include_unavailable=args.include_unavailable,
             )
-            labels = [step.label() for step in steps] or ["same format (copy)"]
-            _emit(labels, args.json, " -> ".join(labels))
+            if steps:
+                chain = [steps[0].source_format] + [
+                    f"{step.target_format} ({step.converter.name})" for step in steps
+                ]
+            else:
+                chain = ["same format (copy)"]
+            _emit(chain, args.json, " -> ".join(chain))
         elif args.command == "formats":
             data = core.formats()
             if args.group:
