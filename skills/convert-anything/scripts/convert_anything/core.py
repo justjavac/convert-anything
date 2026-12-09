@@ -325,6 +325,13 @@ def convert(
 
     result.chain = [src_fmt] + [step.target_format for step in route]
     result.converters = [step.converter.name for step in route]
+    if src_fmt == "pdf" and any(
+        step.converter.name == "text-to-image" for step in route
+    ):
+        result.notes.append(
+            "Rendered the extracted PDF text instead of the page layout; install "
+            "pypdfium2 for true page rendering (pdf-render)."
+        )
     ctx = ConvertContext(options=dict(options or {}), verbose=verbose)
     with tempfile.TemporaryDirectory(prefix="convert-anything-") as temp_name:
         ctx.temp_dir = Path(temp_name)
