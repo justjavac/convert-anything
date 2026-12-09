@@ -1,32 +1,54 @@
-"""Cross-domain bridges: text to picture, pictures to text, and SVG rasterizing."""
+"""Cross-domain bridges: text to picture, text to PDF, pictures to text, SVG."""
 
 from __future__ import annotations
 
 import html
+import re
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw
 
+from .. import pdfwrite
+from ..errors import ConversionFailed
+from ..fonts import load_font
 from .base import Converter, ConvertContext, register
 
 _RASTER = frozenset({"png", "jpg", "webp", "bmp"})
-_FONT_CANDIDATES = (
-    "C:/Windows/Fonts/msyh.ttc",
-    "C:/Windows/Fonts/simhei.ttf",
-    "/System/Library/Fonts/Supplemental/Arial.ttf",
-    "/System/Library/Fonts/PingFang.ttc",
-    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-    "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
-)
+_TOKENS = re.compile(r"\s+|[A-Za-z0-9_'\u2019\-]+|.", re.S)
 
 
-def _font(size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
-    for candidate in _FONT_CANDIDATES:
-        try:
-            return ImageFont.truetype(candidate, size)
-        except OSError:
+def wrap_line(line: str, font, max_width: float) -> list[str]:
+    """Greedy word wrap that keeps Latin words intact and splits CJK per character."""
+    if max_width <= 0 or not line:
+        return [line]
+    lines: list[str] = []
+    current = ""
+    for token in _TOKENS.findall(line):
+        if font.getlength(current + token) <= max_width:
+            current += token
             continue
-    return ImageFont.load_default(size=size)
+        if current.strip():
+            lines.append(current.rstrip())
+            current = "" if token.isspace() else token
+            if token.isspace() or font.getlength(current) <= max_width:
+                continue
+        # A single token wider than the line: fall back to per-character breaks.
+        current = ""
+        for char in token:
+            if font.getlength(current + char) <= max_width:
+                current += char
+            else:
+                lines.append(current)
+                current = char
+    lines.append(current.rstrip())
+    return lines or [""]
+
+
+def _layout(text: str, font, max_width: float) -> list[str]:
+    lines: list[str] = []
+    for raw in text.splitlines() or [""]:
+        lines.extend(wrap_line(raw, font, max_width))
+    return lines
 
 
 class TextToImage(Converter):
@@ -58,20 +80,112 @@ class TextToImage(Converter):
             return
 
         font_size = int(ctx.number("font_size", 20))
-        font = _font(font_size)
-        lines = text.splitlines() or [""]
+        font = load_font(font_size, text, path=ctx.options.get("font"))
         padding = 16
         line_height = font_size + 8
-        width = int(ctx.number("width", 0)) or max(
+        requested_width = int(ctx.number("width", 0))
+        lines = (
+            _layout(text, font, requested_width - padding * 2)
+            if requested_width
+            else (text.splitlines() or [""])
+        )
+        width = requested_width or max(
             320, max(int(font.getlength(line)) for line in lines) + padding * 2
         )
         height = int(ctx.number("height", 0)) or len(lines) * line_height + padding * 2
+        if height > 20000:
+            raise ConversionFailed(
+                f"Rendered image would be {height}px tall; convert to PDF instead "
+                "or pass -o width= to wrap the text"
+            )
         image = Image.new("RGB", (width, height), "white")
         draw = ImageDraw.Draw(image)
         for index, line in enumerate(lines):
             draw.text((padding, padding + index * line_height), line, fill="black", font=font)
         kwargs = {"quality": int(ctx.number("quality", 90))} if ext in {"jpg", "webp"} else {}
         image.save(target, **kwargs)
+
+
+class TextToPdf(Converter):
+    name = "text-to-pdf"
+    sources = frozenset({"@text"})
+    targets = frozenset({"pdf"})
+    cost = 5
+    requires = ("pillow",)
+    note = "Lay text out as A4 PDF pages; Latin text stays selectable"
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        text = source.read_text(encoding="utf-8", errors="replace")
+        if ctx.source_ext(source) == "md":
+            from .text import markdown_to_text
+
+            text = markdown_to_text(text)
+        font_size = float(ctx.number("font_size", 11))
+        margin = float(ctx.number("margin", 56))
+        leading = float(ctx.number("leading", round(font_size * 1.4, 2)))
+        if pdfwrite.can_encode(text):
+            pages = self._text_pages(text, font_size, leading, margin)
+        else:
+            pages = self._image_pages(text, font_size, margin)
+            ctx.notes.append(
+                "Text contains non-Latin-1 characters (CJK, emoji, ...), so pages "
+                "were rasterized: the PDF looks correct but its text is not selectable."
+            )
+        title = ctx.options.get("title") or source.stem
+        target.write_bytes(pdfwrite.build_pdf(pages, title=title))
+
+    @staticmethod
+    def _text_pages(text: str, font_size: float, leading: float, margin: float):
+        usable = pdfwrite.A4_WIDTH - margin * 2
+        # Helvetica averages ~0.52 em per character; good enough for line breaking.
+        per_line = max(8, int(usable / (font_size * 0.52)))
+        rows = max(1, int((pdfwrite.A4_HEIGHT - margin * 2) / leading))
+        lines: list[str] = []
+        for raw in text.splitlines() or [""]:
+            chunk = raw.rstrip()
+            if not chunk:
+                lines.append("")
+                continue
+            while len(chunk) > per_line:
+                cut = chunk.rfind(" ", 0, per_line) or per_line
+                lines.append(chunk[:cut].rstrip())
+                chunk = chunk[cut:].lstrip()
+            lines.append(chunk)
+        pages = []
+        for start in range(0, max(len(lines), 1), rows):
+            pages.append(
+                pdfwrite.TextPage(
+                    lines=lines[start:start + rows] or [""],
+                    font_size=font_size,
+                    leading=leading,
+                    margin=margin,
+                )
+            )
+        return pages or [pdfwrite.TextPage(lines=[""])]
+
+    @staticmethod
+    def _image_pages(text: str, font_size: float, margin: float):
+        """Yield rasterized pages one at a time to bound peak memory."""
+        scale = 150 / 72
+        width = int(pdfwrite.A4_WIDTH * scale)
+        height = int(pdfwrite.A4_HEIGHT * scale)
+        scaled_margin = margin * scale
+        scaled_size = int(font_size * scale)
+        leading = int(scaled_size * 1.4)
+        font = load_font(scaled_size, text)
+        lines = _layout(text, font, width - scaled_margin * 2)
+        rows = max(1, int((height - scaled_margin * 2) // leading))
+        for start in range(0, max(len(lines), 1), rows):
+            page = Image.new("RGB", (width, height), "white")
+            draw = ImageDraw.Draw(page)
+            for index, line in enumerate(lines[start:start + rows]):
+                draw.text(
+                    (scaled_margin, scaled_margin + index * leading),
+                    line,
+                    fill="black",
+                    font=font,
+                )
+            yield pdfwrite.ImagePage(image=page)
 
 
 class ImageToText(Converter):
@@ -160,14 +274,20 @@ class OcrImageToText(Converter):
     def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
         import subprocess
 
-        command = ["tesseract", str(source), "stdout"]
+        from ..deps import tesseract_bin
+
+        binary = tesseract_bin() or "tesseract"
+        command = [binary, str(source), "stdout"]
         if ctx.options.get("lang"):
             command += ["-l", ctx.options["lang"]]
-        process = subprocess.run(command, capture_output=True, text=True)
+        process = subprocess.run(
+            command, capture_output=True, text=True, encoding="utf-8", errors="replace"
+        )
         if process.returncode != 0:
-            raise RuntimeError(process.stderr.strip() or "Tesseract failed")
+            detail = (process.stderr or "").strip()
+            raise ConversionFailed(f"Tesseract failed: {detail or 'no output'}")
         target.write_text(process.stdout, encoding="utf-8")
 
 
-for _converter in (TextToImage(), ImageToText(), SvgToImage(), OcrImageToText()):
+for _converter in (TextToImage(), TextToPdf(), ImageToText(), SvgToImage(), OcrImageToText()):
     register(_converter)
