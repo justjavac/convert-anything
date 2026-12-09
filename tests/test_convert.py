@@ -451,6 +451,207 @@ class ConversionTests(unittest.TestCase):
         self.assertTrue((self.work / "cli.html").exists())
         self.assertEqual(main(["doctor", "--json"]), 0)
 
+    # -- cross-platform and newly added formats --------------------------
+    def test_canonical_names_survive_the_alias_table(self) -> None:
+        from convert_anything.formats import normalize
+
+        for fmt in (
+            "docm", "dotx", "xlsm", "xltx", "pptm", "potx", "ods", "odp",
+            "avif", "heic", "dds", "jp2", "qoi", "pcx", "sgi", "icns",
+            "mka", "tta", "m2ts", "asf", "f4v",
+        ):
+            self.assertEqual(normalize(fmt), fmt, f"{fmt} must not be rewritten")
+        # Broad aliases still apply to non-canonical extensions.
+        self.assertEqual(normalize("jpeg"), "jpg")
+        self.assertEqual(normalize(".htm"), "html")
+
+    def test_text_to_pdf_keeps_latin_text_selectable(self) -> None:
+        try:
+            from pypdf import PdfReader
+        except ImportError:
+            self.skipTest("pypdf is not installed")
+        source = self.work / "report.md"
+        source.write_text("# Heading\n\nBody paragraph for the PDF.\n", encoding="utf-8")
+        result = convert(source, self.work / "report.pdf")
+        self.assertEqual(result.converters, ["text-to-pdf"])
+        self.assertEqual(result.notes, [])
+        reader = PdfReader(str(result.target))
+        self.assertIn("Body paragraph for the PDF.", reader.pages[0].extract_text())
+
+    def test_non_latin_text_pdf_is_rasterized_with_a_note(self) -> None:
+        source = self.work / "cjk.txt"
+        source.write_text("中文内容测试\n第二行\n", encoding="utf-8")
+        result = convert(source, self.work / "cjk.pdf")
+        self.assertGreater(result.target.stat().st_size, 1000)
+        self.assertTrue(any("rasterized" in note for note in result.notes))
+
+    def test_pdf_render_to_image(self) -> None:
+        from PIL import Image
+
+        try:
+            import pypdfium2  # noqa: F401
+        except ImportError:
+            self.skipTest("pypdfium2 is not installed")
+        from convert_anything.errors import ConversionFailed
+
+        pdf = self.work / "page.pdf"
+        Image.new("RGB", (200, 100), "white").save(pdf)
+        result = convert(pdf, self.work / "page.png")
+        self.assertEqual(result.converters, ["pdf-render"])
+        with Image.open(result.target) as rendered:
+            self.assertGreater(rendered.width, 200)
+        with self.assertRaises(ConversionFailed):
+            convert(pdf, self.work / "page2.png", options={"page": "9"})
+
+    def test_image_modern_formats(self) -> None:
+        from PIL import Image
+
+        from convert_anything.converters.image import WRITABLE
+
+        source = self.work / "seed.png"
+        Image.new("RGB", (24, 18), "teal").save(source)
+        checked = 0
+        for ext in ("avif", "jp2", "qoi", "pcx", "sgi", "dds", "icns", "heic"):
+            if ext not in WRITABLE:
+                continue
+            target = convert(source, self.work / f"modern.{ext}").target
+            self.assertGreater(target.stat().st_size, 0, ext)
+            back = convert(target, self.work / f"modern-{ext}.png").target
+            self.assertEqual(detect(back), "png")
+            checked += 1
+        self.assertGreater(checked, 0, "no modern image format is writable")
+
+    def test_sheet_export_to_csv(self) -> None:
+        import zipfile
+
+        from convert_anything.errors import ConversionFailed
+
+        xlsx = self.work / "book.xlsx"
+        rows = [["name", "qty"], ["apple", "3"], ["pear", "5"]]
+        sheet = [
+            '<?xml version="1.0" encoding="UTF-8"?>',
+            '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>',
+        ]
+        for index, row in enumerate(rows, 1):
+            sheet.append(f'<row r="{index}">')
+            for column, value in enumerate(row):
+                ref = f"{chr(65 + column)}{index}"
+                sheet.append(f'<c r="{ref}" t="inlineStr"><is><t>{value}</t></is></c>')
+            sheet.append("</row>")
+        sheet.append("</sheetData></worksheet>")
+        with zipfile.ZipFile(xlsx, "w") as archive:
+            archive.writestr(
+                "xl/workbook.xml",
+                '<?xml version="1.0"?><workbook '
+                'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+                'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+                '<sheets><sheet name="Data" sheetId="1" r:id="rId1"/></sheets></workbook>',
+            )
+            archive.writestr(
+                "xl/_rels/workbook.xml.rels",
+                '<?xml version="1.0"?><Relationships '
+                'xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                '<Relationship Id="rId1" Target="worksheets/sheet1.xml" '
+                'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet"/>'
+                "</Relationships>",
+            )
+            archive.writestr("xl/worksheets/sheet1.xml", "".join(sheet))
+
+        result = convert(xlsx, self.work / "book.csv")
+        self.assertEqual(result.converters, ["sheet-to-table"])
+        lines = result.target.read_text(encoding="utf-8").splitlines()
+        self.assertEqual(lines[0], "name,qty")
+        self.assertEqual(lines[2], "pear,5")
+
+        with self.assertRaises(ConversionFailed):
+            convert(xlsx, self.work / "missing.csv", options={"sheet": "Nope"})
+
+    def test_ods_export_to_csv(self) -> None:
+        import zipfile
+
+        ods = self.work / "sheet2.ods"
+        content = (
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" '
+            'xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" '
+            'xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0">'
+            "<office:body><office:spreadsheet>"
+            '<table:table table:name="Cities">'
+            "<table:table-row><table:table-cell><text:p>city</text:p></table:table-cell>"
+            '<table:table-cell office:value-type="float" office:value="700000"><text:p>700000</text:p>'
+            "</table:table-cell></table:table-row>"
+            "<table:table-row><table:table-cell><text:p>Oslo</text:p></table:table-cell>"
+            '<table:table-cell table:number-columns-repeated="1024"/></table:table-row>'
+            "</table:table></office:spreadsheet></office:body></office:document-content>"
+        )
+        with zipfile.ZipFile(ods, "w") as archive:
+            archive.writestr("mimetype", "application/vnd.oasis.opendocument.spreadsheet")
+            archive.writestr("content.xml", content)
+        result = convert(ods, self.work / "sheet2.csv")
+        self.assertEqual(result.target.read_text(encoding="utf-8").splitlines()[0], "city,700000")
+
+    def test_media_container_additions(self) -> None:
+        import shutil
+
+        if not shutil.which("ffmpeg"):
+            self.skipTest("ffmpeg not installed")
+        wav = self.work / "tone.wav"
+        subprocess.run(
+            ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+             "-f", "lavfi", "-i", "sine=frequency=440:duration=1", str(wav)],
+            check=True,
+        )
+        for ext in ("mka", "tta"):
+            target = convert(wav, self.work / f"tone.{ext}").target
+            self.assertGreater(target.stat().st_size, 0)
+            self.assertEqual(detect(target), ext)
+        lossless = convert(wav, self.work / "tone-alac.m4a", options={"codec": "alac"}).target
+        self.assertEqual(probe(lossless)["media"]["streams"][0]["codec_name"], "alac")
+
+    def test_missing_dependency_is_named(self) -> None:
+        from convert_anything.converters.base import Converter, register, unregister
+        from convert_anything.errors import MissingDependency
+
+        class FakeBridge(Converter):
+            name = "fake-bridge"
+            sources = frozenset({"dds"})
+            targets = frozenset({"vtt"})
+            cost = 1
+            requires = ("definitely_not_installed",)
+
+            def run(self, source, target, ctx):  # pragma: no cover - never runs
+                raise NotImplementedError
+
+        bridge = FakeBridge()
+        register(bridge)
+        try:
+            with self.assertRaises(MissingDependency) as caught:
+                find_route("dds", "vtt")
+            self.assertIn("definitely_not_installed", str(caught.exception))
+        finally:
+            unregister(bridge)
+
+    def test_font_resolution_and_wrapping(self) -> None:
+        from convert_anything.converters.special import wrap_line
+        from convert_anything.fonts import load_font, needs_cjk
+
+        self.assertTrue(needs_cjk("中文"))
+        self.assertFalse(needs_cjk("plain ascii"))
+        font = load_font(20, "Test 测试")
+        self.assertGreater(font.getlength("abc"), 0)
+        lines = wrap_line("word " * 40, font, 200)
+        self.assertGreater(len(lines), 1)
+        for line in lines:
+            self.assertLessEqual(font.getlength(line), 201)
+
+    def test_formats_report_availability(self) -> None:
+        from convert_anything.core import formats
+
+        rows = [row for group in formats().values() for row in group]
+        self.assertTrue(all("available" in row for row in rows))
+        self.assertTrue(any(row["format"] == "pdf" and row["available"] for row in rows))
+
+
 
 if __name__ == "__main__":
     unittest.main()
