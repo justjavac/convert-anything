@@ -15,6 +15,13 @@
 
 <p align="center">Reconnaît <b>plus de 1 000 formats, extensions et noms de conteneurs</b> pour le texte, les images, l'audio, la vidéo et les archives. Fonctionne en local ; aucun fichier n'est envoyé en ligne.</p>
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/format-conversion-cover.fr.dark.svg">
+    <img src="assets/format-conversion-cover.fr.light.svg" alt="De toute entrée vers toute sortie : plus de 1 000 formats reconnus convergent vers un Skill local convert-anything et ressortent en 98 formats vérifiés ; installez avec npx skills add justjavac/convert-anything">
+  </picture>
+</p>
+
 ## Donnez d'abord ce prompt à votre IA
 
 > Veuillez installer le skill convert-anything dans le répertoire skills de l'Agent courant : si `install.py` est présent dans l'espace de travail, exécutez `python install.py --json` ; sinon, exécutez `npx skills add justjavac/convert-anything`. Lancez ensuite `<skill>/scripts/convert.py doctor` pour vérifier l'installation et indiquez-moi le chemin d'installation et le résultat.
@@ -30,13 +37,6 @@ Une fois installé, parlez naturellement :
 > `report.md` peut-il devenir un PDF ? Sinon, quels formats intermédiaires seraient utilisés ?
 
 Aucune syntaxe de commande, aucun paramètre ni alias de format à mémoriser. L'Agent détecte l'entrée, planifie la chaîne de conversion, l'exécute et vérifie le résultat.
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/conversion-pipeline-dark.svg">
-    <img src="assets/conversion-pipeline-light.svg" alt="Pipeline de conversion piloté par l'Agent : entrée → détection du format → routage par coût → moteurs de conversion → sortie vérifiée">
-  </picture>
-</p>
 
 ## Ce qu'il fait
 

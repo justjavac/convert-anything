@@ -15,6 +15,13 @@
 
 <p align="center">テキスト、画像、音声、動画、アーカイブを対象に <b>1000+ の形式・拡張子・コンテナ名</b> を認識。ローカルで動作し、ファイルはアップロードされません。</p>
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/format-conversion-cover.ja.dark.svg">
+    <img src="assets/format-conversion-cover.ja.light.svg" alt="あらゆる入力からあらゆる出力へ：1000+ の認識形式がローカルの convert-anything Skill に集まり、検証済みの 98 形式として出力されます。インストールは npx skills add justjavac/convert-anything">
+  </picture>
+</p>
+
 ## まずこのプロンプトを AI に渡してください
 
 > convert-anything skill を現在の Agent の skills ディレクトリにインストールしてください。ワークスペースに `install.py` があれば `python install.py --json` を、なければ `npx skills add justjavac/convert-anything` を実行してください。その後 `<skill>/scripts/convert.py doctor` で動作確認を行い、インストール先と結果を報告してください。
@@ -30,13 +37,6 @@
 > `report.md` は PDF にできますか？できないなら、中継する形式を教えて。
 
 コマンド構文、パラメータ、形式エイリアスを覚える必要はありません。Agent が入力を判定し、変換チェーンを組み、実行して結果を検証します。
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/conversion-pipeline-dark.svg">
-    <img src="assets/conversion-pipeline-light.svg" alt="Agent 駆動の変換パイプライン：入力 → 形式判定 → コストBased ルーティング → 変換エンジン → 検証済み出力">
-  </picture>
-</p>
 
 ## できること
 

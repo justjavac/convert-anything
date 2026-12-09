@@ -15,6 +15,13 @@
 
 <p align="center">Riconosce <b>1.000+ formati, estensioni e nomi di contenitori</b> per testo, immagini, audio, video e archivi. Funziona in locale; nessun file viene caricato.</p>
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/format-conversion-cover.it.dark.svg">
+    <img src="assets/format-conversion-cover.it.light.svg" alt="Da qualsiasi input a qualsiasi output: 1.000+ formati riconosciuti confluiscono in uno Skill locale convert-anything e diventano 98 formati verificati; installa con npx skills add justjavac/convert-anything">
+  </picture>
+</p>
+
 ## Dai prima questo prompt alla tua IA
 
 > Installa lo skill convert-anything nella directory skills dell'Agent corrente: se `install.py` è presente nella workspace, esegui `python install.py --json`; altrimenti esegui `npx skills add justjavac/convert-anything`. Poi verifica l'installazione con `<skill>/scripts/convert.py doctor` e riportami percorso di installazione e risultato.
@@ -30,13 +37,6 @@ Dopo l'installazione, parla normalmente:
 > `report.md` può diventare un PDF? Se no, dimmi quali formati intermedi verrebbero usati.
 
 Nessuna sintassi di comandi, parametri o alias di formati da ricordare. L'Agent rileva l'input, pianifica la catena di conversione, la esegue e verifica il risultato.
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/conversion-pipeline-dark.svg">
-    <img src="assets/conversion-pipeline-light.svg" alt="Pipeline di conversione guidata dall'Agent: input → rilevamento formato → routing per costo → motori di conversione → output verificato">
-  </picture>
-</p>
 
 ## Cosa fa
 

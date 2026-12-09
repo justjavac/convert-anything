@@ -15,6 +15,13 @@
 
 <p align="center">Recognizes <b>1,000+ formats, extensions and container names</b> across text, images, audio, video and archives. Runs locally; nothing is uploaded.</p>
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/format-conversion-cover-dark.svg">
+    <img src="assets/format-conversion-cover-light.svg" alt="Any input to any output: 1,000+ recognized formats flow into one local convert-anything Skill and emerge as 98 verified output formats; install with npx skills add justjavac/convert-anything">
+  </picture>
+</p>
+
 ## Give this prompt to your AI first
 
 > Please install the convert-anything skill into the current Agent's skills directory: if `install.py` is present in the workspace, run `python install.py --json`; otherwise run `npx skills add justjavac/convert-anything`. Then run `<skill>/scripts/convert.py doctor` to verify the installation and report the install path and result to me.
@@ -30,13 +37,6 @@ Once installed, just speak naturally:
 > Can `report.md` become a PDF? If not, tell me which intermediate formats would be used.
 
 No command syntax, parameters or format aliases to memorize. The Agent detects the input, plans the conversion chain, executes it and verifies the result.
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/conversion-pipeline-dark.svg">
-    <img src="assets/conversion-pipeline-light.svg" alt="Agent-driven conversion pipeline: input → format detection → cost-based routing → conversion engines → verified output">
-  </picture>
-</p>
 
 ## What it does
 

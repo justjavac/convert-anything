@@ -15,6 +15,13 @@
 
 <p align="center">可识别 <b>1000+ 种格式 / 扩展名 / 容器名</b>，覆盖文本、图片、音频、视频、归档；本地运行，不上传文件。</p>
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/format-conversion-cover.zh-CN.dark.svg">
+    <img src="assets/format-conversion-cover.zh-CN.light.svg" alt="任意输入到任意输出：1000+ 种可识别格式汇入本地 convert-anything Skill，再输出为 98 种经过验证的格式；用 npx skills add justjavac/convert-anything 安装">
+  </picture>
+</p>
+
 ## 先把这句话复制给 AI
 
 > 请把 convert-anything skill 安装到当前 Agent 的 skills 目录：若工作区有 `install.py` 就运行 `python install.py --json`，否则运行 `npx skills add justjavac/convert-anything`，然后执行 `<skill>/scripts/convert.py doctor` 自检，并把安装路径与结果告诉我。
@@ -30,13 +37,6 @@
 > `report.md` 能变成 PDF 吗？如果不能，告诉我中间会经过哪些格式。
 
 不需要记命令、参数或格式别名。Agent 会自己识别输入、规划转换链、执行并验证结果。
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/conversion-pipeline-dark.svg">
-    <img src="assets/conversion-pipeline-light.svg" alt="Agent 驱动的转换流水线：输入 → 识别格式 → 代价路由 → 转换引擎 → 已验证输出">
-  </picture>
-</p>
 
 ## 它能做什么
 

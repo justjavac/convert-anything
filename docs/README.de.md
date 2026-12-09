@@ -15,6 +15,13 @@
 
 <p align="center">Erkennt <b>1.000+ Formate, Dateiendungen und Container-Namen</b> für Text, Bilder, Audio, Video und Archive. Läuft lokal; keine Dateien werden hochgeladen.</p>
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/format-conversion-cover.de.dark.svg">
+    <img src="assets/format-conversion-cover.de.light.svg" alt="Von beliebigen Eingaben zu beliebigen Ausgaben: 1.000+ erkannte Formate laufen in einem lokalen convert-anything Skill zusammen und werden als 98 verifizierte Formate ausgegeben; installieren mit npx skills add justjavac/convert-anything">
+  </picture>
+</p>
+
 ## Gib zuerst diesen Prompt an deine KI
 
 > Bitte installiere den convert-anything Skill in das skills-Verzeichnis des aktuellen Agents: Wenn `install.py` im Arbeitsverzeichnis vorhanden ist, führe `python install.py --json` aus; andernfalls führe `npx skills add justjavac/convert-anything` aus. Prüfe die Installation anschließend mit `<skill>/scripts/convert.py doctor` und melde mir Installationspfad und Ergebnis.
@@ -30,13 +37,6 @@ Nach der Installation genügt natürliche Sprache:
 > Kann `report.md` zu einer PDF werden? Wenn nicht, welche Zwischenformate würden verwendet?
 
 Keine Befehlssyntax, Parameter oder Format-Aliase nötig. Der Agent erkennt die Eingabe, plant die Konvertierungskette, führt sie aus und prüft das Ergebnis.
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/conversion-pipeline-dark.svg">
-    <img src="assets/conversion-pipeline-light.svg" alt="Vom Agenten gesteuerte Konvertierungspipeline: Eingabe → Formaterkennung → kostenbasiertes Routing → Konvertierungs-Engines → verifizierte Ausgabe">
-  </picture>
-</p>
 
 ## Was es leistet
 
