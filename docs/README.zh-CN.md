@@ -41,9 +41,10 @@
 ## 它能做什么
 
 - **任意格式互转**：文本 / 数据、图片、音频、视频、压缩包之间互相转换，必要时自动走多步中间格式。
-- **识别范围**：1000+ 种真实扩展名、编码器名称和容器格式（含 ffmpeg 的 demuxer 名称）；路由层保留 77 种规范输出格式，由 24 个转换器执行。
-- **跨类别桥接**：文本 → 图片 / SVG / PDF；图片 → ASCII / 可选 OCR；视频 → 音频 / 单帧 / GIF；音频 → 波形图；目录 ↔ 压缩包。
-- **文档与文本**：用 pypdf 抽取 PDF 真实文本；抽取 DOCX/XLSX/PPTX、ODF、EPUB、RTF、Jupyter Notebook 与 FB2 文本；SRT ↔ WebVTT、ASS/SSA、SBV、LRC 字幕互转。
+- **识别范围**：1000+ 种真实扩展名、编码器名称和容器格式（含 ffmpeg 的 demuxer 名称）；路由层保留 98 种规范输出格式，由 27 个转换器执行。
+- **跨类别桥接**：文本 → 图片 / SVG / PDF（拉丁文本可选中）；PDF → 图片；图片 → ASCII / 可选 OCR；视频 → 音频 / 单帧 / GIF；音频 → 波形图；目录 ↔ 压缩包。
+- **文档与文本**：用 pypdf 抽取 PDF 真实文本；抽取 DOCX/XLSX/PPTX（含启用宏与模板变体）、ODF（ODT/ODS/ODP）、EPUB、RTF、Jupyter Notebook 与 FB2 文本；工作表可导出 CSV/TSV；SRT ↔ WebVTT、ASS/SSA、SBV、LRC 字幕互转。
+- **跨平台可用**：Windows / macOS / Linux 行为一致；ffmpeg 与 Tesseract 可在 PATH 之外自动发现，扫描系统字体（含中日韩），并强制 UTF-8 输入输出。
 - **失败也说清楚**：明确区分「不支持」「缺依赖」「编码失败」，并给出下一步建议。
 
 ---
@@ -55,8 +56,9 @@
 
 Skill 自带完整 Python 运行时（`scripts/convert_anything/`），通过 `npx skills add`
 安装后即可使用，不需要先 `pip install` 本项目。核心外部依赖是 Pillow 与 ffmpeg；
-SVG 栅格化需要 resvg-py（或 CairoSVG），PDF 文本抽取与 7z 分别需要 pypdf 与
-py7zr，OCR 需要 Tesseract。缺失时 Agent 会通过 `doctor` 给出提示。
+SVG 栅格化需要 resvg-py（或 CairoSVG），PDF 文本与页面渲染分别需要 pypdf 与
+pypdfium2，7z 需要 py7zr，HEIC/HEIF 需要 pillow-heif，OCR 需要 Tesseract。
+缺失时 Agent 会通过 `doctor` 给出当前平台的安装命令。
 
 ```bash
 npx skills add justjavac/convert-anything
@@ -68,6 +70,7 @@ npx skills add justjavac/convert-anything
 python install.py                            # 自动识别 Agent，安装到当前项目
 python install.py --agent claude-code --global
 python install.py --target ./my-skills/convert-anything --force
+python install.py --with-deps                # 顺带安装可选的 Python 依赖
 python install.py --json                     # 给 Agent 读取的结构化结果
 ```
 
@@ -100,16 +103,19 @@ Skill 采用渐进加载：Agent 平时只读取 `SKILL.md` 的元数据，触�
 | 类别 | 规范格式 |
 | --- | --- |
 | 文本 / 数据 | `txt` `md` `html` `xml` `json` `csv` `tsv` `yaml` `ini` `base64` `hex` `url` `log` |
-| 图片 | `png` `jpg` `webp` `bmp` `gif` `tiff` `ico` `ppm` `pgm` `pbm` `tga` `svg` `pdf` |
-| 音频 | `mp3` `wav` `flac` `aac` `m4a` `ogg` `opus` `wma` `aiff` `ac3` `eac3` `m4b` `caf` `amr` `wv` |
-| 视频 | `mp4` `mkv` `webm` `avi` `mov` `flv` `wmv` `m4v` `ts` `ogv` `3gp` `vob` |
+| 图片 | `png` `jpg` `webp` `avif` `heic` `bmp` `gif` `tiff` `ico` `icns` `jp2` `qoi` `pcx` `sgi` `dds` `ppm` `pgm` `pbm` `tga` `svg` `pdf` |
+| 音频 | `mp3` `wav` `flac` `aac` `m4a` `m4b` `ogg` `opus` `wma` `aiff` `ac3` `eac3` `caf` `amr` `wv` `mka` `tta` |
+| 视频 | `mp4` `mkv` `webm` `avi` `mov` `flv` `wmv` `m4v` `ts` `m2ts` `ogv` `3gp` `vob` `asf` `f4v` |
 | 归档 | `zip` `tar` `tar.gz` `tar.bz2` `tar.xz` `7z` `gz` `bz2` `xz`、目录 |
-| 文档 | `docx` `xlsx` `pptx` `odt` `epub` `rtf` `ipynb` `fb2` |
+| 文档 | `docx` `docm` `dotx` `xlsx` `xlsm` `xltx` `pptx` `pptm` `potx` `odt` `ods` `odp` `epub` `rtf` `ipynb` `fb2` |
 | 字幕 | `srt` `vtt` `ass` `ssa` `sbv` `lrc` |
 
 1000+ 种输入别名（例如 `jpeg`、`tif`、`mk3d`、`apng`、`flac`、`docx`、
 `bashrc`、`h265`、`matroska`）会先归一化到上述规范格式，再进入路由图。
-这样既能接受海量真实格式名，又不会让路由图膨胀到不可维护。
+这样既能接受海量真实格式名，又不会让路由图膨胀到不可维护。规范格式名优先于别名，
+因此 `docm`、`avif`、`mka` 不会被改写成别的格式。编码器级输出用选项表达：
+`-o codec=alac`（音频）、`-o vcodec=libx265 -o acodec=aac`（视频）、
+`-o lossless=true`（图片转 PDF 无损）。
 
 ## 底层执行层（手动使用或调试）
 
@@ -176,14 +182,17 @@ register(MyConverter())
 python -m unittest discover -s tests -v
 ```
 
-30 个端到端用例覆盖文本/数据互转、Markdown/HTML、文本渲染、图像转换与 ASCII 化、
-音频/视频转换（依赖 ffmpeg 时）、文档与 PDF 文本抽取、字幕互转、归档与单文件压缩往返
-（含 7z、bz2、xz）、SVG 栅格化、路由、自定义转换器与 CLI。
+41 个端到端用例覆盖文本/数据互转、Markdown/HTML、文本渲染、图像转换与现代图片格式
+（AVIF、JPEG 2000、QOI、PCX、SGI、DDS、ICNS、HEIC）、音频/视频转换（依赖 ffmpeg 时）、
+文档与 PDF 文本抽取、工作表导出 CSV、PDF 页面渲染、文本转 PDF（拉丁文本可选中、中日韩栅格化）、
+字幕互转、归档与单文件压缩往返（含 7z、bz2、xz）、SVG 栅格化、路由守卫、自定义转换器、
+字体发现与 CLI。
 
 - 跨领域转换依赖中间格式，可能有损（例如 `视频 → ASCII` 只保留亮度结构）。
 - 1000+ 是**可识别的输入格式名**；实际解码能力取决于 Pillow / ffmpeg / 可选依赖。
-- SVG 栅格化需要 resvg-py 或 CairoSVG；OCR 需要本机 Tesseract；PDF 栅格化取决于 ffmpeg 构建。
-- PDF 文本抽取依赖 pypdf；7z 依赖 py7zr；Office/ODF/EPUB/RTF/Notebook/FB2 用标准库抽取文本，不保留版式。
+- SVG 栅格化需要 resvg-py 或 CairoSVG；OCR 需要本机 Tesseract；PDF 页面渲染用 pypdfium2，PDF 文本用 pypdf。
+- 文本转 PDF 使用内置 Helvetica 写出可选中文本；超出 Latin-1 的字符（中日韩、emoji）会渲染为无损页面图像，并在结果中给出提示。
+- 7z 依赖 py7zr；HEIC/HEIF 依赖 pillow-heif；Office/ODF/EPUB/RTF/Notebook/FB2 用标准库抽取文本，不保留版式。
 - LRC 没有结束时间；转成带时长的格式时，用下一句起点或 3 秒兜底。
 - 不提供语音合成或语音识别模型；归档解压会拒绝路径越界成员，且不执行归档内文件。
 

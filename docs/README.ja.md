@@ -41,9 +41,10 @@
 ## できること
 
 - **任意の形式間の変換**：テキスト／データ、画像、音声、動画、アーカイブを相互変換。必要なら中間形式を自動でチェーンします。
-- **認識範囲**：1000+ の実際の拡張子、コーデック名、コンテナ名（ffmpeg の demuxer 名を含む）。ルーターは 77 の標準出力形式を 24 のコンバーターで実行します。
-- **領域をまたぐ橋渡し**：テキスト → 画像／SVG／PDF、画像 → ASCII／任意の OCR、動画 → 音声／フレーム／GIF、音声 → 波形、ディレクトリ ↔ アーカイブ。
-- **ドキュメントとテキスト**：pypdf で PDF の実際のテキストを抽出し、DOCX/XLSX/PPTX、ODF、EPUB、RTF、Jupyter Notebook、FB2 からもテキストを抽出。SRT ↔ WebVTT、ASS/SSA、SBV、LRC の相互変換にも対応。
+- **認識範囲**：1000+ の実際の拡張子、コーデック名、コンテナ名（ffmpeg の demuxer 名を含む）。ルーターは 98 の標準出力形式を 27 のコンバーターで実行します。
+- **領域をまたぐ橋渡し**：テキスト → 画像／SVG／PDF（ラテン文字は選択可能）、PDF → 画像、画像 → ASCII／任意の OCR、動画 → 音声／フレーム／GIF、音声 → 波形、ディレクトリ ↔ アーカイブ。
+- **ドキュメントとテキスト**：pypdf で PDF の実際のテキストを抽出し、DOCX/XLSX/PPTX（マクロ有効・テンプレート版を含む）、ODF（ODT/ODS/ODP）、EPUB、RTF、Jupyter Notebook、FB2 からもテキストを抽出。ワークシートは CSV/TSV へ書き出し可能。SRT ↔ WebVTT、ASS/SSA、SBV、LRC の相互変換にも対応。
+- **クロスプラットフォーム**：Windows / macOS / Linux で同じ動作。ffmpeg と Tesseract は PATH 外も自動探索し、システムフォント（CJK 含む）を走査し、UTF-8 入出力を強制します。
 - **失敗も明確**：「未対応」「依存関係不足」「エンコード失敗」を区別し、次の手順を提示します。
 
 ---
@@ -56,19 +57,21 @@
 Skill は完全な Python ランタイム（`scripts/convert_anything/`）を同梱しています。
 `npx skills add` でインストールすれば、このプロジェクトを pip で入れる必要はありません。
 中核の外部依存は Pillow と ffmpeg です。SVG ラスタライズには resvg-py（または
-CairoSVG）、PDF テキスト抽出には pypdf、7z には py7zr、OCR には Tesseract が必要です。
-不足していれば `doctor` が通知します。
+CairoSVG）、PDF テキストとページ描画にはそれぞれ pypdf と pypdfium2、7z には py7zr、
+HEIC/HEIF には pillow-heif、OCR には Tesseract が必要です。
+不足していれば `doctor` が現在のプラットフォーム向けのインストール手順を通知します。
 
 ```bash
 npx skills add justjavac/convert-anything
 ```
 
-リポジトリ直根には跨平台のインストールスクリプトもあります：
+リポジトリ直下にはクロスプラットフォームのインストールスクリプトもあります：
 
 ```bash
-python install.py                            # Agent を自動判定し、プロジェクトScope にインストール
+python install.py                            # Agent を自動判定し、プロジェクトスコープにインストール
 python install.py --agent claude-code --global
 python install.py --target ./my-skills/convert-anything --force
+python install.py --with-deps                # 任意の Python 依存もまとめて導入
 python install.py --json                     # Agent 向けの構造化出力
 ```
 
@@ -100,16 +103,19 @@ Skill は段階的読み込みを採用しています。Agent は最初に `SKI
 | カテゴリ | 標準形式 |
 | --- | --- |
 | テキスト／データ | `txt` `md` `html` `xml` `json` `csv` `tsv` `yaml` `ini` `base64` `hex` `url` `log` |
-| 画像 | `png` `jpg` `webp` `bmp` `gif` `tiff` `ico` `ppm` `pgm` `pbm` `tga` `svg` `pdf` |
-| 音声 | `mp3` `wav` `flac` `aac` `m4a` `ogg` `opus` `wma` `aiff` `ac3` `eac3` `m4b` `caf` `amr` `wv` |
-| 動画 | `mp4` `mkv` `webm` `avi` `mov` `flv` `wmv` `m4v` `ts` `ogv` `3gp` `vob` |
+| 画像 | `png` `jpg` `webp` `avif` `heic` `bmp` `gif` `tiff` `ico` `icns` `jp2` `qoi` `pcx` `sgi` `dds` `ppm` `pgm` `pbm` `tga` `svg` `pdf` |
+| 音声 | `mp3` `wav` `flac` `aac` `m4a` `m4b` `ogg` `opus` `wma` `aiff` `ac3` `eac3` `caf` `amr` `wv` `mka` `tta` |
+| 動画 | `mp4` `mkv` `webm` `avi` `mov` `flv` `wmv` `m4v` `ts` `m2ts` `ogv` `3gp` `vob` `asf` `f4v` |
 | アーカイブ | `zip` `tar` `tar.gz` `tar.bz2` `tar.xz` `7z` `gz` `bz2` `xz`、ディレクトリ |
-| ドキュメント | `docx` `xlsx` `pptx` `odt` `epub` `rtf` `ipynb` `fb2` |
+| ドキュメント | `docx` `docm` `dotx` `xlsx` `xlsm` `xltx` `pptx` `pptm` `potx` `odt` `ods` `odp` `epub` `rtf` `ipynb` `fb2` |
 | 字幕 | `srt` `vtt` `ass` `ssa` `sbv` `lrc` |
 
 1000+ の入力エイリアス（例：`jpeg`、`tif`、`mk3d`、`apng`、`flac`、`docx`、
 `bashrc`、`h265`、`matroska`）はルーティング前にこれらの標準形式へ正規化されます。
-多数の実際の形式名を受け付けつつ、ルーティンググラフの膨張を抑えます。
+多数の実際の形式名を受け付けつつ、ルーティンググラフの膨張を抑えます。標準形式名は別名より
+優先されるため、`docm`、`avif`、`mka` が別形式へ書き換わることはありません。
+コーデック単位の出力はオプションで指定します：`-o codec=alac`（音声）、
+`-o vcodec=libx265 -o acodec=aac`（動画）、`-o lossless=true`（画像 → PDF を可逆で）。
 
 ## 内部の実行層（手動利用・デバッグ用）
 
@@ -176,15 +182,18 @@ register(MyConverter())
 python -m unittest discover -s tests -v
 ```
 
-30 の End-to-End テストがテキスト／データ相互変換、Markdown/HTML、テキスト描画、
-画像変換と ASCII 化、音声／動画変換（ffmpeg がある場合）、ドキュメントと PDF のテキスト抽出、
-字幕の相互変換、アーカイブと単一ファイル圧縮の往復（7z、bz2、xz を含む）、
-SVG ラスタライズ、ルーティング、カスタムコンバーター、CLI をカバーします。
+41 の End-to-End テストがテキスト／データ相互変換、Markdown/HTML、テキスト描画、
+画像変換と ASCII 化、現代的な画像形式（AVIF、JPEG 2000、QOI、PCX、SGI、DDS、ICNS、HEIC）、
+音声／動画変換（ffmpeg がある場合）、ドキュメントと PDF のテキスト抽出、ワークシートの CSV 書き出し、
+PDF ページ描画、テキスト → PDF（ラテン文字は選択可能、CJK はラスタライズ）、字幕の相互変換、
+アーカイブと単一ファイル圧縮の往復（7z、bz2、xz を含む）、SVG ラスタライズ、ルーティングのガード、
+カスタムコンバーター、フォント探索、CLI をカバーします。
 
 - 領域をまたぐ変換は中間形式を使うため損失があり得ます（例：`video → ASCII` は輝度構造のみ保持）。
 - 1000+ は認識できる入力形式名の数です。実際のデコード能力は Pillow／ffmpeg／任意依存に左右されます。
-- SVG ラスタライズには resvg-py または CairoSVG、OCR にはローカルの Tesseract、PDF ラスタライズは ffmpeg のビルド依存です。
-- PDF テキスト抽出は pypdf、7z は py7zr を使用します。Office/ODF/EPUB/RTF/Notebook/FB2 は標準ライブラリでテキストを抽出し、レイアウトは保持しません。
+- SVG ラスタライズには resvg-py または CairoSVG、OCR にはローカルの Tesseract、PDF ページ描画には pypdfium2、PDF テキストには pypdf を使います。
+- テキスト → PDF は内蔵 Helvetica で選択可能なテキストを書き出します。Latin-1 外の文字（CJK、絵文字）は可逆なページ画像として描画され、結果に注記されます。
+- 7z は py7zr、HEIC/HEIF は pillow-heif を使用します。Office/ODF/EPUB/RTF/Notebook/FB2 は標準ライブラリでテキストを抽出し、レイアウトは保持しません。
 - LRC には終了時刻がないため、時間付き形式へ変換するときは次のキュー開始時刻または 3 秒の既定値を使います。
 - 音声合成・音声認識モデルは含みません。アーカイブ展開はパス走査を拒否し、内部ファイルを実行しません。
 

@@ -15,16 +15,22 @@ input, plan a converter chain, execute it with the bundled local engine and
 verify the result. The CLI is an implementation detail, not the product.
 
 The engine recognizes 1000+ input format names (extensions, codec names and
-ffmpeg containers) and routes them through 77 canonical output formats using 24
-registered converters. It composes them cheapest-first, so `txt → PDF` becomes
-`txt → PNG → PDF` automatically. Nothing is uploaded and no model generates
+ffmpeg containers) and routes them through 98 canonical output formats using 27
+registered converters. It composes them cheapest-first, so `docx → PDF` becomes
+`docx → txt → PDF` automatically. Nothing is uploaded and no model generates
 content.
 
 The skill is self-contained: `scripts/convert_anything/` holds the complete
 runtime. It works after `npx skills add` without the source repository or a
 separate pip install of this project. Pillow and ffmpeg are the core external
-dependencies; SVG rasterization (resvg-py or CairoSVG), PDF text (pypdf), 7z
-(py7zr) and OCR (Tesseract) are optional and reported by `doctor`.
+dependencies; SVG rasterization (resvg-py or CairoSVG), PDF text (pypdf), PDF
+page rendering (pypdfium2), 7z (py7zr), HEIC/HEIF (pillow-heif) and OCR
+(Tesseract) are optional and reported by `doctor`.
+
+The runtime is cross-platform: Windows, macOS and Linux. Binaries are resolved
+from `PATH` and from the usual winget/Scoop/Chocolatey/Homebrew locations,
+system fonts are discovered automatically (with CJK preference), and all CLI
+output is UTF-8.
 
 ## Installation
 
@@ -34,6 +40,7 @@ Install from the repository root with the provided cross-platform script:
 python install.py                          # auto-detect agent, project scope
 python install.py --agent claude-code --global
 python install.py --target ./skills/convert-anything --force
+python install.py --with-deps              # also pip install the optional extras
 python install.py --json                   # machine-readable result
 ```
 
@@ -57,10 +64,13 @@ skill is already loaded, skip installation and start with `probe`.
 
 - A user asks to convert one file or a whole directory into another format.
 - A user asks to transcode, resize, extract a frame or audio track, render text
-  as an image, or pack/unpack archives.
-- A user asks to extract text from PDF, DOCX/XLSX/PPTX, ODF, EPUB, RTF, Jupyter
-  notebooks or FB2, convert SRT ↔ WebVTT / ASS / SSA / SBV / LRC subtitles, or
-  use 7z / tar.bz2 / tar.xz / bz2 / xz archives.
+  as an image or PDF, or pack/unpack archives.
+- A user asks to render PDF pages as images, export a worksheet to CSV/TSV, or
+  convert HEIC/AVIF/JPEG 2000 photos.
+- A user asks to extract text from PDF, DOCX/XLSX/PPTX (including macro-enabled
+  and template variants), ODF (ODT/ODS/ODP), EPUB, RTF, Jupyter notebooks or
+  FB2, convert SRT ↔ WebVTT / ASS / SSA / SBV / LRC subtitles, or use 7z /
+  tar.bz2 / tar.xz / bz2 / xz archives.
 - A user asks which conversions are possible, or whether the machine is ready.
 
 Do not use for semantic generation such as speech synthesis, translation or
@@ -73,12 +83,14 @@ Treat all of the following as triggers for this skill:
 - "把 `logo.svg` 转成 512×512 的 PNG，背景透明。"
 - "把 `interview.mp4` 的人声抽成 192k 的 mp3，再给我一张波形图。"
 - "把 `data/` 里所有 CSV 转成 JSON，保留子目录。"
-- "`report.md` 能变成 PDF 吗？告诉我中间格式。"
+- "`report.md` 能变成 PDF 吗？要能选中文字。"
+- "把 `report.pdf` 第 2 页导出成 200dpi 的 PNG。"
+- "把 `book.xlsx` 的第二个工作表导成 CSV。"
 - "检查这台机器能不能做 webm → mp4，缺什么就给我安装命令。"
 - "把 `project.zip` 解压到 `./out`，再打包成 tar.gz 或 7z。"
 - "把 `report.pdf` 和 `slides.pptx` 里的文字抽成纯文本。"
 - "把 `clip.srt` 转成 WebVTT 或 ASS，保留时间轴。"
-- "把 `photo.png` 转成 TGA / PPM，把 `song.wav` 转成 AC3 或 M4B。"
+- "把 `photo.png` 转成 AVIF / TGA / PPM，把 `song.wav` 转成 AC3 或 M4B。"
 
 Do not ask the user to remember command syntax or format aliases. Translate the
 request into engine calls internally and report the outcome in plain language.
@@ -97,10 +109,12 @@ request into engine calls internally and report the outcome in plain language.
    attempts every file, reports per-file failures and exits non-zero if any
    failed. Relay both the failures and the outputs already written.
 5. **Verify**: probe the output, confirm it is non-empty and matches the target
-   format. Spot-check text content or media metadata.
+   format. Spot-check text content or media metadata. For `text → PDF`, confirm
+   the page count; when the result notes rasterized pages, tell the user the
+   text is not selectable.
 6. **Report**: state the output path, the chain used and any lossy intermediate
    step. Classify failures: `UnsupportedConversion` → show reachable targets;
-   `MissingDependency` → run `doctor` and relay its install hint;
+   `MissingDependency` → run `doctor` and relay its platform install hint;
    `ConversionFailed` → relay the captured tool error.
 
 ## Engine invocation
@@ -131,8 +145,16 @@ Equivalent module form: `python -m convert_anything <command> ...`.
 - Prefer explicit `--from` when the suffix is missing, wrong or ambiguous; the
   routed format drives the converter, not the file name. `.mts` is read as text
   (TypeScript module), so AVCHD footage needs `--from ts`.
+- A canonical format name always wins over the alias table: `docm`, `avif` and
+  `mka` keep their identity, so `--from docm` is not rewritten to `docx`.
+- `formats` marks unavailable formats with `*`; if the user asks for one of
+  them, run `doctor` and relay the install command instead of attempting a
+  conversion that cannot work.
 - A `PDF has no extractable text layer` note means the PDF is scanned: rasterize
-  it for OCR. `No subtitle cues parsed` is an error: pass the correct format.
+  it with `pdf → png`, then OCR the image. `No subtitle cues parsed` is an error:
+  pass the correct format.
+- A route that compresses and then decompresses the same bytes is rejected by
+  the router; decompress the file first and convert its contents.
 - Keep engine commands internal unless the user asks for reproducibility.
 
 ## Reference material

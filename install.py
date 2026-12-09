@@ -9,6 +9,7 @@ Examples:
     python install.py                         # auto-detect agent, project scope
     python install.py --agent claude-code --global
     python install.py --target ./my-skills/convert-anything
+    python install.py --with-deps             # also pip install the optional extras
     python install.py --json                  # machine-readable result for agents
 """
 
@@ -24,6 +25,17 @@ from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parent
 SOURCE = REPO_ROOT / "skills" / "convert-anything"
+
+# Optional Python dependencies that unlock extra formats without any system
+# package manager: SVG rasterization, PDF text, PDF rendering, 7z and HEIC.
+OPTIONAL_PACKAGES = (
+    "Pillow>=10.1",
+    "resvg-py>=0.5",
+    "pypdf>=5.0",
+    "pypdfium2>=4.30",
+    "py7zr>=0.21",
+    "pillow-heif>=0.18",
+)
 
 PROJECT_BASES: dict[str, tuple[str, ...]] = {
     "workbuddy": (".workbuddy-ai/skills", ".workbuddy/skills"),
@@ -88,7 +100,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--global", dest="global_scope", action="store_true", help="Install into the user home")
     parser.add_argument("--target", type=Path, help="Exact destination directory, overrides --agent/--global")
     parser.add_argument("--force", action="store_true", help="Replace an existing installation")
-    parser.add_argument("--with-deps", action="store_true", help="Install missing Python dependencies with pip")
+    parser.add_argument(
+        "--with-deps",
+        action="store_true",
+        help="Install the optional Python extras (SVG, PDF, 7z, HEIC) with pip",
+    )
     parser.add_argument("--json", action="store_true", help="Print a machine-readable result")
     parser.add_argument("--dry-run", action="store_true", help="Show the destination without copying")
     args = parser.parse_args(argv)
@@ -123,8 +139,12 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     doctor, error = _run_doctor(target)
-    if args.with_deps and doctor and not doctor["dependencies"].get("pillow"):
-        subprocess.run([sys.executable, "-m", "pip", "install", "Pillow>=10.1"], check=False)
+    if args.with_deps:
+        # pip skips satisfied requirements, so this is idempotent.
+        subprocess.run(
+            [sys.executable, "-m", "pip", "install", *OPTIONAL_PACKAGES],
+            check=False,
+        )
         doctor, error = _run_doctor(target)
 
     files = sorted(str(path.relative_to(target)) for path in target.rglob("*") if path.is_file())
@@ -138,8 +158,18 @@ def main(argv: list[str] | None = None) -> int:
     }
     if error:
         report["error"] = error
-    if doctor and not doctor["dependencies"].get("ffmpeg"):
-        report["hint"] = "Install ffmpeg to enable audio and video conversions."
+    if doctor:
+        missing_binaries = [
+            name
+            for name in ("ffmpeg", "tesseract")
+            if not doctor["dependencies"].get(name)
+        ]
+        if missing_binaries:
+            report["hint"] = (
+                "Install system binaries to unlock more formats: "
+                + ", ".join(missing_binaries)
+                + " (run the installed scripts/convert.py doctor for platform commands)."
+            )
 
     if args.json:
         print(json.dumps(report, ensure_ascii=False, indent=2))

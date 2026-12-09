@@ -10,11 +10,13 @@
   后完成探测、规划、执行与验证。CLI 与 Python API 只是 skill 调用的执行层。
 - 目标：文本 / 数据、图片、音频、视频、归档格式之间尽可能互相转换。
 - 口径：**1000+ 种可识别输入格式名**（扩展名、编码器名、ffmpeg 容器名），
-  归一化为 **77 种规范输出格式**、由 **24 个转换器**执行。不要混为一谈。
+  归一化为 **98 种规范输出格式**、由 **27 个转换器**执行。不要混为一谈。
 - 方法：小转换器 + 代价图路由。没有单一"万能编码器"，而是把每个可实现的
   单向能力注册为 `Converter`，由路由器串联多步链条。
 - 边界：不联网、不上传文件、不嵌入模型；能力来自本机 Python、Pillow 与 ffmpeg。
   做不到时明确报错并给出建议，绝不写出一个后缀正确但内容无效的文件。
+- 跨平台：Windows / macOS / Linux 必须同等可用。外部可执行文件、字体、编码
+  与路径处理不允许写死某一个操作系统。
 - 文档重心：README 与 skill 正文必须以「Agent 如何使用」为主线，CLI 命令放在
   「底层执行层」章节，不作为首要入口。
 - 语言：根 `README.md` 是英文默认版本；简体中文、繁体中文、英语、日语、法语、
@@ -26,20 +28,22 @@
 
 ```
 convert_anything/
-  cli.py               # argparse CLI
+  cli.py               # argparse CLI（UTF-8 stdio）
   core.py              # 路由、转换、probe、doctor、batch
   formats.py           # 格式别名合并、分组、魔数嗅探
   alias_data.py        # 1000+ 输入扩展名/编码器/容器别名
-  deps.py              # 可选依赖发现与安装提示
+  deps.py              # 可选依赖发现（跨平台二进制解析）与安装提示
+  fonts.py             # 跨平台字体发现与 CJK 判定
+  pdfwrite.py          # 最小 PDF 写入器（可选文本页 + Flate 图像页）
   converters/
     base.py            # Converter 协议、注册表、ConvertContext
     text.py            # 标准库文本/结构化数据转换
-    image.py           # Pillow 光栅图像转换
+    image.py           # Pillow 光栅图像转换（能力按 Pillow 构建动态探测）
     ffmpeg_media.py    # 音频、视频、抽帧、波形
     archive.py         # zip/tar 系列（含 tar.bz2/tar.xz）、7z、gz、bz2、xz
-    document.py        # PDF/DOCX/XLSX/PPTX/ODF/EPUB/RTF/ipynb/FB2 文本抽取
+    document.py        # PDF/DOCX/XLSX/PPTX/ODF/EPUB/RTF/ipynb/FB2 文本抽取、表格导出、PDF 渲染
     subtitle.py        # SRT/VTT/ASS/SSA/SBV/LRC 互转
-    special.py         # 文本→图片、图片→ASCII、SVG、OCR
+    special.py         # 文本→图片/PDF、图片→ASCII、SVG、OCR
 skills/convert-anything/  # agent skill（见该目录的 SKILL.md）
 tests/                    # unittest 端到端测试
 docs/assets/              # README 使用的 SVG（由 Archify 生成）
@@ -50,8 +54,11 @@ docs/assets/              # README 使用的 SVG（由 Archify 生成）
 - Python >= 3.10；推荐 3.11+。
 - 必需：`Pillow>=10.1`（`ImageFont.load_default(size=)` 需要 10.1+）。
 - 可选但强烈建议：`ffmpeg`/`ffprobe` 在 PATH 中（音频、视频、抽帧等）。
-- 可选：`resvg-py` / `cairosvg`（SVG 栅格化）、`pypdf`（PDF 文本）、`py7zr`
-  （7z）、`tesseract` 可执行文件（OCR）。
+- 可选：`resvg-py` / `cairosvg`（SVG 栅格化）、`pypdf`（PDF 文本）、
+  `pypdfium2`（PDF 页面渲染）、`py7zr`（7z）、`pillow-heif`（HEIC/HEIF）、
+  `tesseract` 可执行文件（OCR）。
+- 一次性装齐可 pip 安装的可选依赖：`python -m pip install -e '.[recommended]'`，
+  或安装 skill 时使用 `python install.py --with-deps`。
 
 ```bash
 python -m pip install -e .
@@ -80,6 +87,18 @@ python -m convert_anything doctor
    阻断转换；结构化数据使用 `ensure_ascii=False`。
 7. **测试**：新增或修改转换器时，必须在 `tests/test_convert.py` 增加端到端
    用例；依赖不可用时用 `skipTest` 明确跳过。
+8. **规范名优先于别名**：`formats.normalize()` 先判断 token 是否本身是规范
+   格式，再看别名表。别名表里有大量宽泛映射（`docm → docx`、`avif → pdf`、
+   `mka → aiff`），若让它们覆盖规范名，新增格式会永远不可达。
+9. **能力要按运行时探测**：`image.py` 的可读写格式集合由 `Image.SAVE` /
+   `Image.OPEN` 推导，`Converter.available()` 必须真实调用 `require()`。
+   不允许在代码里写死「本机装了某个可选依赖」。
+10. **跨平台**：二进制用 `deps.resolve_binary()`（PATH → 平台常见安装位置 →
+   环境变量覆盖），字体用 `fonts.load_font()`，子进程输出统一按 UTF-8 解码。
+   不要写死 `C:/Windows/...`、`/usr/bin/...` 之类的路径。
+11. **禁止字节级空转链路**：`find_route()` 会拒绝「压缩 + 解压同一份字节」的
+   路由。新增字节级包装器时必须保持这一守卫有效，否则任意格式对都会被判定
+   为可转换，并写出内容错误的文件。
 
 ## 新增转换器
 

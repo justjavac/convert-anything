@@ -41,9 +41,10 @@ Aucune syntaxe de commande, aucun paramètre ni alias de format à mémoriser. L
 ## Ce qu'il fait
 
 - **Conversion tout-format** : texte/données, images, audio, vidéo et archives, avec enchaînement automatique des formats intermédiaires si nécessaire.
-- **Portée de reconnaissance** : plus de 1 000 extensions réelles, noms de codecs et conteneurs (y compris les demuxers ffmpeg) ; le routeur conserve 77 formats de sortie canoniques exécutés par 24 convertisseurs.
-- **Ponts entre domaines** : texte → image / SVG / PDF ; image → ASCII / OCR optionnel ; vidéo → audio / image / GIF ; audio → forme d'onde ; répertoire ↔ archive.
-- **Documents et texte** : extraction du texte réel des PDF avec pypdf, des DOCX/XLSX/PPTX, ODF, EPUB, RTF, notebooks Jupyter et FB2 ; conversion SRT ↔ WebVTT, ASS/SSA, SBV et LRC.
+- **Portée de reconnaissance** : plus de 1 000 extensions réelles, noms de codecs et conteneurs (y compris les demuxers ffmpeg) ; le routeur conserve 98 formats de sortie canoniques exécutés par 27 convertisseurs.
+- **Ponts entre domaines** : texte → image / SVG / PDF (texte latin sélectionnable) ; PDF → image ; image → ASCII / OCR optionnel ; vidéo → audio / image / GIF ; audio → forme d'onde ; répertoire ↔ archive.
+- **Documents et texte** : extraction du texte réel des PDF avec pypdf, des DOCX/XLSX/PPTX (y compris variantes macro et modèles), ODF (ODT/ODS/ODP), EPUB, RTF, notebooks Jupyter et FB2 ; export des feuilles de calcul en CSV/TSV ; conversion SRT ↔ WebVTT, ASS/SSA, SBV et LRC.
+- **Multiplateforme** : Windows, macOS et Linux ; ffmpeg et Tesseract sont détectés hors du PATH, les polices système (y compris CJK) sont analysées et les entrées/sorties sont forcées en UTF-8.
 - **Erreurs explicites** : distingue les formats non pris en charge, les dépendances manquantes et les échecs d'encodage, avec des conseils d'action.
 
 ---
@@ -56,8 +57,9 @@ Aucune syntaxe de commande, aucun paramètre ni alias de format à mémoriser. L
 Le Skill embarque un runtime Python complet (`scripts/convert_anything/`). Après
 `npx skills add`, il fonctionne sans installer ce projet avec pip. Les dépendances
 externes principales sont Pillow et ffmpeg ; la rasterisation SVG nécessite
-resvg-py (ou CairoSVG), l'extraction de texte PDF pypdf, le 7z py7zr et l'OCR
-Tesseract. `doctor` signale les dépendances manquantes.
+resvg-py (ou CairoSVG), le texte PDF pypdf, le rendu de pages pypdfium2, le 7z py7zr,
+le HEIC/HEIF pillow-heif et l'OCR Tesseract. `doctor` signale les dépendances manquantes
+avec les commandes d'installation de votre plateforme.
 
 ```bash
 npx skills add justjavac/convert-anything
@@ -69,6 +71,7 @@ Un script d'installation multiplateforme est également fourni à la racine :
 python install.py                            # détecte l'Agent, portée projet
 python install.py --agent claude-code --global
 python install.py --target ./my-skills/convert-anything --force
+python install.py --with-deps                # installe aussi les extras Python optionnels
 python install.py --json                     # sortie structurée pour les Agents
 ```
 
@@ -102,17 +105,20 @@ métadonnées de `SKILL.md`, charge le corps lors du déclenchement, et ne lit
 | Catégorie | Formats canoniques |
 | --- | --- |
 | Texte / données | `txt` `md` `html` `xml` `json` `csv` `tsv` `yaml` `ini` `base64` `hex` `url` `log` |
-| Image | `png` `jpg` `webp` `bmp` `gif` `tiff` `ico` `ppm` `pgm` `pbm` `tga` `svg` `pdf` |
-| Audio | `mp3` `wav` `flac` `aac` `m4a` `ogg` `opus` `wma` `aiff` `ac3` `eac3` `m4b` `caf` `amr` `wv` |
-| Vidéo | `mp4` `mkv` `webm` `avi` `mov` `flv` `wmv` `m4v` `ts` `ogv` `3gp` `vob` |
+| Image | `png` `jpg` `webp` `avif` `heic` `bmp` `gif` `tiff` `ico` `icns` `jp2` `qoi` `pcx` `sgi` `dds` `ppm` `pgm` `pbm` `tga` `svg` `pdf` |
+| Audio | `mp3` `wav` `flac` `aac` `m4a` `m4b` `ogg` `opus` `wma` `aiff` `ac3` `eac3` `caf` `amr` `wv` `mka` `tta` |
+| Vidéo | `mp4` `mkv` `webm` `avi` `mov` `flv` `wmv` `m4v` `ts` `m2ts` `ogv` `3gp` `vob` `asf` `f4v` |
 | Archive | `zip` `tar` `tar.gz` `tar.bz2` `tar.xz` `7z` `gz` `bz2` `xz`, répertoires |
-| Document | `docx` `xlsx` `pptx` `odt` `epub` `rtf` `ipynb` `fb2` |
+| Document | `docx` `docm` `dotx` `xlsx` `xlsm` `xltx` `pptx` `pptm` `potx` `odt` `ods` `odp` `epub` `rtf` `ipynb` `fb2` |
 | Sous-titre | `srt` `vtt` `ass` `ssa` `sbv` `lrc` |
 
 Plus de 1 000 alias d'entrée (par exemple `jpeg`, `tif`, `mk3d`, `apng`, `flac`,
 `docx`, `bashrc`, `h265`, `matroska`) sont normalisés vers ces formats canoniques
 avant le routage. Cela accepte de nombreux noms de formats réels sans faire
-exploser le graphe de routage.
+exploser le graphe de routage. Un nom canonique prime toujours sur un alias :
+`docm`, `avif` ou `mka` gardent donc leur identité. La sortie au niveau du codec
+passe par des options : `-o codec=alac` (audio), `-o vcodec=libx265 -o acodec=aac`
+(vidéo) et `-o lossless=true` (image → PDF sans perte).
 
 ## Couche d'exécution interne
 
@@ -180,16 +186,19 @@ modification du runtime, synchronisez la copie embarquée. Voir [AGENTS.md](../A
 python -m unittest discover -s tests -v
 ```
 
-Trente tests de bout en bout couvrent la conversion texte/données, Markdown/HTML,
-le rendu de texte, l'image et l'ASCII, l'audio/vidéo (si ffmpeg est présent),
-l'extraction de texte de documents et PDF, la conversion de sous-titres, les
-allers-retours d'archives et de compression mono-fichier (y compris 7z, bz2, xz),
-la rasterisation SVG, le routage, les convertisseurs personnalisés et la CLI.
+Quarante et un tests de bout en bout couvrent la conversion texte/données, Markdown/HTML,
+le rendu de texte, l'image et l'ASCII, les formats d'image modernes (AVIF, JPEG 2000, QOI,
+PCX, SGI, DDS, ICNS, HEIC), l'audio/vidéo (si ffmpeg est présent), l'extraction de texte de
+documents et PDF, l'export de feuilles en CSV, le rendu de pages PDF, texte → PDF (latin
+sélectionnable, CJK rastérisé), la conversion de sous-titres, les allers-retours d'archives et
+de compression mono-fichier (y compris 7z, bz2, xz), la rasterisation SVG, les garde-fous du
+routage, les convertisseurs personnalisés, la découverte de polices et la CLI.
 
 - Les conversions inter-domaines passent par des formats intermédiaires et peuvent être avec perte (ex. `video → ASCII` ne garde que la structure de luminance).
 - 1 000+ désigne les noms de formats d'entrée reconnaissables ; le décodage dépend de Pillow / ffmpeg / dépendances optionnelles.
-- La rasterisation SVG requiert resvg-py ou CairoSVG, l'OCR Tesseract, et la rasterisation PDF dépend de la compilation de ffmpeg.
-- L'extraction de texte PDF utilise pypdf, le 7z py7zr ; Office/ODF/EPUB/RTF/Notebook/FB2 sont lus avec la bibliothèque standard, sans mise en page.
+- La rasterisation SVG requiert resvg-py ou CairoSVG, l'OCR Tesseract ; le rendu de pages PDF utilise pypdfium2 et le texte PDF pypdf.
+- Texte → PDF écrit du texte sélectionnable avec Helvetica intégré ; les caractères hors Latin-1 (CJK, emoji) sont rendus en images de page sans perte et signalés dans le résultat.
+- Le 7z utilise py7zr, le HEIC/HEIF pillow-heif ; Office/ODF/EPUB/RTF/Notebook/FB2 sont lus avec la bibliothèque standard, sans mise en page.
 - LRC n'a pas d'heure de fin ; vers un format minuté, le début du cue suivant ou 3 secondes servent de valeur par défaut.
 - Aucun modèle de synthèse ou de reconnaissance vocale n'est inclus ; l'extraction d'archive refuse les traversées de chemin et n'exécute aucun fichier.
 
