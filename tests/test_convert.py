@@ -663,6 +663,7 @@ class ConversionTests(unittest.TestCase):
         from PIL import Image
 
         from convert_anything import deps
+        from convert_anything.core import clear_route_cache
         from convert_anything.errors import MissingDependency
 
         pdf = self.work / "fallback.pdf"
@@ -674,8 +675,13 @@ class ConversionTests(unittest.TestCase):
                 raise MissingDependency(name, deps.install_hint(name))
             return real_require(name)
 
-        with patch.object(deps, "require", fake_require):
-            result = convert(pdf, self.work / "fallback.png")
+        # Availability is cached; re-probe under the patched dependency state.
+        clear_route_cache()
+        try:
+            with patch.object(deps, "require", fake_require):
+                result = convert(pdf, self.work / "fallback.png")
+        finally:
+            clear_route_cache()
         self.assertIn("text-to-image", result.converters)
         self.assertTrue(any("page layout" in note for note in result.notes))
 
@@ -686,6 +692,96 @@ class ConversionTests(unittest.TestCase):
         self.assertTrue(all("available" in row for row in rows))
         self.assertTrue(any(row["format"] == "pdf" and row["available"] for row in rows))
 
+    def test_failed_conversion_leaves_no_output(self) -> None:
+        from pathlib import Path
+
+        from convert_anything.converters.base import Converter, register, unregister
+        from convert_anything.errors import ConversionFailed
+
+        class BrokenConverter(Converter):
+            name = "broken-converter"
+            sources = frozenset({"txt"})
+            targets = frozenset({"bad"})
+            cost = 1
+
+            def run(self, source: Path, target: Path, ctx) -> None:
+                target.write_text("partial", encoding="utf-8")
+                raise RuntimeError("simulated failure")
+
+        broken = BrokenConverter()
+        register(broken)
+        source = self.work / "input.txt"
+        source.write_text("content", encoding="utf-8")
+        target = self.work / "result.bad"
+        try:
+            with self.assertRaises(ConversionFailed):
+                convert(source, target)
+            self.assertFalse(target.exists(), "failed conversion must not leave an output")
+            leftovers = [p for p in self.work.glob(".*.bad")]
+            self.assertEqual(leftovers, [], "staging files must be cleaned up")
+        finally:
+            unregister(broken)
+
+    def test_archive_rejects_oversized_member(self) -> None:
+        import zipfile
+
+        from convert_anything.converters import archive as archive_mod
+
+        packed = self.work / "bomb.zip"
+        with zipfile.ZipFile(packed, "w", zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr("big.txt", b"x" * 4096)
+        original = archive_mod._MAX_MEMBER_BYTES
+        archive_mod._MAX_MEMBER_BYTES = 1024
+        try:
+            with self.assertRaises(Exception) as caught:
+                convert(packed, self.work / "bomb-out", target_format="dir")
+            self.assertIn("limit", str(caught.exception))
+        finally:
+            archive_mod._MAX_MEMBER_BYTES = original
+
+    def test_route_cache_invalidates_on_registry_change(self) -> None:
+        from convert_anything.converters.base import Converter, register, unregister
+        from convert_anything.core import find_route
+
+        # Prime the cache for this pair.
+        before = find_route("txt", "json")
+        self.assertTrue(before)
+
+        class NewBridge(Converter):
+            name = "new-bridge-test"
+            sources = frozenset({"txt"})
+            targets = frozenset({"json"})
+            cost = 0
+
+            def run(self, source, target, ctx):  # pragma: no cover - not executed
+                raise NotImplementedError
+
+        bridge = NewBridge()
+        register(bridge)
+        try:
+            after = find_route("txt", "json")
+            self.assertEqual(after[-1].converter.name, "new-bridge-test")
+        finally:
+            unregister(bridge)
+        restored = find_route("txt", "json")
+        self.assertNotEqual(restored[-1].converter.name, "new-bridge-test")
+
+    def test_result_has_structured_warnings(self) -> None:
+        from PIL import Image
+
+        pdf = self.work / "scanned.pdf"
+        Image.new("RGB", (40, 30), "white").save(pdf)
+        result = convert(pdf, self.work / "scanned.txt")
+        payload = result.to_dict()
+        self.assertIn("warnings", payload)
+        self.assertIn("pdf-no-text-layer", payload["warnings"])
+
+    def test_bundled_runtime_matches_source(self) -> None:
+        script = ROOT / "scripts" / "check_sync.py"
+        process = subprocess.run(
+            [sys.executable, str(script)], capture_output=True, text=True
+        )
+        self.assertEqual(process.returncode, 0, process.stderr)
 
 
 if __name__ == "__main__":
