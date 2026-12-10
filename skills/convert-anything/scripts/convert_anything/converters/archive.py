@@ -20,12 +20,40 @@ _PLAIN_ARCHIVES = frozenset({"zip", "gz"})
 _SEVEN_ZIP = frozenset({"7z"})
 _SINGLE_FILES = frozenset(ALL_FORMATS - _ARCHIVES - {"dir", "svg", "pdf"})
 
+# Decompression limits. Archives are untrusted input; without a budget a small
+# file can expand to fill the disk (zip bomb). 512 MiB per member and 2 GiB per
+# archive are generous for legitimate use while bounding resource exhaustion.
+_MAX_MEMBER_BYTES = 512 * 1024 * 1024
+_MAX_TOTAL_BYTES = 2 * 1024 * 1024 * 1024
+
 
 def _safe_join(root: Path, member: str) -> Path:
     target = (root / member).resolve()
     if not target.is_relative_to(root.resolve()):
         raise ConversionFailed(f"Refusing unsafe archive member: {member}")
     return target
+
+
+def _read_limited(handle, member: str, used: list[int]) -> bytes:
+    """Read a member in chunks, enforcing per-member and total byte budgets."""
+    chunks: list[bytes] = []
+    size = 0
+    while True:
+        block = handle.read(1024 * 1024)
+        if not block:
+            break
+        size += len(block)
+        if size > _MAX_MEMBER_BYTES:
+            raise ConversionFailed(
+                f"Archive member '{member}' exceeds the {_MAX_MEMBER_BYTES // (1024 * 1024)} MiB limit"
+            )
+        used[0] += len(block)
+        if used[0] > _MAX_TOTAL_BYTES:
+            raise ConversionFailed(
+                f"Archive expands beyond the {_MAX_TOTAL_BYTES // (1024 * 1024 * 1024)} GiB limit"
+            )
+        chunks.append(block)
+    return b"".join(chunks)
 
 
 class DirectoryToArchive(Converter):
@@ -64,11 +92,17 @@ class ArchiveToDirectory(Converter):
     def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
         target.mkdir(parents=True, exist_ok=True)
         fmt = ctx.source_ext(source)
+        used = [0]
         if fmt == "zip":
             with zipfile.ZipFile(source) as archive:
-                for member in archive.namelist():
-                    _safe_join(target, member)  # validate before writing
-                    archive.extract(member, path=target)
+                for info in archive.infolist():
+                    _safe_join(target, info.filename)  # validate before writing
+                    if info.is_dir():
+                        continue
+                    destination = _safe_join(target, info.filename)
+                    destination.parent.mkdir(parents=True, exist_ok=True)
+                    with archive.open(info) as handle:
+                        destination.write_bytes(_read_limited(handle, info.filename, used))
         elif fmt in _TAR_ARCHIVES:
             with tarfile.open(source, "r:*") as archive:
                 for member in archive.getmembers():
@@ -78,11 +112,12 @@ class ArchiveToDirectory(Converter):
                     destination.parent.mkdir(parents=True, exist_ok=True)
                     extracted = archive.extractfile(member)
                     if extracted:
-                        destination.write_bytes(extracted.read())
+                        with extracted:
+                            destination.write_bytes(_read_limited(extracted, member.name, used))
         else:  # .gz single file
             with gzip.open(source, "rb") as packed:
                 stem = source.stem or "content"
-                (target / stem).write_bytes(packed.read())
+                (target / stem).write_bytes(_read_limited(packed, stem, used))
 
 
 class DirectoryTo7z(Converter):
@@ -115,8 +150,13 @@ class SevenZipToDirectory(Converter):
 
         target.mkdir(parents=True, exist_ok=True)
         with py7zr.SevenZipFile(source, "r") as archive:
+            expanded = archive.archiveinfo().uncompressed
+            if expanded > _MAX_TOTAL_BYTES:
+                raise ConversionFailed(
+                    f"Archive expands beyond the {_MAX_TOTAL_BYTES // (1024 * 1024 * 1024)} GiB limit"
+                )
             for name in archive.getnames():
-                _safe_join(target, name)
+                _safe_join(target, name)  # validate before extraction
             archive.extractall(path=target)
 
 
