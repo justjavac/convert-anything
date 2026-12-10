@@ -416,6 +416,7 @@ class PdfTextConverter(Converter):
             if text.strip():
                 pages.append(f"# Page {index}\n\n{text.strip()}")
         if not pages:
+            ctx.warnings.append("pdf-no-text-layer")
             ctx.notes.append(
                 "PDF has no extractable text layer; scanned pages need OCR "
                 "(convert PDF -> image, then OCR the image)."

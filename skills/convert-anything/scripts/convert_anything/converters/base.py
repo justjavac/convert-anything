@@ -25,6 +25,8 @@ class ConvertContext:
     verbose: bool = False
     # Non-fatal observations surfaced in ConversionResult.notes.
     notes: list[str] = field(default_factory=list)
+    # Stable machine-readable flags surfaced in ConversionResult.warnings.
+    warnings: list[str] = field(default_factory=list)
     # Canonical formats of the current routing step. Converters must prefer
     # these over the file suffix: an explicit --from/--to wins, and intermediate
     # files are named after the canonical format, not the user's extension.
@@ -90,20 +92,55 @@ class Converter:
 
 
 _REGISTRY: list[Converter] = []
+# Track module loading separately from registry contents: importing a single
+# converter module registers some converters but must not stop ensure_loaded()
+# from importing the remaining modules.
+_MODULES_LOADED = False
+# Bumped whenever the registry changes so cached routing graphs become stale.
+_REGISTRY_EPOCH = 0
+# Availability is cached per converter name because probing can be expensive
+# (PdfToImage spawns ffmpeg once). Tests that patch deps must clear this.
+_AVAILABILITY_CACHE: dict[str, bool] = {}
+
+
+def registry_epoch() -> int:
+    """Return a counter that changes on every registry mutation."""
+    return _REGISTRY_EPOCH
+
+
+def clear_availability_cache() -> None:
+    """Drop cached converter availability results."""
+    _AVAILABILITY_CACHE.clear()
+
+
+def cached_available(converter: Converter) -> bool:
+    """Return availability, probing each converter at most once per epoch."""
+    key = converter.name
+    if key in _AVAILABILITY_CACHE:
+        return _AVAILABILITY_CACHE[key]
+    value = converter.available()
+    _AVAILABILITY_CACHE[key] = value
+    return value
 
 
 def register(converter: Converter) -> Converter:
     """Register a converter instance."""
+    global _REGISTRY_EPOCH
     _REGISTRY.append(converter)
+    _REGISTRY_EPOCH += 1
+    _AVAILABILITY_CACHE.clear()
     return converter
 
 
 def unregister(converter: Converter) -> None:
     """Remove a converter from the registry (used by tests and plugins)."""
+    global _REGISTRY_EPOCH
     try:
         _REGISTRY.remove(converter)
     except ValueError:
         return
+    _REGISTRY_EPOCH += 1
+    _AVAILABILITY_CACHE.clear()
 
 
 def all_converters() -> tuple[Converter, ...]:
@@ -111,10 +148,13 @@ def all_converters() -> tuple[Converter, ...]:
 
 
 def ensure_loaded() -> None:
-    """Import converter modules once, which registers their instances."""
-    if _REGISTRY:
+    """Import all converter modules once, which registers their instances."""
+    global _MODULES_LOADED
+    if _MODULES_LOADED:
         return
     from . import archive, document, ffmpeg_media, image, special, subtitle, text  # noqa: F401
+
+    _MODULES_LOADED = True
 
 
 def direct_converters(source: str, target: str) -> list[Converter]:

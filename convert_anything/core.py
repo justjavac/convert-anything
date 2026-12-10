@@ -10,6 +10,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -19,8 +20,11 @@ from .converters.base import (
     ConvertContext,
     Converter,
     all_converters,
+    cached_available,
+    clear_availability_cache,
     direct_converters,
     ensure_loaded,
+    registry_epoch,
 )
 from .errors import ConvertError, MissingDependency, UnsupportedConversion
 from .formats import (
@@ -46,6 +50,9 @@ class ConversionResult:
     chain: list[str] = field(default_factory=list)
     converters: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
+    # Machine-readable quality flags, e.g. "rasterized-pdf" or
+    # "silent-audio-dropped". Agents can branch on these without parsing prose.
+    warnings: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -56,6 +63,7 @@ class ConversionResult:
             "chain": self.chain,
             "converters": self.converters,
             "notes": self.notes,
+            "warnings": self.warnings,
         }
 
 
@@ -100,7 +108,7 @@ def _usable_converters(include_unavailable: bool) -> list[Converter]:
     ensure_loaded()
     if include_unavailable:
         return list(all_converters())
-    return [converter for converter in all_converters() if converter.available()]
+    return [converter for converter in all_converters() if cached_available(converter)]
 
 
 def _edges(converters: list[Converter]) -> dict[str, list[tuple[str, int, Converter]]]:
@@ -125,12 +133,35 @@ def _edges(converters: list[Converter]) -> dict[str, list[tuple[str, int, Conver
 _COMPRESSORS = frozenset({"gzip-file", "compress-file"})
 _DECOMPRESSORS = frozenset({"gunzip-file", "decompress-file"})
 
+# Graph construction walks every converter × format pair and availability
+# probing can spawn subprocesses (e.g. ffmpeg -demuxers). Cache per registry
+# epoch so a batch run builds the graph once, while register/unregister and
+# dependency changes invalidate it.
+_GRAPH_CACHE: dict[tuple[bool, int], dict[str, list[tuple[str, int, Converter]]]] = {}
+
+
+def clear_route_cache() -> None:
+    """Drop cached routing graphs and availability (call after changing deps)."""
+    _GRAPH_CACHE.clear()
+    clear_availability_cache()
+
+
+def _cached_edges(include_unavailable: bool) -> dict[str, list[tuple[str, int, Converter]]]:
+    ensure_loaded()
+    key = (include_unavailable, registry_epoch())
+    graph = _GRAPH_CACHE.get(key)
+    if graph is None:
+        graph = _edges(_usable_converters(include_unavailable))
+        _GRAPH_CACHE[key] = graph
+    return graph
+
 
 def find_route(
     source_format: str,
     target_format: str,
     *,
     include_unavailable: bool = False,
+    _diagnose: bool = True,
 ) -> list[RouteStep]:
     """Find the cheapest chain of converters between two formats.
 
@@ -142,8 +173,7 @@ def find_route(
     target_format = normalize(target_format)
     if source_format == target_format:
         return []
-    converters = _usable_converters(include_unavailable)
-    graph = _edges(converters)
+    graph = _cached_edges(include_unavailable)
     if source_format not in graph or target_format not in graph:
         raise UnsupportedConversion(source_format, target_format)
 
@@ -167,7 +197,7 @@ def find_route(
                 heapq.heappush(queue, (candidate, next(tie_breaker), neighbor))
 
     if target_format not in previous:
-        blocked = _blocked_dependency(source_format, target_format)
+        blocked = _blocked_dependency(source_format, target_format) if _diagnose else None
         if blocked:
             raise MissingDependency(
                 blocked,
@@ -189,7 +219,7 @@ def find_route(
         # gzip/bzip2/xz wrappers accept every format, so without this guard any
         # pair of formats becomes "reachable" through compress-then-decompress,
         # which silently writes the original bytes under a new extension.
-        blocked = _blocked_dependency(source_format, target_format)
+        blocked = _blocked_dependency(source_format, target_format) if _diagnose else None
         if blocked:
             raise MissingDependency(
                 blocked,
@@ -231,7 +261,11 @@ def _blocked_dependency(source_format: str, target_format: str) -> str | None:
     even though the route exists and only the optional dependency is absent.
     """
     try:
-        steps = find_route(source_format, target_format, include_unavailable=True)
+        # _diagnose=False prevents this probe from re-entering _blocked_dependency
+        # when the unavailable graph itself trips a route guard.
+        steps = find_route(
+            source_format, target_format, include_unavailable=True, _diagnose=False
+        )
     except (UnsupportedConversion, MissingDependency):
         return None
     for step in steps:
@@ -332,13 +366,31 @@ def convert(
             "Rendered the extracted PDF text instead of the page layout; install "
             "pypdfium2 for true page rendering (pdf-render)."
         )
+        result.warnings.append("rasterized-pdf-text")
     ctx = ConvertContext(options=dict(options or {}), verbose=verbose)
     with tempfile.TemporaryDirectory(prefix="convert-anything-") as temp_name:
         ctx.temp_dir = Path(temp_name)
         current = source_path
         for index, step in enumerate(route):
             last = index == len(route) - 1
-            output = target_path if last else ctx.temp_dir / f"step-{index + 1}.{step.target_format}"
+            staging: Path | None = None
+            if last and dst_fmt == "dir":
+                # Directory outputs are built in place; staging a tree inside
+                # itself would recurse. Converters only create files there.
+                output = target_path
+            elif last:
+                # Stage beside the destination so os.replace is atomic (same
+                # filesystem) and a failed step never leaves a valid-looking
+                # file at the requested output path.
+                # Keep the real extension so converters that still inspect the
+                # suffix (per the context contract, most use ctx.target_ext)
+                # continue to pick the correct codec/format.
+                staging = target_path.with_name(
+                    f".{target_path.stem}.{uuid.uuid4().hex}{target_path.suffix}"
+                )
+                output = staging
+            else:
+                output = ctx.temp_dir / f"step-{index + 1}.{step.target_format}"
             ctx.source_format = step.source_format
             ctx.target_format = step.target_format
             if verbose:
@@ -346,6 +398,9 @@ def convert(
             step.converter.prepare()
             try:
                 step.converter.run(current, output, ctx)
+                if staging is not None:
+                    os.replace(staging, target_path)
+                    staging = None
             except MissingDependency:
                 raise
             except Exception as exc:  # normalize third-party failures
@@ -355,8 +410,18 @@ def convert(
                     f"{step.converter.name} failed on {step.source_format} -> "
                     f"{step.target_format}: {exc}"
                 ) from exc
-            current = output
+            finally:
+                if staging is not None:
+                    try:
+                        if staging.is_dir():
+                            _rmtree(staging)
+                        elif staging.exists():
+                            staging.unlink()
+                    except OSError:
+                        pass
+            current = target_path if last else output
         result.notes.extend(ctx.notes)
+        result.warnings.extend(ctx.warnings)
     return result
 
 
@@ -384,8 +449,18 @@ def probe(path: str | Path, source_format: str | None = None) -> dict[str, Any]:
             "-show_entries", "format=duration,size:stream=codec_name,codec_type,width,height",
             str(item),
         ]
-        process = subprocess.run(command, capture_output=True, text=True)
-        if process.returncode == 0:
+        try:
+            process = subprocess.run(
+                command,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=30,
+            )
+        except (subprocess.SubprocessError, OSError):
+            process = None
+        if process is not None and process.returncode == 0:
             try:
                 info["media"] = json.loads(process.stdout)
             except json.JSONDecodeError:
@@ -436,7 +511,7 @@ def _available_formats(converters: list[Converter] | tuple[Converter, ...]) -> s
     """Formats reachable with the dependencies installed on this machine."""
     reachable: set[str] = set()
     for converter in converters:
-        if converter.available():
+        if cached_available(converter):
             reachable |= converter.source_formats() | converter.target_formats()
     return reachable & set(ALL_FORMATS)
 
