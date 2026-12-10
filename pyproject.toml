@@ -25,7 +25,8 @@ recommended = [
     "py7zr>=0.21",
     "pillow-heif>=0.18",
 ]
-dev = ["pytest>=8"]
+# Tests use the standard-library unittest runner: python -m unittest discover -s tests
+dev = []
 
 [project.scripts]
 convert-anything = "convert_anything.cli:main"
