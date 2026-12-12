@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import zipfile
 from pathlib import Path
 
 from .alias_data import EXTENSION_ALIASES
@@ -136,6 +137,37 @@ def suffix_of(path: str | Path) -> str:
     return normalize(suffix)
 
 
+_OOXML_MARKERS = (
+    ("word/document.xml", "docx"),
+    ("xl/workbook.xml", "xlsx"),
+    ("ppt/presentation.xml", "pptx"),
+)
+_CONTAINER_MIMES = (
+    ("application/epub+zip", "epub"),
+    ("opendocument.text", "odt"),
+    ("opendocument.spreadsheet", "ods"),
+    ("opendocument.presentation", "odp"),
+)
+
+
+def _sniff_zip_container(path: str | Path) -> str:
+    """Distinguish OOXML / ODF / EPUB packages from a plain ZIP archive."""
+    try:
+        with zipfile.ZipFile(path) as archive:
+            names = set(archive.namelist())
+            for marker, fmt in _OOXML_MARKERS:
+                if marker in names:
+                    return fmt
+            if "mimetype" in names:
+                mime = archive.read("mimetype")[:256].decode("ascii", "replace")
+                for token, fmt in _CONTAINER_MIMES:
+                    if token in mime:
+                        return fmt
+    except (OSError, ValueError, KeyError, RuntimeError):
+        pass
+    return "zip"
+
+
 def sniff(path: str | Path) -> str | None:
     """Guess a format from magic bytes. Returns None when unknown."""
     try:
@@ -146,6 +178,8 @@ def sniff(path: str | Path) -> str | None:
     for magic, candidate in _MAGIC:
         if not head.startswith(magic):
             continue
+        if candidate == "zip":
+            return _sniff_zip_container(path)
         if candidate == "wav":
             form = head[8:12]
             if form == b"WAVE":

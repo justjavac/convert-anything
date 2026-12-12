@@ -162,6 +162,15 @@ def main(argv: list[str] | None = None) -> int:
                     f"formats: {report['formats_available']}/{report['formats']} available "
                     f"via {report['converters']} converters"
                 )
+                versions = report.get("versions", {})
+                if versions:
+                    print(
+                        "versions: "
+                        + ", ".join(
+                            f"{name} {version or 'unknown'}"
+                            for name, version in versions.items()
+                        )
+                    )
                 fonts = report.get("fonts", {})
                 if fonts:
                     print(

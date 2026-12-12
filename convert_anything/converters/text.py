@@ -15,6 +15,8 @@ from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
 
+from ..errors import ConversionFailed
+from ..formats import GROUPS
 from .base import Converter, ConvertContext, register
 
 
@@ -368,16 +370,74 @@ def xml_to_obj(text: str) -> Any:
 # --------------------------------------------------------------------------
 # Converters
 # --------------------------------------------------------------------------
+_TEXT_FORMATS = frozenset(GROUPS["text"])
+_ENCODINGS = frozenset({"base64", "hex", "url"})
+_PLAIN_TEXT = frozenset({"txt", "log", "md"})
+_STRUCTURED_TEXT = frozenset({"json", "yaml", "xml", "csv", "tsv"})
+
+
+def _text_capabilities() -> frozenset[tuple[str, str]]:
+    """Pairs the standard-library text converter genuinely implements.
+
+    Declaring these explicitly stops the router from advertising pairs such as
+    ``csv -> html`` or ``txt -> json``, where the old generic fallback copied
+    the source text verbatim under a new suffix and produced an invalid file.
+    """
+    pairs: set[tuple[str, str]] = set()
+    # Encoding wrappers are terminal outputs. An encoded source may be decoded
+    # only into formats that accept arbitrary text; allowing structured
+    # targets here would let the router treat base64 as a universal detour.
+    for fmt in _TEXT_FORMATS:
+        for encoded in _ENCODINGS:
+            pairs.add((fmt, encoded))
+    for encoded in _ENCODINGS:
+        for fmt in _PLAIN_TEXT | {"html"}:
+            pairs.add((encoded, fmt))
+    # Markdown is a plain-text superset, so these are lossless pass-throughs.
+    pairs.update((source, target) for source in _PLAIN_TEXT for target in _PLAIN_TEXT)
+    # Structured conversions with a dedicated branch in run().
+    for source in ("json", "yaml"):
+        for target in ("csv", "tsv"):
+            pairs.add((source, target))
+    for source in ("csv", "tsv"):
+        for target in ("json", "yaml"):
+            pairs.add((source, target))
+    pairs.update(
+        {
+            ("json", "yaml"), ("yaml", "json"),
+            ("json", "xml"), ("xml", "json"),
+            ("ini", "json"), ("json", "ini"),
+            ("md", "html"), ("html", "md"),
+            ("html", "txt"), ("html", "log"),
+            ("txt", "html"), ("log", "html"), ("ini", "html"),
+        }
+    )
+    # Structured data can always be exported as readable plain text.
+    pairs.update(
+        (source, target) for source in _STRUCTURED_TEXT for target in _PLAIN_TEXT
+    )
+    return frozenset(pairs)
+
+
+_TEXT_PAIRS = _text_capabilities()
+
+
 class TextConverter(Converter):
     name = "text-transform"
     sources = frozenset({"@text"})
     targets = frozenset({"@text"})
     cost = 1
+    pairs = _TEXT_PAIRS
     note = "Text, Markdown, HTML, JSON, CSV/TSV, YAML, XML, INI and binary encodings"
 
     def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
         src = ctx.source_ext(source) or "txt"
         dst = ctx.target_ext(target) or "txt"
+        if (src, dst) not in _TEXT_PAIRS:
+            raise ConversionFailed(
+                f"Cannot convert {src} -> {dst}: no meaningful text representation. "
+                "Convert through a structured format such as JSON instead."
+            )
         text = _read(source)
 
         # Encoding wrappers

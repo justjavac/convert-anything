@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import glob
 import os
+import re
 import shutil
 import sys
 from functools import lru_cache
@@ -34,6 +35,11 @@ _MODULES = {
     "py7zr": "py7zr",
     "pillow_heif": "pillow_heif",
 }
+
+# Modules with a documented minimum version. Pillow's ImageFont.load_default
+# only accepts a size argument from 10.1 onward; older builds silently render
+# a tiny bitmap font instead of failing, so doctor must report it explicitly.
+MIN_VERSIONS: dict[str, tuple[int, ...]] = {"pillow": (10, 1)}
 
 _PIP = {
     "pillow": "python -m pip install 'Pillow>=10.1'",
@@ -186,6 +192,31 @@ def require(name: str) -> str:
     if not found:
         raise MissingDependency(name, install_hint(name))
     return found
+
+
+def module_version(name: str) -> str | None:
+    """Return the installed version of a Python dependency, when discoverable."""
+    module = _MODULES.get(name)
+    if not module:
+        return None
+    try:
+        imported = __import__(module)
+    except (ImportError, OSError):
+        return None
+    version = getattr(imported, "__version__", None)
+    return str(version) if version else None
+
+
+def meets_min_version(name: str) -> bool | None:
+    """Check a module against its documented minimum, or None if unspecified."""
+    minimum = MIN_VERSIONS.get(name)
+    if minimum is None:
+        return None
+    version = module_version(name)
+    if version is None:
+        return False
+    parts = tuple(int(part) for part in re.findall(r"\d+", version)[: len(minimum)])
+    return parts + (0,) * (len(minimum) - len(parts)) >= minimum
 
 
 def status() -> dict[str, bool]:

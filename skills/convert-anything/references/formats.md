@@ -32,7 +32,7 @@ magic bytes second; an explicit `--from` always wins.
 
 | Name | Direction | Engine |
 | --- | --- | --- |
-| text-transform | text ↔ text | Python standard library |
+| text-transform | supported text pairs only (see below) | Python standard library |
 | pillow-image | raster image → raster image / PDF | Pillow (format list follows the installed build) |
 | ffmpeg-audio | audio → audio | ffmpeg |
 | ffmpeg-video | video → video | ffmpeg |
@@ -61,6 +61,16 @@ magic bytes second; an explicit `--from` always wins.
 - `json → csv → yaml`: structured data reflow.
 - `md → html`, `html → md`, `html → txt`.
 - `txt → base64 / hex / url` and the reverse with `--from`.
+
+**Text conversion boundaries.** `text-transform` does not treat every text
+format as interchangeable; unimplemented pairs are rejected instead of writing
+the source bytes under a new suffix. Supported pairs are: `txt`/`log`/`md`
+interchange; `json` ↔ `yaml`, `json` ↔ `csv`/`tsv`, `json` ↔ `xml`,
+`ini` ↔ `json`, `md` ↔ `html`, `html` → `txt`/`log`, and structured data
+(`json`/`yaml`/`xml`/`csv`/`tsv`) → `txt`/`log`/`md`. Encoding targets
+(`base64`/`hex`/`url`) are terminal: decode them first with `--from`, then
+convert the contents. A plain `txt` → `json` request has no route by design —
+wrap or parse the text explicitly instead.
 - `md → pdf`, `txt → pdf`, `docx → txt → pdf`, `epub → txt → pdf`: A4 PDF output.
 - `pdf → png / jpg / webp`: page rasterization, `-o page=N` for a later page.
 - `png → jpg → webp → ico`: raster re-encoding.

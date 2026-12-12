@@ -121,9 +121,14 @@ def _edges(converters: list[Converter]) -> dict[str, list[tuple[str, int, Conver
         return sorted(formats, key=lambda item: (item != "png", item != "txt", item))
 
     for converter in converters:
+        # A converter may narrow its declared selectors to the pairs it can
+        # actually perform (see Converter.pairs). Never emit an edge it cannot
+        # honour: a fallback that copies bytes under a new suffix is exactly
+        # the "valid-looking but invalid" output this project forbids.
+        allowed = converter.capability_pairs()
         for source in ordered(converter.source_formats()):
             for target in ordered(converter.target_formats()):
-                if source == target:
+                if source == target or (source, target) not in allowed:
                     continue
                 graph.setdefault(source, []).append((target, converter.cost, converter))
                 graph.setdefault(target, [])
@@ -132,6 +137,10 @@ def _edges(converters: list[Converter]) -> dict[str, list[tuple[str, int, Conver
 
 _COMPRESSORS = frozenset({"gzip-file", "compress-file"})
 _DECOMPRESSORS = frozenset({"gunzip-file", "decompress-file"})
+# Encoding wrappers can only be the final output. Decoding one mid-route is a
+# no-op detour like compress-then-decompress, and was used to smuggle invalid
+# text pairs past the converter's declared capability bounds.
+_TEXT_ENCODINGS = frozenset({"base64", "hex", "url"})
 
 # Graph construction walks every converter × format pair and availability
 # probing can spawn subprocesses (e.g. ffmpeg -demuxers). Cache per registry
@@ -214,6 +223,18 @@ def find_route(
         path.append(RouteStep(parent, cursor, converter))
         cursor = parent
     path.reverse()
+    reachable = sorted({item[0] for item in graph[source_format]})
+    if any(step.target_format in _TEXT_ENCODINGS for step in path[:-1]):
+        raise UnsupportedConversion(
+            source_format,
+            target_format,
+            reachable[:18],
+            reason=(
+                "Encoding formats (base64, hex, url) can only be the final "
+                "output: decoding one mid-route cannot change the underlying "
+                "format. Decode the file first, then convert its contents."
+            ),
+        )
     names = {step.converter.name for step in path}
     if names & _COMPRESSORS and names & _DECOMPRESSORS:
         # gzip/bzip2/xz wrappers accept every format, so without this guard any
@@ -528,8 +549,17 @@ def doctor() -> dict[str, Any]:
         "formats": len(ALL_FORMATS),
         "formats_available": len(_available_formats(converters)),
         "aliases": len(ALIASES),
+        "versions": {},
         "hints": [],
     }
+    for name in deps.MIN_VERSIONS:
+        report["versions"][name] = deps.module_version(name)
+        minimum = ".".join(str(part) for part in deps.MIN_VERSIONS[name])
+        if states.get(name) and not deps.meets_min_version(name):
+            report["hints"].append(
+                f"{name} {report['versions'][name]} is below the required {minimum}; "
+                f"run: python -m pip install -U '{name}>={minimum}'"
+            )
     if not states["ffmpeg"]:
         report["hints"].append("ffmpeg unlocks all audio, video and frame conversions.")
     if not states["pillow"]:

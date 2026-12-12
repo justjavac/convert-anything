@@ -432,13 +432,13 @@ class ConversionTests(unittest.TestCase):
         (inbox / "ok.txt").write_text("payload", encoding="utf-8")
         (inbox / "broken.png").write_bytes(b"not an image")
 
-        report = batch_convert(inbox, self.work / "out", "json")
+        report = batch_convert(inbox, self.work / "out", "md")
         self.assertEqual(len(report.results), 1)
         self.assertEqual(len(report.failures), 1)
-        self.assertTrue((self.work / "out" / "ok.json").exists())
+        self.assertTrue((self.work / "out" / "ok.md").exists())
         self.assertIn("broken.png", str(report.failures[0].source))
 
-        fast = batch_convert(inbox, self.work / "out-fast", "json", fail_fast=True)
+        fast = batch_convert(inbox, self.work / "out-fast", "md", fail_fast=True)
         self.assertEqual(len(fast.results), 0)
         self.assertEqual(len(fast.failures), 1)
 
@@ -744,13 +744,13 @@ class ConversionTests(unittest.TestCase):
         from convert_anything.core import find_route
 
         # Prime the cache for this pair.
-        before = find_route("txt", "json")
+        before = find_route("txt", "md")
         self.assertTrue(before)
 
         class NewBridge(Converter):
             name = "new-bridge-test"
             sources = frozenset({"txt"})
-            targets = frozenset({"json"})
+            targets = frozenset({"md"})
             cost = 0
 
             def run(self, source, target, ctx):  # pragma: no cover - not executed
@@ -759,11 +759,11 @@ class ConversionTests(unittest.TestCase):
         bridge = NewBridge()
         register(bridge)
         try:
-            after = find_route("txt", "json")
+            after = find_route("txt", "md")
             self.assertEqual(after[-1].converter.name, "new-bridge-test")
         finally:
             unregister(bridge)
-        restored = find_route("txt", "json")
+        restored = find_route("txt", "md")
         self.assertNotEqual(restored[-1].converter.name, "new-bridge-test")
 
     def test_result_has_structured_warnings(self) -> None:
@@ -782,6 +782,83 @@ class ConversionTests(unittest.TestCase):
             [sys.executable, str(script)], capture_output=True, text=True
         )
         self.assertEqual(process.returncode, 0, process.stderr)
+    def test_doctor_reports_outdated_pillow(self) -> None:
+        from unittest.mock import patch
+
+        from convert_anything import deps
+
+        with patch.object(deps, "module_version", return_value="9.5.0"):
+            self.assertFalse(deps.meets_min_version("pillow"))
+            report = doctor()
+        self.assertEqual(report["versions"]["pillow"], "9.5.0")
+        self.assertTrue(any("below the required 10.1" in hint for hint in report["hints"]))
+
+        with patch.object(deps, "module_version", return_value="10.1.0"):
+            self.assertTrue(deps.meets_min_version("pillow"))
+
+    def test_text_routes_produce_valid_content(self) -> None:
+        source = self.work / "table.csv"
+        source.write_text("name,age\nAda,36\n", encoding="utf-8")
+
+        html = convert(source, self.work / "table.html")
+        body = html.target.read_text(encoding="utf-8")
+        self.assertIn("<pre>", body)
+        self.assertIn("Ada,36", body)
+
+        xml = convert(source, self.work / "table.xml")
+        markup = xml.target.read_text(encoding="utf-8")
+        self.assertIn("<name>Ada</name>", markup)
+
+    def test_plain_text_to_structured_data_is_rejected(self) -> None:
+        source = self.work / "notes.txt"
+        source.write_text("just prose", encoding="utf-8")
+        for target in ("json", "yaml"):
+            with self.subTest(target=target):
+                with self.assertRaises(UnsupportedConversion):
+                    convert(source, self.work / f"notes.{target}")
+
+    def test_sniff_identifies_zip_based_document_containers(self) -> None:
+        import zipfile
+
+        from convert_anything.formats import sniff
+
+        for member, expected in (
+            ("word/document.xml", "docx"),
+            ("xl/workbook.xml", "xlsx"),
+            ("ppt/presentation.xml", "pptx"),
+        ):
+            with self.subTest(expected=expected):
+                path = self.work / f"container-{expected}"
+                with zipfile.ZipFile(path, "w") as archive:
+                    archive.writestr(member, "<root/>")
+                self.assertEqual(sniff(path), expected)
+
+        for mime, expected in (
+            ("application/epub+zip", "epub"),
+            ("application/vnd.oasis.opendocument.text", "odt"),
+            ("application/vnd.oasis.opendocument.spreadsheet", "ods"),
+        ):
+            with self.subTest(expected=expected):
+                path = self.work / f"mime-{expected}"
+                with zipfile.ZipFile(path, "w") as archive:
+                    archive.writestr("mimetype", mime)
+                    archive.writestr("content.xml", "<root/>")
+                self.assertEqual(sniff(path), expected)
+
+        plain = self.work / "plain-container"
+        with zipfile.ZipFile(plain, "w") as archive:
+            archive.writestr("a.txt", "hello")
+        self.assertEqual(sniff(plain), "zip")
+
+    def test_encoding_formats_cannot_be_used_as_route_detours(self) -> None:
+        # base64 used to act as a universal detour: txt -> base64 -> json
+        # decoded the source verbatim into a file with a .json suffix.
+        with self.assertRaises(UnsupportedConversion):
+            find_route("txt", "json")
+        self.assertEqual(
+            [step.target_format for step in find_route("csv", "xml")],
+            ["json", "xml"],
+        )
 
 
 if __name__ == "__main__":

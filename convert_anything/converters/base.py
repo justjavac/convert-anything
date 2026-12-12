@@ -13,7 +13,7 @@ from pathlib import Path
 
 from ..deps import require
 from ..errors import ConvertError
-from ..formats import expand, matches, suffix_of
+from ..formats import expand, normalize, suffix_of
 
 
 @dataclass
@@ -60,11 +60,31 @@ class Converter:
     cost: int = 10
     requires: tuple[str, ...] = ()
     note: str = ""
+    # Optional explicit (source, target) pairs. When set, this narrows the
+    # Cartesian product of ``sources`` x ``targets`` to pairs the converter can
+    # genuinely execute. Converters with a lossy fallback for unimplemented
+    # pairs must declare this, otherwise the router advertises routes that
+    # write a valid-looking file with invalid content.
+    pairs: frozenset[tuple[str, str]] | None = None
+
+    def capability_pairs(self) -> set[tuple[str, str]]:
+        """Return the concrete format pairs this converter supports."""
+        if self.pairs is not None:
+            return {
+                (normalize(source), normalize(target))
+                for source, target in self.pairs
+            }
+        sources = self.source_formats()
+        targets = self.target_formats()
+        return {
+            (source, target)
+            for source in sources
+            for target in targets
+            if source != target
+        }
 
     def supports(self, source: str, target: str) -> bool:
-        return any(matches(token, source) for token in self.sources) and any(
-            matches(token, target) for token in self.targets
-        )
+        return (normalize(source), normalize(target)) in self.capability_pairs()
 
     def available(self) -> bool:
         from ..deps import MissingDependency, require
