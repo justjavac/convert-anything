@@ -18,7 +18,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/format-conversion-cover.it.dark.svg">
-    <img src="assets/format-conversion-cover.it.light.svg" alt="Da qualsiasi input a qualsiasi output: 1.000+ formati riconosciuti confluiscono in uno Skill locale convert-anything e diventano 98 formati verificati; installa con npx skills add justjavac/convert-anything">
+    <img src="assets/format-conversion-cover.it.light.svg" alt="Da qualsiasi input a qualsiasi output: 1.000+ formati riconosciuti confluiscono in uno Skill locale convert-anything e diventano 105 formati verificati; installa con npx skills add justjavac/convert-anything">
   </picture>
 </p>
 
@@ -41,7 +41,7 @@ Nessuna sintassi di comandi, parametri o alias di formati da ricordare. L'Agent 
 ## Cosa fa
 
 - **Conversione da qualsiasi formato a qualsiasi formato**: testo/dati, immagini, audio, video e archivi, con concatenazione automatica di formati intermedi quando serve.
-- **Ambito di riconoscimento**: 1.000+ estensioni reali, nomi di codec e formati contenitore (inclusi i demuxer ffmpeg); il router mantiene 98 formati di output canonici eseguiti da 27 convertitori.
+- **Ambito di riconoscimento**: 1.000+ estensioni reali, nomi di codec e formati contenitore (inclusi i demuxer ffmpeg); il router mantiene 105 formati di output canonici eseguiti da 29 convertitori.
 - **Ponti tra domini**: testo → immagine / SVG / PDF (testo latino selezionabile); PDF → immagine; immagine → ASCII / OCR opzionale; video → audio / fotogramma / GIF; audio → forma d'onda; directory ↔ archivio.
 - **Documenti e testo**: estrazione del testo reale dai PDF con pypdf, da DOCX/XLSX/PPTX (incluse varianti macro e modelli), ODF (ODT/ODS/ODP), EPUB, RTF, notebook Jupyter e FB2; esportazione dei fogli di calcolo in CSV/TSV; conversione SRT ↔ WebVTT, ASS/SSA, SBV e LRC.
 - **Multipiattaforma**: Windows, macOS e Linux; ffmpeg e Tesseract vengono cercati anche fuori dal PATH, i font di sistema (CJK inclusi) sono analizzati e l'I/O è forzato in UTF-8.

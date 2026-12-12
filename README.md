@@ -18,7 +18,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/format-conversion-cover-dark.svg">
-    <img src="docs/assets/format-conversion-cover-light.svg" alt="Any input to any output: 1,000+ recognized formats flow into one local convert-anything Skill and emerge as 98 verified output formats; install with npx skills add justjavac/convert-anything">
+    <img src="docs/assets/format-conversion-cover-light.svg" alt="Any input to any output: 1,000+ recognized formats flow into one local convert-anything Skill and emerge as 105 verified output formats; install with npx skills add justjavac/convert-anything">
   </picture>
 </p>
 
@@ -41,7 +41,7 @@ No command syntax, parameters or format aliases to memorize. The Agent detects t
 ## What it does
 
 - **Any-to-any conversion**: text/data, images, audio, video and archives, automatically chaining intermediate formats when needed.
-- **Recognition scope**: 1,000+ real extensions, codec names and container formats (including ffmpeg demuxer names); the router keeps 98 canonical output formats executed by 27 converters.
+- **Recognition scope**: 1,000+ real extensions, codec names and container formats (including ffmpeg demuxer names); the router keeps 105 canonical output formats executed by 29 converters.
 - **Cross-domain bridges**: text → image / SVG / PDF (selectable Latin text); PDF → image; image → ASCII / optional OCR; video → audio / frame / GIF; audio → waveform; directory ↔ archive.
 - **Documents and text**: extract real text from PDF (pypdf), DOCX/XLSX/PPTX (including macro-enabled and template variants), ODF (ODT/ODS/ODP), EPUB, RTF, Jupyter notebooks and FB2; export worksheets to CSV/TSV; convert SRT ↔ WebVTT, ASS/SSA, SBV and LRC.
 - **Cross-platform by design**: Windows, macOS and Linux; resolves ffmpeg/Tesseract outside `PATH`, discovers system fonts (including CJK), and forces UTF-8 I/O.

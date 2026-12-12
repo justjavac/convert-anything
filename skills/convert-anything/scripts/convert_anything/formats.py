@@ -25,12 +25,12 @@ ALIASES: dict[str, str] = {**EXTENSION_ALIASES, **_CORE_ALIASES}
 GROUPS: dict[str, set[str]] = {
     "text": {
         "txt", "md", "html", "xml", "json", "csv", "tsv", "yaml",
-        "base64", "hex", "url", "log", "ini",
+        "base64", "hex", "url", "log", "ini", "jsonl", "toml",
     },
     "image": {
         "png", "jpg", "webp", "bmp", "gif", "tiff", "ico", "svg", "pdf",
         "ppm", "pgm", "pbm", "tga", "jp2", "qoi", "pcx", "sgi", "dds",
-        "icns", "avif", "heic",
+        "icns", "avif", "heic", "eps", "xbm",
     },
     "audio": {
         "mp3", "wav", "flac", "aac", "m4a", "ogg", "opus", "wma", "aiff",
@@ -40,12 +40,15 @@ GROUPS: dict[str, set[str]] = {
         "mp4", "mkv", "webm", "avi", "mov", "flv", "wmv",
         "m4v", "ts", "ogv", "3gp", "vob", "m2ts", "asf", "f4v",
     },
-    "archive": {"zip", "tar", "tar.gz", "tar.bz2", "tar.xz", "7z", "gz", "bz2", "xz"},
+    "archive": {
+        "zip", "tar", "tar.gz", "tar.bz2", "tar.xz", "7z", "gz", "bz2",
+        "xz", "zst", "br",
+    },
     "document": {
         "docx", "docm", "dotx", "xlsx", "xlsm", "xltx", "pptx", "pptm",
         "potx", "odt", "ods", "odp", "epub", "rtf", "ipynb", "fb2",
     },
-    "subtitle": {"srt", "vtt", "ass", "ssa", "sbv", "lrc"},
+    "subtitle": {"srt", "vtt", "ass", "ssa", "sbv", "lrc", "ttml"},
 }
 
 ALL_FORMATS: frozenset[str] = frozenset(
@@ -58,11 +61,11 @@ GROUP_OF: dict[str, str] = {
 GROUP_OF["dir"] = "archive"
 
 ENGINE_BY_GROUP: dict[str, str] = {
-    "text": "Python standard library",
+    "text": "Python standard library (tomllib for TOML reads)",
     "image": "Pillow / pypdfium2 / ffmpeg",
     "audio": "ffmpeg",
     "video": "ffmpeg",
-    "archive": "Python standard library / py7zr",
+    "archive": "Python standard library / zstandard / brotli / py7zr",
     "document": "Python standard library (OOXML / ODF / EPUB / RTF / notebook)",
     "subtitle": "Python standard library",
 }
@@ -84,6 +87,7 @@ _MAGIC: list[tuple[bytes, str]] = [
     (b"\x1f\x8b", "gz"),
     (b"BZh", "bz2"),
     (b"\xfd7zXZ\x00", "xz"),
+    (b"\x28\xb5\x2f\xfd", "zst"),  # Zstandard frame magic
     (b"\x00\x00\x00\x0cjP  \r\n\x87\n", "jp2"),
     (b"qoif", "qoi"),
     (b"DDS ", "dds"),

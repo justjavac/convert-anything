@@ -213,6 +213,60 @@ class CompressedToFile(Converter):
             shutil.copyfileobj(packed, raw)
 
 
+class FileToModernCompressed(Converter):
+    name = "compress-modern"
+    sources = frozenset(_SINGLE_FILES)
+    targets = frozenset({"zst", "br"})
+    # Byte-level wrapper: keep the cost high so the router never uses it as a
+    # shortcut between unrelated formats.
+    cost = 20
+    requires = ("zstandard", "brotli")
+    note = "Compress a single file with Zstandard or Brotli"
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        fmt = ctx.target_ext(target)
+        raw_bytes = source.read_bytes()
+        if fmt == "zst":
+            import zstandard
+
+            packed = zstandard.ZstdCompressor().compress(raw_bytes)
+        else:
+            import brotli
+
+            packed = brotli.compress(raw_bytes)
+        target.write_bytes(packed)
+
+
+class ModernCompressedToFile(Converter):
+    name = "decompress-modern"
+    sources = frozenset({"zst", "br"})
+    targets = frozenset(_SINGLE_FILES)
+    cost = 20
+    requires = ("zstandard", "brotli")
+    note = "Decompress a Zstandard or Brotli file into its original content"
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        fmt = ctx.source_ext(source)
+        packed = source.read_bytes()
+        try:
+            if fmt == "zst":
+                import zstandard
+
+                raw = zstandard.ZstdDecompressor().decompress(packed)
+            else:
+                import brotli
+
+                raw = brotli.decompress(packed)
+        except Exception as exc:  # corrupt or truncated stream
+            raise ConversionFailed(f"Cannot decompress {fmt}: {exc}") from exc
+        if len(raw) > _MAX_TOTAL_BYTES:
+            raise ConversionFailed(
+                f"Decompressed stream exceeds the "
+                f"{_MAX_TOTAL_BYTES // (1024 * 1024 * 1024)} GiB limit"
+            )
+        target.write_bytes(raw)
+
+
 for _converter in (
     DirectoryToArchive(),
     ArchiveToDirectory(),
@@ -222,5 +276,7 @@ for _converter in (
     GzipToFile(),
     FileToCompressed(),
     CompressedToFile(),
+    FileToModernCompressed(),
+    ModernCompressedToFile(),
 ):
     register(_converter)

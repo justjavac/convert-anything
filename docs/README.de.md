@@ -18,7 +18,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/format-conversion-cover.de.dark.svg">
-    <img src="assets/format-conversion-cover.de.light.svg" alt="Von beliebigen Eingaben zu beliebigen Ausgaben: 1.000+ erkannte Formate laufen in einem lokalen convert-anything Skill zusammen und werden als 98 verifizierte Formate ausgegeben; installieren mit npx skills add justjavac/convert-anything">
+    <img src="assets/format-conversion-cover.de.light.svg" alt="Von beliebigen Eingaben zu beliebigen Ausgaben: 1.000+ erkannte Formate laufen in einem lokalen convert-anything Skill zusammen und werden als 105 verifizierte Formate ausgegeben; installieren mit npx skills add justjavac/convert-anything">
   </picture>
 </p>
 
@@ -41,7 +41,7 @@ Keine Befehlssyntax, Parameter oder Format-Aliase nötig. Der Agent erkennt die 
 ## Was es leistet
 
 - **Konvertierung zwischen beliebigen Formaten**: Text/Daten, Bilder, Audio, Video und Archive, bei Bedarf mit automatisch verketteten Zwischenformaten.
-- **Erkennungsumfang**: 1.000+ echte Dateiendungen, Codec-Namen und Container-Formate (einschließlich ffmpeg-Demuxer-Namen); der Router behält 98 kanonische Ausgabeformate, ausgeführt von 27 Konvertern.
+- **Erkennungsumfang**: 1.000+ echte Dateiendungen, Codec-Namen und Container-Formate (einschließlich ffmpeg-Demuxer-Namen); der Router behält 105 kanonische Ausgabeformate, ausgeführt von 29 Konvertern.
 - **Brücken zwischen Bereichen**: Text → Bild / SVG / PDF (lateinischer Text selektierbar); PDF → Bild; Bild → ASCII / optionales OCR; Video → Audio / Frame / GIF; Audio → Wellenform; Verzeichnis ↔ Archiv.
 - **Dokumente und Text**: echter PDF-Text über pypdf, Text aus DOCX/XLSX/PPTX (auch Makro- und Vorlagenvarianten), ODF (ODT/ODS/ODP), EPUB, RTF, Jupyter-Notebooks und FB2, Export von Arbeitsblättern nach CSV/TSV, SRT ↔ WebVTT, ASS/SSA, SBV und LRC.
 - **Plattformübergreifend**: Windows, macOS und Linux; ffmpeg und Tesseract werden auch außerhalb des PATH gefunden, Systemschriften (inkl. CJK) durchsucht und Ein-/Ausgaben auf UTF-8 festgelegt.

@@ -18,7 +18,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/format-conversion-cover.fr.dark.svg">
-    <img src="assets/format-conversion-cover.fr.light.svg" alt="De toute entrée vers toute sortie : plus de 1 000 formats reconnus convergent vers un Skill local convert-anything et ressortent en 98 formats vérifiés ; installez avec npx skills add justjavac/convert-anything">
+    <img src="assets/format-conversion-cover.fr.light.svg" alt="De toute entrée vers toute sortie : plus de 1 000 formats reconnus convergent vers un Skill local convert-anything et ressortent en 105 formats vérifiés ; installez avec npx skills add justjavac/convert-anything">
   </picture>
 </p>
 
@@ -41,7 +41,7 @@ Aucune syntaxe de commande, aucun paramètre ni alias de format à mémoriser. L
 ## Ce qu'il fait
 
 - **Conversion tout-format** : texte/données, images, audio, vidéo et archives, avec enchaînement automatique des formats intermédiaires si nécessaire.
-- **Portée de reconnaissance** : plus de 1 000 extensions réelles, noms de codecs et conteneurs (y compris les demuxers ffmpeg) ; le routeur conserve 98 formats de sortie canoniques exécutés par 27 convertisseurs.
+- **Portée de reconnaissance** : plus de 1 000 extensions réelles, noms de codecs et conteneurs (y compris les demuxers ffmpeg) ; le routeur conserve 105 formats de sortie canoniques exécutés par 29 convertisseurs.
 - **Ponts entre domaines** : texte → image / SVG / PDF (texte latin sélectionnable) ; PDF → image ; image → ASCII / OCR optionnel ; vidéo → audio / image / GIF ; audio → forme d'onde ; répertoire ↔ archive.
 - **Documents et texte** : extraction du texte réel des PDF avec pypdf, des DOCX/XLSX/PPTX (y compris variantes macro et modèles), ODF (ODT/ODS/ODP), EPUB, RTF, notebooks Jupyter et FB2 ; export des feuilles de calcul en CSV/TSV ; conversion SRT ↔ WebVTT, ASS/SSA, SBV et LRC.
 - **Multiplateforme** : Windows, macOS et Linux ; ffmpeg et Tesseract sont détectés hors du PATH, les polices système (y compris CJK) sont analysées et les entrées/sorties sont forcées en UTF-8.

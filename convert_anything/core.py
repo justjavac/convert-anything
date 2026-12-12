@@ -135,8 +135,8 @@ def _edges(converters: list[Converter]) -> dict[str, list[tuple[str, int, Conver
     return graph
 
 
-_COMPRESSORS = frozenset({"gzip-file", "compress-file"})
-_DECOMPRESSORS = frozenset({"gunzip-file", "decompress-file"})
+_COMPRESSORS = frozenset({"gzip-file", "compress-file", "compress-modern"})
+_DECOMPRESSORS = frozenset({"gunzip-file", "decompress-file", "decompress-modern"})
 # Encoding wrappers can only be the final output. Decoding one mid-route is a
 # no-op detour like compress-then-decompress, and was used to smuggle invalid
 # text pairs past the converter's declared capability bounds.
@@ -576,6 +576,10 @@ def doctor() -> dict[str, Any]:
         report["hints"].append("pillow-heif is optional and adds HEIC/HEIF (iPhone photo) support.")
     if not states["py7zr"]:
         report["hints"].append("py7zr is optional and enables 7z packing and extraction.")
+    if not states["zstandard"]:
+        report["hints"].append("zstandard is optional and enables .zst compression.")
+    if not states["brotli"]:
+        report["hints"].append("brotli is optional and enables .br compression.")
     if not states["tesseract"]:
         report["hints"].append("Tesseract is optional and enables image-to-text OCR.")
     from .fonts import describe as describe_fonts

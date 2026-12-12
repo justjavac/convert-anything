@@ -15,7 +15,7 @@ input, plan a converter chain, execute it with the bundled local engine and
 verify the result. The CLI is an implementation detail, not the product.
 
 The engine recognizes 1000+ input format names (extensions, codec names and
-ffmpeg containers) and routes them through 98 canonical output formats using 27
+ffmpeg containers) and routes them through 105 canonical output formats using 29
 registered converters. It composes them cheapest-first, so `docx → PDF` becomes
 `docx → txt → PDF` automatically. Nothing is uploaded and no model generates
 content.

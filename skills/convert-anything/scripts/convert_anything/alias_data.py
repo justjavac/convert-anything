@@ -377,6 +377,23 @@ for _canonical, _blob in _GROUPS.items():
         if _token:
             EXTENSION_ALIASES.setdefault(_token, _canonical)
 
+# Newly added canonical formats. Some of these tokens existed as broad aliases
+# (jsonl -> json, toml -> txt, eps -> pdf); direct assignment promotes them to
+# first-class formats so the router can model real conversions instead of a
+# generic text/passthrough fallback.
+_CANONICAL_EXTENSIONS: dict[str, tuple[str, ...]] = {
+    "jsonl": ("jsonl", "ndjson", "jsonlines"),
+    "toml": ("toml", "tml"),
+    "ttml": ("ttml", "dfxp", "ttml2"),
+    "zst": ("zst", "zstd", "zstd22"),
+    "br": ("br", "brotli"),
+    "eps": ("eps", "epsi", "epsf"),
+    "xbm": ("xbm",),
+}
+for _canonical, _tokens in _CANONICAL_EXTENSIONS.items():
+    for _token in _tokens:
+        EXTENSION_ALIASES[_token] = _canonical
+
 # ffmpeg demuxer/container names accepted as input format identifiers.
 _FFMPEG_ALIASES = {
     "3dostr": "mp4",
@@ -775,5 +792,6 @@ for _canonical in (
     "ppm", "pgm", "pbm", "tga", "ac3", "eac3", "m4b", "caf", "amr", "wv",
     "docx", "xlsx", "pptx", "odt", "epub", "rtf", "ipynb", "fb2",
     "srt", "vtt", "ass", "ssa", "sbv", "lrc",
+    "jsonl", "toml", "ttml", "zst", "br", "eps", "xbm",
 ):
     EXTENSION_ALIASES[_canonical] = _canonical

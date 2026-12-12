@@ -18,7 +18,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/format-conversion-cover.ja.dark.svg">
-    <img src="assets/format-conversion-cover.ja.light.svg" alt="あらゆる入力からあらゆる出力へ：1000+ の認識形式がローカルの convert-anything Skill に集まり、検証済みの 98 形式として出力されます。インストールは npx skills add justjavac/convert-anything">
+    <img src="assets/format-conversion-cover.ja.light.svg" alt="あらゆる入力からあらゆる出力へ：1000+ の認識形式がローカルの convert-anything Skill に集まり、検証済みの 105 形式として出力されます。インストールは npx skills add justjavac/convert-anything">
   </picture>
 </p>
 
@@ -41,7 +41,7 @@
 ## できること
 
 - **任意の形式間の変換**：テキスト／データ、画像、音声、動画、アーカイブを相互変換。必要なら中間形式を自動でチェーンします。
-- **認識範囲**：1000+ の実際の拡張子、コーデック名、コンテナ名（ffmpeg の demuxer 名を含む）。ルーターは 98 の標準出力形式を 27 のコンバーターで実行します。
+- **認識範囲**：1000+ の実際の拡張子、コーデック名、コンテナ名（ffmpeg の demuxer 名を含む）。ルーターは 105 の標準出力形式を 29 のコンバーターで実行します。
 - **領域をまたぐ橋渡し**：テキスト → 画像／SVG／PDF（ラテン文字は選択可能）、PDF → 画像、画像 → ASCII／任意の OCR、動画 → 音声／フレーム／GIF、音声 → 波形、ディレクトリ ↔ アーカイブ。
 - **ドキュメントとテキスト**：pypdf で PDF の実際のテキストを抽出し、DOCX/XLSX/PPTX（マクロ有効・テンプレート版を含む）、ODF（ODT/ODS/ODP）、EPUB、RTF、Jupyter Notebook、FB2 からもテキストを抽出。ワークシートは CSV/TSV へ書き出し可能。SRT ↔ WebVTT、ASS/SSA、SBV、LRC の相互変換にも対応。
 - **クロスプラットフォーム**：Windows / macOS / Linux で同じ動作。ffmpeg と Tesseract は PATH 外も自動探索し、システムフォント（CJK 含む）を走査し、UTF-8 入出力を強制します。

@@ -36,6 +36,8 @@ _PILLOW_CANONICAL = {
     "ICNS": "icns",
     "AVIF": "avif",
     "HEIF": "heic",
+    "EPS": "eps",
+    "XBM": "xbm",
 }
 
 # Canonical format -> Pillow plugin name, where they differ.
@@ -60,6 +62,10 @@ def _capabilities() -> tuple[frozenset[str], frozenset[str]]:
     Image.init()
     readable = {_PILLOW_CANONICAL[name] for name in Image.OPEN if name in _PILLOW_CANONICAL}
     writable = {_PILLOW_CANONICAL[name] for name in Image.SAVE if name in _PILLOW_CANONICAL}
+    # Pillow decodes EPS that contains an embedded TIFF preview, but arbitrary
+    # PostScript needs Ghostscript on PATH. Advertising EPS as a source would
+    # create routes that fail at runtime on most machines; keep it output-only.
+    readable.discard("eps")
     # One PPM plugin handles P1-P6, so pgm/pbm follow the ppm capability.
     if "ppm" in readable:
         readable |= {"pgm", "pbm"}
@@ -121,7 +127,9 @@ class ImageConverter(Converter):
                 image = image.convert("RGB")
             elif dst == "pgm":
                 image = image.convert("L")
-            elif dst == "pbm":
+            elif dst in {"pbm", "xbm"}:
+                # 1-bit formats reject RGBA/RGB; convert explicitly so the
+                # generic save fallback never has to guess a valid mode.
                 image = image.convert("1")
             elif dst == "tga" and image.mode == "CMYK":
                 image = image.convert("RGB")

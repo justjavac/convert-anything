@@ -16,14 +16,17 @@ svg = ["resvg-py>=0.5", "cairosvg>=2.7"]
 pdf = ["pypdf>=5.0", "pypdfium2>=4.30"]
 heic = ["pillow-heif>=0.18"]
 archive7z = ["py7zr>=0.21"]
+compression = ["zstandard>=0.22", "brotli>=1.1"]
 ocr = []  # requires a system Tesseract binary
-# Everything that can be installed with pip: SVG, PDF text + rendering, 7z, HEIC.
+# Everything that can be installed with pip: SVG, PDF, 7z, HEIC, zstd/brotli.
 recommended = [
     "resvg-py>=0.5",
     "pypdf>=5.0",
     "pypdfium2>=4.30",
     "py7zr>=0.21",
     "pillow-heif>=0.18",
+    "zstandard>=0.22",
+    "brotli>=1.1",
 ]
 # Tests use the standard-library unittest runner: python -m unittest discover -s tests
 dev = []

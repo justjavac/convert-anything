@@ -18,7 +18,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/format-conversion-cover.zh-TW.dark.svg">
-    <img src="assets/format-conversion-cover.zh-TW.light.svg" alt="任意輸入到任意輸出：1000+ 種可辨識格式匯入本機 convert-anything Skill，再輸出為 98 種經驗證的格式；用 npx skills add justjavac/convert-anything 安裝">
+    <img src="assets/format-conversion-cover.zh-TW.light.svg" alt="任意輸入到任意輸出：1000+ 種可辨識格式匯入本機 convert-anything Skill，再輸出為 105 種經驗證的格式；用 npx skills add justjavac/convert-anything 安裝">
   </picture>
 </p>
 
@@ -41,7 +41,7 @@
 ## 它能做什麼
 
 - **任意格式互轉**：文字／資料、圖片、音訊、影片、壓縮檔之間互相轉換，必要時自動串接中間格式。
-- **辨識範圍**：1000+ 個真實副檔名、編碼器名稱與容器格式（含 ffmpeg demuxer 名稱）；路由層保留 98 種標準輸出格式，由 27 個轉換器執行。
+- **辨識範圍**：1000+ 個真實副檔名、編碼器名稱與容器格式（含 ffmpeg demuxer 名稱）；路由層保留 105 種標準輸出格式，由 29 個轉換器執行。
 - **跨類別橋接**：文字 → 圖片／SVG／PDF（拉丁文字可選取）；PDF → 圖片；圖片 → ASCII／選用 OCR；影片 → 音訊／單帧／GIF；音訊 → 波形圖；目錄 ↔ 壓縮檔。
 - **文件與文字**：用 pypdf 擷取 PDF 真實文字；擷取 DOCX/XLSX/PPTX（含啟用巨集與範本變體）、ODF（ODT/ODS/ODP）、EPUB、RTF、Jupyter Notebook 與 FB2 文字；工作表可匯出 CSV/TSV；SRT ↔ WebVTT、ASS/SSA、SBV、LRC 字幕互轉。
 - **跨平台可用**：Windows / macOS / Linux 行為一致；ffmpeg 與 Tesseract 可在 PATH 之外自動尋找，掃描系統字型（含中日韓），並強制 UTF-8 輸入輸出。

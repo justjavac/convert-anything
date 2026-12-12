@@ -850,6 +850,86 @@ class ConversionTests(unittest.TestCase):
             archive.writestr("a.txt", "hello")
         self.assertEqual(sniff(plain), "zip")
 
+    def test_jsonl_roundtrip_and_bridges(self) -> None:
+        source = self.work / "records.json"
+        records = [{"name": "Ada", "score": 10}, {"name": "Lin", "score": 9}]
+        source.write_text(json.dumps(records), encoding="utf-8")
+
+        jsonl = convert(source, self.work / "records.jsonl").target
+        lines = jsonl.read_text(encoding="utf-8").splitlines()
+        self.assertEqual(len(lines), 2)
+        self.assertEqual(json.loads(lines[0])["name"], "Ada")
+
+        restored = convert(jsonl, self.work / "restored.json").target
+        self.assertEqual(json.loads(restored.read_text(encoding="utf-8")), records)
+
+        delimited = convert(jsonl, self.work / "records.csv").target
+        self.assertIn("name,score", delimited.read_text(encoding="utf-8"))
+        self.assertNotIn("\r", delimited.read_text(encoding="utf-8"))
+
+    def test_toml_roundtrip(self) -> None:
+        source = self.work / "config.toml"
+        source.write_text(
+            'title = "Demo"\ncount = 3\n[owner]\nname = "Ada"\n', encoding="utf-8"
+        )
+        as_json = convert(source, self.work / "config.json").target
+        data = json.loads(as_json.read_text(encoding="utf-8"))
+        self.assertEqual(data["owner"]["name"], "Ada")
+        self.assertEqual(data["count"], 3)
+
+        restored = convert(as_json, self.work / "restored.toml").target
+        text = restored.read_text(encoding="utf-8")
+        self.assertIn('title = "Demo"', text)
+        self.assertIn("[owner]", text)
+
+    def test_ttml_roundtrip(self) -> None:
+        source = self.work / "sample.srt"
+        source.write_text(
+            "1\n00:00:01,000 --> 00:00:03,000\nHello\n\n"
+            "2\n00:00:04,500 --> 00:00:06,000\nWorld\n",
+            encoding="utf-8",
+        )
+        ttml = convert(source, self.work / "sample.ttml").target
+        markup = ttml.read_text(encoding="utf-8")
+        self.assertIn("http://www.w3.org/ns/ttml", markup)
+        self.assertIn('begin="00:00:01.000"', markup)
+
+        restored = convert(ttml, self.work / "restored.srt").target
+        self.assertIn("00:00:01,000 --> 00:00:03,000", restored.read_text(encoding="utf-8"))
+
+    def test_modern_compression_roundtrip(self) -> None:
+        source = self.work / "payload.txt"
+        source.write_text("zstandard and brotli " * 40, encoding="utf-8")
+        for fmt in ("zst", "br"):
+            with self.subTest(fmt=fmt):
+                packed = convert(source, self.work / f"payload.{fmt}").target
+                restored = convert(packed, self.work / f"restored-{fmt}.txt").target
+                self.assertEqual(
+                    restored.read_text(encoding="utf-8"),
+                    source.read_text(encoding="utf-8"),
+                )
+
+    def test_modern_compression_is_not_a_route_detour(self) -> None:
+        with self.assertRaises(UnsupportedConversion):
+            find_route("txt", "json")
+
+    def test_pillow_extra_image_formats(self) -> None:
+        from PIL import Image
+
+        source = self.work / "source.png"
+        Image.new("RGB", (24, 16), "teal").save(source)
+
+        xbm = convert(source, self.work / "source.xbm").target
+        self.assertEqual(detect(xbm), "xbm")
+        restored = convert(xbm, self.work / "restored.png").target
+        self.assertEqual(Image.open(restored).size, (24, 16))
+
+        eps = convert(source, self.work / "source.eps", overwrite=True).target
+        self.assertEqual(detect(eps), "eps")
+        # EPS decoding needs Ghostscript, so it must not be advertised as a source.
+        with self.assertRaises(UnsupportedConversion):
+            find_route("eps", "png")
+
     def test_encoding_formats_cannot_be_used_as_route_detours(self) -> None:
         # base64 used to act as a universal detour: txt -> base64 -> json
         # decoded the source verbatim into a file with a .json suffix.

@@ -34,6 +34,8 @@ _MODULES = {
     "pypdfium2": "pypdfium2",
     "py7zr": "py7zr",
     "pillow_heif": "pillow_heif",
+    "zstandard": "zstandard",
+    "brotli": "brotli",
 }
 
 # Modules with a documented minimum version. Pillow's ImageFont.load_default
@@ -49,6 +51,8 @@ _PIP = {
     "pypdfium2": "python -m pip install pypdfium2",
     "py7zr": "python -m pip install py7zr",
     "pillow_heif": "python -m pip install pillow-heif",
+    "zstandard": "python -m pip install zstandard",
+    "brotli": "python -m pip install brotli",
 }
 
 _BINARY_HINTS = {
@@ -245,6 +249,8 @@ def _status_cached() -> tuple[tuple[str, bool], ...]:
         "pypdfium2",
         "py7zr",
         "pillow_heif",
+        "zstandard",
+        "brotli",
         "tesseract",
     ):
         try:

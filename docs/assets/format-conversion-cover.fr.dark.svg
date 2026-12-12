@@ -1026,7 +1026,7 @@ opened. The complete license is preserved in
         <text x="54" y="200" class="t-muted" font-size="10" font-weight="600">02 / UN SKILL LOCAL — PARLEZ À VOTRE AGENT IA</text>
 
         <rect data-graph-role="structural-frame" data-composition-frame-kind="lane" data-composition-frame-id="lane-2" x="40" y="304" width="848" height="106" rx="10" class="c-lane" stroke-width="1"/>
-        <text x="54" y="326" class="t-muted" font-size="10" font-weight="600">03 / TOUTES LES SORTIES — 98 FORMATS VÉRIFIÉS</text>
+        <text x="54" y="326" class="t-muted" font-size="10" font-weight="600">03 / TOUTES LES SORTIES — 105 FORMATS VÉRIFIÉS</text>
 
         <!-- Phase headers -->
 
@@ -1105,8 +1105,8 @@ opened. The complete license is preserved in
         <text x="536" y="268" class="t-backend" font-size="7" text-anchor="middle">local · aucun envoi · 27 convertisseurs</text>
         </g>
 
-        <g id="node-out-data" data-node-id="out-data" data-node-label="Données / TXT" tabindex="0" role="button" aria-label="Focus Données / TXT, JSON · CSV · MD, TOUTES LES SORTIES — 98 FORMATS VÉRIFIÉS" aria-pressed="false" data-node-kind="external" data-node-sublabel="JSON · CSV · MD" data-node-context="TOUTES LES SORTIES — 98 FORMATS VÉRIFIÉS">
-          <title>Données / TXT · JSON · CSV · MD · TOUTES LES SORTIES — 98 FORMATS VÉRIFIÉS</title>
+        <g id="node-out-data" data-node-id="out-data" data-node-label="Données / TXT" tabindex="0" role="button" aria-label="Focus Données / TXT, JSON · CSV · MD, TOUTES LES SORTIES — 105 FORMATS VÉRIFIÉS" aria-pressed="false" data-node-kind="external" data-node-sublabel="JSON · CSV · MD" data-node-context="TOUTES LES SORTIES — 105 FORMATS VÉRIFIÉS">
+          <title>Données / TXT · JSON · CSV · MD · TOUTES LES SORTIES — 105 FORMATS VÉRIFIÉS</title>
           <rect x="336" y="346" width="112" height="52" rx="8" class="c-mask"/>
           <rect x="336" y="346" width="112" height="52" rx="8" class="c-external" data-animate="node" style="--step: 8; --flow-node-name: archify-relay-node-5;" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-external" transform="translate(342 352) scale(0.6875)">
@@ -1117,8 +1117,8 @@ opened. The complete license is preserved in
           <text x="392" y="384" class="t-muted" font-size="8" text-anchor="middle">JSON · CSV · MD</text>
         </g>
 
-        <g id="node-out-image" data-node-id="out-image" data-node-label="Images / PDF" tabindex="0" role="button" aria-label="Focus Images / PDF, PNG · JPG · PDF, TOUTES LES SORTIES — 98 FORMATS VÉRIFIÉS" aria-pressed="false" data-node-kind="external" data-node-sublabel="PNG · JPG · PDF" data-node-context="TOUTES LES SORTIES — 98 FORMATS VÉRIFIÉS">
-          <title>Images / PDF · PNG · JPG · PDF · TOUTES LES SORTIES — 98 FORMATS VÉRIFIÉS</title>
+        <g id="node-out-image" data-node-id="out-image" data-node-label="Images / PDF" tabindex="0" role="button" aria-label="Focus Images / PDF, PNG · JPG · PDF, TOUTES LES SORTIES — 105 FORMATS VÉRIFIÉS" aria-pressed="false" data-node-kind="external" data-node-sublabel="PNG · JPG · PDF" data-node-context="TOUTES LES SORTIES — 105 FORMATS VÉRIFIÉS">
+          <title>Images / PDF · PNG · JPG · PDF · TOUTES LES SORTIES — 105 FORMATS VÉRIFIÉS</title>
           <rect x="480" y="346" width="112" height="52" rx="8" class="c-mask"/>
           <rect x="480" y="346" width="112" height="52" rx="8" class="c-external" data-animate="node" style="--step: 2; --flow-node-name: archify-relay-node-6;" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="frontend" class="semantic-sigil s-external" transform="translate(486 352) scale(0.6875)">
@@ -1131,8 +1131,8 @@ opened. The complete license is preserved in
           <text x="536" y="384" class="t-muted" font-size="8" text-anchor="middle">PNG · JPG · PDF</text>
         </g>
 
-        <g id="node-out-media" data-node-id="out-media" data-node-label="Audio / Vidéo" tabindex="0" role="button" aria-label="Focus Audio / Vidéo, MP3 · WAV · MP4, TOUTES LES SORTIES — 98 FORMATS VÉRIFIÉS" aria-pressed="false" data-node-kind="external" data-node-sublabel="MP3 · WAV · MP4" data-node-context="TOUTES LES SORTIES — 98 FORMATS VÉRIFIÉS">
-          <title>Audio / Vidéo · MP3 · WAV · MP4 · TOUTES LES SORTIES — 98 FORMATS VÉRIFIÉS</title>
+        <g id="node-out-media" data-node-id="out-media" data-node-label="Audio / Vidéo" tabindex="0" role="button" aria-label="Focus Audio / Vidéo, MP3 · WAV · MP4, TOUTES LES SORTIES — 105 FORMATS VÉRIFIÉS" aria-pressed="false" data-node-kind="external" data-node-sublabel="MP3 · WAV · MP4" data-node-context="TOUTES LES SORTIES — 105 FORMATS VÉRIFIÉS">
+          <title>Audio / Vidéo · MP3 · WAV · MP4 · TOUTES LES SORTIES — 105 FORMATS VÉRIFIÉS</title>
           <rect x="624" y="346" width="112" height="52" rx="8" class="c-mask"/>
           <rect x="624" y="346" width="112" height="52" rx="8" class="c-external" data-animate="node" style="--step: 10; --flow-node-name: archify-relay-node-7;" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="active" class="semantic-sigil s-external" transform="translate(630 352) scale(0.6875)">
@@ -1142,8 +1142,8 @@ opened. The complete license is preserved in
           <text x="680" y="384" class="t-muted" font-size="8" text-anchor="middle">MP3 · WAV · MP4</text>
         </g>
 
-        <g id="node-out-doc" data-node-id="out-doc" data-node-label="Docs / Archives" tabindex="0" role="button" aria-label="Focus Docs / Archives, DOCX · XLSX · ZIP, TOUTES LES SORTIES — 98 FORMATS VÉRIFIÉS" aria-pressed="false" data-node-kind="external" data-node-sublabel="DOCX · XLSX · ZIP" data-node-context="TOUTES LES SORTIES — 98 FORMATS VÉRIFIÉS">
-          <title>Docs / Archives · DOCX · XLSX · ZIP · TOUTES LES SORTIES — 98 FORMATS VÉRIFIÉS</title>
+        <g id="node-out-doc" data-node-id="out-doc" data-node-label="Docs / Archives" tabindex="0" role="button" aria-label="Focus Docs / Archives, DOCX · XLSX · ZIP, TOUTES LES SORTIES — 105 FORMATS VÉRIFIÉS" aria-pressed="false" data-node-kind="external" data-node-sublabel="DOCX · XLSX · ZIP" data-node-context="TOUTES LES SORTIES — 105 FORMATS VÉRIFIÉS">
+          <title>Docs / Archives · DOCX · XLSX · ZIP · TOUTES LES SORTIES — 105 FORMATS VÉRIFIÉS</title>
           <rect x="768" y="346" width="112" height="52" rx="8" class="c-mask"/>
           <rect x="768" y="346" width="112" height="52" rx="8" class="c-external" data-animate="node" style="--step: 11; --flow-node-name: archify-relay-node-8;" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="briefcase" class="semantic-sigil s-external" transform="translate(774 352) scale(0.6875)">

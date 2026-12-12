@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -172,6 +173,84 @@ def _parse_lrc(text: str) -> list[Cue]:
     return cues
 
 
+_TTML_NS = "{http://www.w3.org/ns/ttml}"
+_TTML_TIME = re.compile(
+    r"^(?:(?P<h>\d+):)?(?P<m>\d{1,2}):(?P<s>\d{2})(?:[.,](?P<ms>\d{1,3}))?$"
+)
+
+
+def _ttml_millis(value: str | None) -> int | None:
+    if not value:
+        return None
+    value = value.strip()
+    match = _TTML_TIME.match(value)
+    if match:
+        hours = int(match["h"] or 0)
+        minutes = int(match["m"])
+        if hours:
+            minutes += hours * 60
+        return _millis(0, minutes, int(match["s"]), _centis(match["ms"] or "0"))
+    frames = re.fullmatch(r"(\d+(?:\.\d+)?)f", value)
+    if frames:
+        return int(float(frames.group(1)) * (1000 / 30))
+    ticks = re.fullmatch(r"(\d+(?:\.\d+)?)t", value)
+    if ticks:
+        return int(float(ticks.group(1)) * (1000 / 1000))
+    offset = re.fullmatch(r"(\d+(?:\.\d+)?)ms", value)
+    if offset:
+        return int(float(offset.group(1)))
+    return None
+
+
+def _parse_ttml(text: str) -> list[Cue]:
+    root = ET.fromstring(text)
+    cues: list[Cue] = []
+    for element in root.iter():
+        tag = element.tag.rsplit("}", 1)[-1]
+        if tag != "p":
+            continue
+        start = _ttml_millis(element.get("begin"))
+        end = _ttml_millis(element.get("end"))
+        if start is None:
+            continue
+        if end is None or end <= start:
+            duration = _ttml_millis(element.get("dur")) or 3000
+            end = start + duration
+        body = "".join(element.itertext()).strip()
+        if body:
+            cues.append(Cue(start, end, body))
+    return cues
+
+
+def _write_ttml(cues: list[Cue]) -> str:
+    def stamp(value: int) -> str:
+        hours, value = divmod(value, 3_600_000)
+        minutes, value = divmod(value, 60_000)
+        seconds, millis = divmod(value, 1000)
+        # TTML clock-time: hh:mm:ss.mmm (an optional trailing 's' is legal but
+        # less widely accepted, so emit the plain form for interoperability).
+        return f"{hours:02d}:{minutes:02d}:{seconds:02d}.{millis:03d}"
+
+    lines = [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        f'<tt xmlns="{_TTML_NS[1:-1]}" xml:lang="en">',
+        "  <body>",
+        "    <div>",
+    ]
+    for cue in cues:
+        body = (
+            cue.text.replace("&", "&amp;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;")
+            .replace("\n", "<br/>")
+        )
+        lines.append(
+            f'      <p begin="{stamp(cue.start)}" end="{stamp(cue.end)}">{body}</p>'
+        )
+    lines += ["    </div>", "  </body>", "</tt>"]
+    return "\n".join(lines) + "\n"
+
+
 def parse_subtitles(text: str, fmt: str = "srt") -> list[Cue]:
     fmt = fmt.lower().lstrip(".")
     if fmt in {"ass", "ssa"}:
@@ -180,6 +259,8 @@ def parse_subtitles(text: str, fmt: str = "srt") -> list[Cue]:
         return _parse_sbv(text)
     if fmt == "lrc":
         return _parse_lrc(text)
+    if fmt == "ttml":
+        return _parse_ttml(text)
     return _parse_srt_vtt(text)
 
 
@@ -248,10 +329,10 @@ def _write_lrc(cues: list[Cue]) -> str:
 
 class SubtitleConverter(Converter):
     name = "subtitle-convert"
-    sources = frozenset({"srt", "vtt", "ass", "ssa", "sbv", "lrc"})
-    targets = frozenset({"srt", "vtt", "ass", "ssa", "sbv", "lrc", "txt", "md"})
+    sources = frozenset({"srt", "vtt", "ass", "ssa", "sbv", "lrc", "ttml"})
+    targets = frozenset({"srt", "vtt", "ass", "ssa", "sbv", "lrc", "ttml", "txt", "md"})
     cost = 2
-    note = "Convert between SRT, WebVTT, ASS/SSA, SBV and LRC, or export plain cue text"
+    note = "Convert between SRT, WebVTT, ASS/SSA, SBV, LRC and TTML, or export plain cue text"
 
     def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
         fmt = ctx.source_ext(source)
@@ -273,6 +354,9 @@ class SubtitleConverter(Converter):
             return
         if suffix == "lrc":
             target.write_text(_write_lrc(cues), encoding="utf-8")
+            return
+        if suffix == "ttml":
+            target.write_text(_write_ttml(cues), encoding="utf-8")
             return
         vtt = suffix == "vtt"
         lines = ["WEBVTT", ""] if vtt else []

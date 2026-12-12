@@ -316,12 +316,13 @@ def json_to_delimited(text: str, delimiter: str) -> str:
         for key in row:
             if key not in fields:
                 fields.append(key)
-    buffer = io.StringIO()
+    buffer = io.StringIO(newline="")
     writer = csv.DictWriter(buffer, fieldnames=fields or ["value"], delimiter=delimiter)
     writer.writeheader()
     for row in rows:
         writer.writerow({key: _stringify(row.get(key, "")) for key in fields or ["value"]})
-    return buffer.getvalue()
+    # DictWriter emits CRLF by default; normalise to \n for text outputs.
+    return buffer.getvalue().replace("\r\n", "\n")
 
 
 def delimited_to_json(text: str, delimiter: str) -> str:
@@ -365,6 +366,79 @@ def xml_to_obj(text: str) -> Any:
         return result
 
     return convert(ET.fromstring(text))
+
+
+# --------------------------------------------------------------------------
+# JSON Lines and TOML helpers
+# --------------------------------------------------------------------------
+def json_to_jsonl(text: str) -> str:
+    """Serialize a JSON array (or single object) as one JSON value per line."""
+    data = json.loads(text)
+    rows = data if isinstance(data, list) else [data]
+    return "\n".join(json.dumps(row, ensure_ascii=False) for row in rows) + "\n"
+
+
+def jsonl_to_json(text: str) -> str:
+    rows = [json.loads(line) for line in text.splitlines() if line.strip()]
+    return json.dumps(rows, ensure_ascii=False, indent=2)
+
+
+def toml_to_obj(text: str) -> Any:
+    """Parse TOML via the standard library (tomllib, Python 3.11+)."""
+    try:
+        import tomllib
+    except ImportError as exc:  # pragma: no cover - Python 3.10
+        raise ConversionFailed(
+            "TOML reading requires Python 3.11+ (tomllib); upgrade Python or "
+            "convert the file as plain text."
+        ) from exc
+    return tomllib.loads(text)
+
+
+def obj_to_toml(value: Any) -> str:
+    """Minimal TOML writer for flat tables, scalars and simple arrays."""
+    if not isinstance(value, dict):
+        value = {"value": value}
+    lines: list[str] = []
+    scalars: list[str] = []
+    tables: list[tuple[str, dict[str, Any]]] = []
+    for key, item in value.items():
+        name = str(key)
+        if isinstance(item, dict):
+            tables.append((name, item))
+        else:
+            scalars.append(f"{_toml_key(name)} = {_toml_value(item)}")
+    lines.extend(scalars)
+    for name, table in tables:
+        if lines:
+            lines.append("")
+        lines.append(f"[{_toml_key(name)}]")
+        for key, item in table.items():
+            if isinstance(item, dict):
+                continue
+            lines.append(f"{_toml_key(str(key))} = {_toml_value(item)}")
+    return "\n".join(lines) + "\n"
+
+
+def _toml_key(name: str) -> str:
+    return name if re.fullmatch(r"[A-Za-z0-9_-]+", name) else json.dumps(name)
+
+
+def _toml_value(value: Any) -> str:
+    if value is None:
+        return '""'
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, (int, float)):
+        return json.dumps(value)
+    if isinstance(value, list):
+        return "[" + ", ".join(_toml_value(item) for item in value) + "]"
+    if isinstance(value, dict):
+        return "{ " + ", ".join(
+            f"{_toml_key(str(key))} = {_toml_value(item)}"
+            for key, item in value.items()
+        ) + " }"
+    return json.dumps(str(value), ensure_ascii=False)
 
 
 # --------------------------------------------------------------------------
@@ -416,6 +490,19 @@ def _text_capabilities() -> frozenset[tuple[str, str]]:
     pairs.update(
         (source, target) for source in _STRUCTURED_TEXT for target in _PLAIN_TEXT
     )
+    # JSON Lines: a line-oriented view of a JSON array. Round-trip with JSON,
+    # bridge to delimited data, and allow readable text export.
+    for other in ("json", "csv", "tsv", "yaml"):
+        pairs.add(("jsonl", other))
+        pairs.add((other, "jsonl"))
+    for target in _PLAIN_TEXT:
+        pairs.add(("jsonl", target))
+    # TOML: config representation of the same object trees as JSON/YAML.
+    for other in ("json", "yaml"):
+        pairs.add(("toml", other))
+        pairs.add((other, "toml"))
+    for target in _PLAIN_TEXT:
+        pairs.add(("toml", target))
     return frozenset(pairs)
 
 
@@ -468,6 +555,28 @@ class TextConverter(Converter):
             return _write(target, obj_to_xml(json.loads(text), ctx.options.get("root", "root")))
         if src == "xml" and dst == "json":
             return _write(target, json.dumps(xml_to_obj(text), ensure_ascii=False, indent=2))
+        if src == "jsonl" and dst == "json":
+            return _write(target, jsonl_to_json(text))
+        if src == "json" and dst == "jsonl":
+            return _write(target, json_to_jsonl(text))
+        if src == "jsonl" and dst in {"csv", "tsv"}:
+            data = json.loads(jsonl_to_json(text))
+            return _write(target, json_to_delimited(json.dumps(data, ensure_ascii=False), "\t" if dst == "tsv" else ","))
+        if src in {"csv", "tsv"} and dst == "jsonl":
+            data = json.loads(delimited_to_json(text, "\t" if src == "tsv" else ","))
+            return _write(target, json_to_jsonl(json.dumps(data, ensure_ascii=False)))
+        if src == "jsonl" and dst == "yaml":
+            return _write(target, obj_to_yaml(json.loads(jsonl_to_json(text))))
+        if src == "yaml" and dst == "jsonl":
+            return _write(target, json_to_jsonl(json.dumps(yaml_to_obj(text), ensure_ascii=False)))
+        if src == "toml" and dst == "json":
+            return _write(target, json.dumps(toml_to_obj(text), ensure_ascii=False, indent=2))
+        if src == "json" and dst == "toml":
+            return _write(target, obj_to_toml(json.loads(text)))
+        if src == "toml" and dst == "yaml":
+            return _write(target, obj_to_yaml(toml_to_obj(text)))
+        if src == "yaml" and dst == "toml":
+            return _write(target, obj_to_toml(yaml_to_obj(text)))
         if src == "ini" and dst == "json":
             parser = configparser.ConfigParser()
             parser.read_string(text)
@@ -491,7 +600,7 @@ class TextConverter(Converter):
             return _write(target, markdown_to_text(text))
         if src in {"txt", "log", "ini"} and dst == "html":
             return _write(target, "<!DOCTYPE html>\n<html><body><pre>" + html.escape(text) + "</pre></body></html>")
-        if src in {"json", "yaml", "xml", "csv", "tsv"} and dst in {"txt", "log", "md"}:
+        if src in {"json", "yaml", "xml", "csv", "tsv", "jsonl", "toml"} and dst in {"txt", "log", "md"}:
             return _write(target, text)
         if src in {"txt", "log", "md", "html", "xml", "csv", "tsv", "ini", "yaml", "json"} and dst == src:
             return _write(target, text)

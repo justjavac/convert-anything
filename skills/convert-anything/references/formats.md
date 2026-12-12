@@ -1,6 +1,6 @@
 # Supported formats and options
 
-The routing graph uses 98 canonical output formats and 27 registered converters.
+The routing graph uses 105 canonical output formats and 29 registered converters.
 Recognition accepts 1000+ input names: real extensions, codec names and ffmpeg
 container names from `alias_data.py`. Every alias is normalized to a canonical
 format before routing, and a canonical name always wins over an alias, so
@@ -10,13 +10,13 @@ format before routing, and a canonical name always wins over an alias, so
 
 | Group | Formats |
 | --- | --- |
-| text | `txt` `md` `html` `xml` `json` `csv` `tsv` `yaml` `ini` `base64` `hex` `url` `log` |
-| image | `png` `jpg` `webp` `avif` `heic` `bmp` `gif` `tiff` `ico` `icns` `jp2` `qoi` `pcx` `sgi` `dds` `ppm` `pgm` `pbm` `tga` `svg` `pdf` |
+| text | `txt` `md` `html` `xml` `json` `csv` `tsv` `yaml` `ini` `base64` `hex` `url` `log` `jsonl` `toml` |
+| image | `png` `jpg` `webp` `avif` `heic` `bmp` `gif` `tiff` `ico` `icns` `jp2` `qoi` `pcx` `sgi` `dds` `ppm` `pgm` `pbm` `tga` `svg` `pdf` `eps` (output only) `xbm` |
 | audio | `mp3` `wav` `flac` `aac` `m4a` `m4b` `ogg` `opus` `wma` `aiff` `ac3` `eac3` `caf` `amr` `wv` `mka` `tta` |
 | video | `mp4` `mkv` `webm` `avi` `mov` `flv` `wmv` `m4v` `ts` `m2ts` `ogv` `3gp` `vob` `asf` `f4v` |
-| archive | `zip` `tar` `tar.gz` `tar.bz2` `tar.xz` `7z` `gz` `bz2` `xz` plus directories (`dir`) |
+| archive | `zip` `tar` `tar.gz` `tar.bz2` `tar.xz` `7z` `gz` `bz2` `xz` `zst` `br` plus directories (`dir`) |
 | document | `docx` `docm` `dotx` `xlsx` `xlsm` `xltx` `pptx` `pptm` `potx` `odt` `ods` `odp` `epub` `rtf` `ipynb` `fb2` |
-| subtitle | `srt` `vtt` `ass` `ssa` `sbv` `lrc` |
+| subtitle | `srt` `vtt` `ass` `ssa` `sbv` `lrc` `ttml` |
 
 Aliases: `jpeg → jpg`, `tif → tiff`, `htm → html`, `yml → yaml`, `tgz → tar.gz`,
 `tbz2 → tar.bz2`, `txz → tar.xz`, `aif → aiff`. Office/ODF/EPUB names
@@ -45,6 +45,7 @@ magic bytes second; an explicit `--from` always wins.
 | pack-7z / extract-7z | directory ↔ 7z | py7zr (optional) |
 | gzip-file / gunzip-file | file ↔ gz | gzip |
 | compress-file / decompress-file | file ↔ bz2 / xz | bz2 / lzma |
+| compress-modern / decompress-modern | file ↔ zst / br | zstandard / brotli (optional) |
 | document-text | DOCX/XLSX/PPTX/ODF/EPUB/RTF/ipynb/FB2 → txt/md/json | Python standard library |
 | sheet-to-table | xlsx/xlsm/xltx/ods → csv/tsv | Python standard library |
 | pdf-text | PDF → txt/md | pypdf (optional) |
@@ -54,11 +55,16 @@ magic bytes second; an explicit `--from` always wins.
 | image-to-ascii | image → text | Pillow |
 | svg-rasterize | SVG → raster | resvg-py or CairoSVG (optional) |
 | ocr-image-to-text | image → text | Tesseract (optional) |
-| subtitle-convert | SRT/VTT/ASS/SSA/SBV/LRC ↔ each other, txt, md | Python standard library |
+| subtitle-convert | SRT/VTT/ASS/SSA/SBV/LRC/TTML ↔ each other, txt, md | Python standard library |
 
 ## Common routes
 
 - `json → csv → yaml`: structured data reflow.
+- `json ↔ jsonl`, `jsonl → csv`, `json ↔ toml`, `json ↔ yaml`: config/data reflow.
+- `srt → ttml`, `ttml → vtt`: subtitle exchange including streaming TTML.
+- `txt → zst / br` and back: modern single-file compression (optional deps).
+- `png → xbm`, `png → eps`: Pillow image encoders (EPS is output-only; reading
+  arbitrary PostScript needs Ghostscript, so no `eps → ...` route is advertised).
 - `md → html`, `html → md`, `html → txt`.
 - `txt → base64 / hex / url` and the reverse with `--from`.
 
