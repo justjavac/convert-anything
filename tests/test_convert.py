@@ -1304,5 +1304,125 @@ class GeoWebFormatTests(unittest.TestCase):
                 self.assertTrue(find_route(source, target))
 
 
+class DomainFormatTests(unittest.TestCase):
+    """FASTA/FASTQ/BED/GFF/GenBank, QIF/OFX and Mermaid/RST/Org."""
+
+    def setUp(self) -> None:
+        self.temp = tempfile.TemporaryDirectory(prefix="ca-domains-test-")
+        self.work = Path(self.temp.name)
+
+    def tearDown(self) -> None:
+        self.temp.cleanup()
+
+    def write(self, name: str, text: str) -> Path:
+        path = self.work / name
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    def test_fasta_roundtrip_and_tabular(self) -> None:
+        source = self.write(
+            "seq.fa", ">seq1 first\nACGTACGT\n>seq2 second\nTTTTGGGG\n"
+        )
+        data = json.loads(
+            convert(source, self.work / "seq.json").target.read_text(encoding="utf-8")
+        )
+        self.assertEqual(len(data), 2)
+        self.assertEqual(data[0]["id"], "seq1")
+        back = convert(self.work / "seq.json", self.work / "back.fa").target.read_text(encoding="utf-8")
+        self.assertIn(">seq1 first", back)
+        self.assertIn("ACGTACGT", back)
+        csv_text = convert(source, self.work / "seq.csv").target.read_text(encoding="utf-8")
+        self.assertIn("id,description,sequence", csv_text)
+
+    def test_fastq_quality_roundtrip(self) -> None:
+        source = self.write("reads.fq", "@r1 desc\nACGT\n+\nIIII\n@r2\nTT\n+\n!!\n")
+        data = json.loads(
+            convert(source, self.work / "reads.json").target.read_text(encoding="utf-8")
+        )
+        self.assertEqual(data[0]["quality"], "IIII")
+        back = convert(self.work / "reads.json", self.work / "back.fq").target.read_text(encoding="utf-8")
+        self.assertIn("IIII", back)
+
+    def test_bed_gff_interval_conversion(self) -> None:
+        bed = self.write("regions.bed", "chr1\t100\t200\tgeneA\t0\t+\n")
+        gff = convert(bed, self.work / "regions.gff").target.read_text(encoding="utf-8")
+        self.assertIn("##gff-version 3", gff)
+        self.assertIn("\t101\t200\t", gff)
+        back = convert(self.work / "regions.gff", self.work / "back.bed").target.read_text(encoding="utf-8")
+        self.assertIn("chr1\t100\t200", back)
+
+    def test_genbank_to_fasta(self) -> None:
+        source = self.write(
+            "record.gb",
+            "LOCUS       SCU49845     5028 bp    DNA     linear   PLN 21-JUN-1999\n"
+            "ORIGIN\n        1 gatcaccatg gccatt\n//\n",
+        )
+        fasta = convert(source, self.work / "record.fa").target.read_text(encoding="utf-8")
+        self.assertIn(">SCU49845", fasta)
+        self.assertIn("GATCACCATGGCCATT", fasta)
+
+    def test_qif_ofx_and_tabular(self) -> None:
+        qif = self.write(
+            "ledger.qif",
+            "!Type:Bank\nD2024-01-05\nT-19.99\nPStore\nMGroceries\n^\n"
+            "D2024-01-06\nT1000.00\nPSalary\n^\n",
+        )
+        data = json.loads(
+            convert(qif, self.work / "ledger.json").target.read_text(encoding="utf-8")
+        )
+        self.assertEqual(len(data), 2)
+        self.assertAlmostEqual(data[0]["amount"], -19.99)
+        ofx = convert(self.work / "ledger.json", self.work / "ledger.ofx").target.read_text(encoding="utf-8")
+        self.assertIn("<STMTTRN>", ofx)
+        back = convert(self.work / "ledger.ofx", self.work / "back.qif").target.read_text(encoding="utf-8")
+        self.assertIn("!Type:Bank", back)
+        self.assertIn("PStore", back)
+
+    def test_ofx_parsing(self) -> None:
+        source = self.write(
+            "stmt.ofx",
+            '<?xml version="1.0"?><OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS>'
+            '<BANKTRANLIST><STMTTRN><TRNTYPE>DEBIT</TRNTYPE>'
+            '<DTPOSTED>20240105120000</DTPOSTED><TRNAMT>-19.99</TRNAMT>'
+            '<NAME>Store</NAME></STMTTRN></BANKTRANLIST></STMTRS>'
+            '</STMTTRNRS></BANKMSGSRSV1></OFX>',
+        )
+        data = json.loads(
+            convert(source, self.work / "stmt.json").target.read_text(encoding="utf-8")
+        )
+        self.assertEqual(data[0]["payee"], "Store")
+        self.assertEqual(data[0]["date"], "20240105")
+        self.assertNotIn("type", data[0])
+
+    def test_mermaid_dot_roundtrip_keeps_direction(self) -> None:
+        source = self.write("flow.mmd", "graph LR\n  A --> B\n  B --> C\n")
+        dot = convert(source, self.work / "flow.dot").target.read_text(encoding="utf-8")
+        self.assertIn("rankdir=LR", dot)
+        back = convert(self.work / "flow.dot", self.work / "back.mmd").target.read_text(encoding="utf-8")
+        self.assertIn("flowchart LR", back)
+
+    def test_rst_org_markdown(self) -> None:
+        rst = self.write("doc.rst", "Title\n=====\n\nSome **bold** text.\n\nSection\n-------\n\nBody.\n")
+        markdown = convert(rst, self.work / "doc.md").target.read_text(encoding="utf-8")
+        self.assertIn("# Title", markdown)
+        self.assertIn("## Section", markdown)
+        org = convert(rst, self.work / "doc.org").target.read_text(encoding="utf-8")
+        self.assertIn("* Title", org)
+        source_org = self.write("notes.org", "* Heading\n  Body.\n\n** Child\n  More.\n")
+        back_md = convert(source_org, self.work / "notes.md").target.read_text(encoding="utf-8")
+        self.assertIn("# Heading", back_md)
+        self.assertIn("## Child", back_md)
+
+    def test_new_domain_pairs_are_routable(self) -> None:
+        for source, target in (
+            ("fasta", "json"), ("json", "fasta"), ("fastq", "csv"),
+            ("bed", "gff"), ("gff", "bed"), ("genbank", "fasta"),
+            ("qif", "ofx"), ("ofx", "qif"), ("mermaid", "dot"),
+            ("dot", "mermaid"), ("rst", "md"), ("org", "md"), ("md", "rst"),
+        ):
+            with self.subTest(source=source, target=target):
+                self.assertTrue(find_route(source, target))
+
+
 if __name__ == "__main__":
     unittest.main()

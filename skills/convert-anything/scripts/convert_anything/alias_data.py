@@ -409,6 +409,16 @@ _CANONICAL_EXTENSIONS: dict[str, tuple[str, ...]] = {
     "junit": ("junit", "junitxml"),
     "dot": ("dot", "gv", "graphviz"),
     "dotenv": ("dotenv", "env"),
+    "fasta": ("fasta", "fa", "fna", "faa", "fas", "fsa", "seq", "fasta.gz"),
+    "fastq": ("fastq", "fq"),
+    "bed": ("bed", "bedgraph", "bg"),
+    "gff": ("gff", "gff3", "gtf", "gff2"),
+    "genbank": ("genbank", "gb", "gbk", "genbank.gz"),
+    "qif": ("qif", "qft"),
+    "ofx": ("ofx", "ofc"),
+    "mermaid": ("mermaid", "mmd", "mermaid.md"),
+    "rst": ("rst", "rest", "restructuredtext"),
+    "org": ("org", "orgmode", "emacs-org"),
 }
 for _canonical, _tokens in _CANONICAL_EXTENSIONS.items():
     for _token in _tokens:
@@ -817,5 +827,7 @@ for _canonical in (
     "gpx", "sub", "smi",
     "kml", "geojson", "wkt", "rss", "atom", "sitemap",
     "har", "junit", "dot", "dotenv",
+    "fasta", "fastq", "bed", "gff", "genbank", "qif", "ofx", "mermaid",
+    "rst", "org",
 ):
     EXTENSION_ALIASES[_canonical] = _canonical

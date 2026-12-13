@@ -54,7 +54,10 @@ GROUPS: dict[str, set[str]] = {
     "geospatial": {"gpx", "kml", "geojson", "wkt"},
     "structured": {
         "rss", "atom", "sitemap", "har", "junit", "dot", "dotenv",
+        "mermaid", "qif", "ofx",
     },
+    "bio": {"fasta", "fastq", "bed", "gff", "genbank"},
+    "markup": {"rst", "org"},
 }
 
 ALL_FORMATS: frozenset[str] = frozenset(
@@ -79,6 +82,8 @@ ENGINE_BY_GROUP: dict[str, str] = {
     "subtitle": "Python standard library",
     "geospatial": "Python standard library (xml.etree / json)",
     "structured": "Python standard library (xml.etree / json / config parsers)",
+    "bio": "Python standard library (plain-text sequence and feature parsers)",
+    "markup": "Python standard library (lightweight markup conversion)",
 }
 
 _MAGIC: list[tuple[bytes, str]] = [
@@ -258,8 +263,44 @@ def sniff(path: str | Path) -> str | None:
     ):
         if compact_head.startswith(token):
             return "wkt"
+    # Mermaid must be checked before DOT: "graph TD" also starts with GRAPH.
+    if text_head.startswith(
+        (
+            b"FLOWCHART", b"GRAPH TD", b"GRAPH LR", b"GRAPH BT", b"GRAPH RL",
+            b"SEQUENCEDIAGRAM", b"CLASSDIAGRAM", b"STATEDIAGRAM", b"ERDIAGRAM",
+            b"JOURNEY", b"GANTT", b"PIE", b"GITGRAPH",
+        )
+    ):
+        return "mermaid"
     if text_head.startswith(b"DIGRAPH") or text_head.startswith(b"GRAPH"):
         return "dot"
+    # Bioinformatics text formats. FASTA/FASTQ/bed are distinguished by their
+    # leading record markers and the shape of the first line(s).
+    first_line = head.split(b"\n", 1)[0].strip()
+    if first_line.startswith(b">") and len(first_line) > 1:
+        seq_lines = [line for line in head.split(b"\n")[1:3] if line.strip()]
+        if seq_lines and all(chr(byte).isalpha() or byte in b"-*" for byte in seq_lines[0].strip()):
+            return "fasta"
+    if first_line.startswith(b"@") and len(first_line) > 1:
+        lines = head.split(b"\n")
+        if len(lines) >= 3 and lines[2].strip().startswith(b"+"):
+            return "fastq"
+    if text_head.startswith(b"##GFF-VERSION") or text_head.startswith(b"##FASTA"):
+        return "gff"
+    if text_head.startswith(b"LOCUS"):
+        return "genbank"
+    for bed_line in head.split(b"\n")[:5]:
+        columns = bed_line.split(b"\t")
+        if len(columns) >= 3 and columns[1].strip().isdigit() and columns[2].strip().isdigit():
+            return "bed"
+    # Finance interchange formats.
+    if text_head.startswith(b"!TYPE:"):
+        return "qif"
+    if b"<OFX>" in head[:200].upper():
+        return "ofx"
+    # Emacs Org-mode headings begin with a leading asterisk and space.
+    if text_head.startswith(b"* ") and b"\n" in head:
+        return "org"
     if (
         head[:1] == b"\x0a"
         and head[1:2] in {b"\x00", b"\x02", b"\x03", b"\x04", b"\x05"}

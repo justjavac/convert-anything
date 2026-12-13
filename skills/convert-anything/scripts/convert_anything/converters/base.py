@@ -173,7 +173,8 @@ def ensure_loaded() -> None:
     if _MODULES_LOADED:
         return
     from . import (  # noqa: F401
-        archive, document, ffmpeg_media, geoweb, image, scenario, special, subtitle, text,
+        archive, bio, document, ffmpeg_media, finance, geoweb, image, markup,
+        scenario, special, subtitle, text,
     )
 
     _MODULES_LOADED = True
