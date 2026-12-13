@@ -15,7 +15,7 @@ input, plan a converter chain, execute it with the bundled local engine and
 verify the result. The CLI is an implementation detail, not the product.
 
 The engine recognizes 1000+ input format names (extensions, codec names and
-ffmpeg containers) and routes them through 125 canonical output formats using 46
+ffmpeg containers) and routes them through 135 canonical output formats using 56
 registered converters. It composes them cheapest-first, so `docx → PDF` becomes
 `docx → txt → PDF` automatically. Nothing is uploaded and no model generates
 content.
@@ -74,7 +74,9 @@ skill is already loaded, skip installation and start with `probe`.
   tracks, emails and mbox mailboxes to JSON/CSV, convert plist and Java
   properties, normalize KML/GeoJSON/WKT map geometry, extract RSS/Atom feeds,
   sitemaps, HAR traces or JUnit reports, and convert Graphviz DOT or `.env`
-  configuration, or use 7z / tar.bz2 / tar.xz / bz2 / xz / zst / br archives.
+  configuration, Mermaid diagrams, reStructuredText/Org-mode, FASTA/FASTQ
+  sequences, BED/GFF/GenBank annotations and QIF/OFX transactions, or use
+  7z / tar.bz2 / tar.xz / bz2 / xz / zst / br archives.
 - A user asks which conversions are possible, or whether the machine is ready.
 
 Do not use for semantic generation such as speech synthesis, translation or
@@ -100,6 +102,9 @@ Treat all of the following as triggers for this skill:
 - "把 `places.kml` 转成 GeoJSON，把 `trace.har` 的请求导成 CSV。"
 - "把 `sitemap.xml` 里的网址导成 TXT，把 `results.xml` 的失败用例列出来。"
 - "把 `graph.gv` 转成 JSON，把 `.env` 转成 YAML。"
+- "把 `flow.mmd` 转成 DOT，把 `README.rst` 转成 Markdown。"
+- "把 `reads.fastq` 转成 JSON，把 `regions.gff` 转成 BED 或 CSV。"
+- "把 `ledger.qif` 转成 OFX，把 `statement.ofx` 的交易导成表格。"
 - "把 `photo.png` 转成 AVIF / TGA / PPM，把 `song.wav` 转成 AC3 或 M4B。"
 
 Do not ask the user to remember command syntax or format aliases. Translate the

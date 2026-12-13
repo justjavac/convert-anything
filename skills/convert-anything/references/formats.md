@@ -1,6 +1,6 @@
 # Supported formats and options
 
-The routing graph uses 125 canonical output formats and 46 registered converters.
+The routing graph uses 135 canonical output formats and 56 registered converters.
 Recognition accepts 1000+ input names: real extensions, codec names and ffmpeg
 container names from `alias_data.py`. Every alias is normalized to a canonical
 format before routing, and a canonical name always wins over an alias, so
@@ -18,7 +18,9 @@ format before routing, and a canonical name always wins over an alias, so
 | document | `docx` `docm` `dotx` `xlsx` `xlsm` `xltx` `pptx` `pptm` `potx` `odt` `ods` `odp` `epub` `rtf` `ipynb` `fb2` `sqlite` `eml` `mbox` `ics` `vcf` |
 | subtitle | `srt` `vtt` `ass` `ssa` `sbv` `lrc` `ttml` `sub` `smi` |
 | geospatial | `gpx` `kml` `geojson` `wkt` |
-| structured | `rss` `atom` `sitemap` `har` `junit` `dot` `dotenv` |
+| structured | `rss` `atom` `sitemap` `har` `junit` `dot` `dotenv` `mermaid` `qif` `ofx` |
+| bio | `fasta` `fastq` `bed` `gff` `genbank` |
+| markup | `rst` `org` |
 
 Aliases: `jpeg → jpg`, `tif → tiff`, `htm → html`, `yml → yaml`, `tgz → tar.gz`,
 `tbz2 → tar.bz2`, `txz → tar.xz`, `aif → aiff`. Office/ODF/EPUB names
@@ -75,6 +77,16 @@ magic bytes second; an explicit `--from` always wins.
 | junit-convert | JUnit XML → json/csv/md | xml.etree |
 | dot-convert | Graphviz DOT ↔ json/csv | Python standard library |
 | dotenv-convert | .env ↔ json/yaml/ini | Python standard library |
+| mermaid-convert | Mermaid flowchart ↔ Graphviz DOT | Python standard library |
+| fasta-convert | FASTA ↔ json/csv/tsv; FASTQ/GenBank → FASTA | Python standard library |
+| fastq-convert | FASTQ ↔ json/csv/tsv (quality preserved) | Python standard library |
+| bed-convert | BED ↔ GFF/json/csv/tsv | Python standard library |
+| gff-convert | GFF/GTF ↔ BED/json/csv/tsv | Python standard library |
+| genbank-convert | GenBank ↔ FASTA/json/csv/tsv | Python standard library |
+| qif-convert | QIF ↔ json/csv/tsv; OFX → QIF | Python standard library |
+| ofx-convert | OFX ↔ json/csv/tsv; QIF → OFX | xml.etree |
+| rst-convert | RST ↔ Markdown/Org/txt | Python standard library |
+| org-convert | Org-mode ↔ Markdown/RST/txt | Python standard library |
 
 ## Common routes
 
@@ -94,6 +106,11 @@ magic bytes second; an explicit `--from` always wins.
   JUnit report or other identifiable structured document.
 - `har → csv`, `junit → md`: browser network traces and CI test reports.
 - `dot → json → dot`, `dotenv ↔ json/yaml/ini`: graph and configuration exchange.
+- `fasta ↔ json/csv`, `fastq ↔ json/tsv`, `genbank → fasta`: sequence records;
+  `bed ↔ gff` converts between BED 0-based intervals and GFF 1-based features.
+- `qif ↔ ofx/json/csv`, `ofx ↔ json/csv`: personal-finance transaction exchange.
+- `mermaid ↔ dot` keeps the flowchart direction (`rankdir`/`flowchart LR`).
+- `rst ↔ md ↔ org`: structural markup conversion (headings, emphasis, code).
 - `txt → zst / br` and back: modern single-file compression (optional deps).
 - `png → xbm`, `png → eps`: Pillow image encoders (EPS is output-only; reading
   arbitrary PostScript needs Ghostscript, so no `eps → ...` route is advertised).
@@ -212,4 +229,15 @@ by converters that do not use them.
   preserving the full archive (use `har → json` for an intact copy).
 - Graphviz DOT parsing recognizes simple `a -> b` edges and quoted or bare
   node identifiers with `label=` attributes; layout and styling are dropped.
+- FASTA/GenBank sequences are uppercased and wrapped at 60 characters on
+  output; FASTA has no quality scores, so `fasta → fastq` synthesizes `I` and
+  records a warning. BED→GFF shifts 0-based starts to 1-based and GFF→BED
+  reverses it; only the standard BED/GFF columns are round-tripped.
+- QIF/OFX conversion keeps date, amount, payee and memo; OFX `TRNTYPE` is stored
+  as `transactionType`, not as a QIF account type. QIF output defaults to
+  `!Type:Bank`. Splits, categories and account balances are not preserved.
+- Mermaid↔DOT covers flowchart/graph edges and `rankdir`; sequence, class and
+  state diagrams are detected but reduced to their edge list. RST/Org↔Markdown
+  conversion is structural (headings, emphasis, fenced code), not a full
+  reStructuredText or Org parser.
 - Cross-domain conversions can be lossy; the CLI reports the chain used.
