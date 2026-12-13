@@ -15,7 +15,7 @@ input, plan a converter chain, execute it with the bundled local engine and
 verify the result. The CLI is an implementation detail, not the product.
 
 The engine recognizes 1000+ input format names (extensions, codec names and
-ffmpeg containers) and routes them through 105 canonical output formats using 29
+ffmpeg containers) and routes them through 125 canonical output formats using 46
 registered converters. It composes them cheapest-first, so `docx → PDF` becomes
 `docx → txt → PDF` automatically. Nothing is uploaded and no model generates
 content.
@@ -69,8 +69,12 @@ skill is already loaded, skip installation and start with `probe`.
   convert HEIC/AVIF/JPEG 2000 photos.
 - A user asks to extract text from PDF, DOCX/XLSX/PPTX (including macro-enabled
   and template variants), ODF (ODT/ODS/ODP), EPUB, RTF, Jupyter notebooks or
-  FB2, convert SRT ↔ WebVTT / ASS / SSA / SBV / LRC subtitles, or use 7z /
-  tar.bz2 / tar.xz / bz2 / xz archives.
+  FB2, convert SRT ↔ WebVTT / ASS / SSA / SBV / LRC / TTML / SubViewer / SAMI
+  subtitles, export SQLite tables, iCalendar events, vCard contacts, GPX
+  tracks, emails and mbox mailboxes to JSON/CSV, convert plist and Java
+  properties, normalize KML/GeoJSON/WKT map geometry, extract RSS/Atom feeds,
+  sitemaps, HAR traces or JUnit reports, and convert Graphviz DOT or `.env`
+  configuration, or use 7z / tar.bz2 / tar.xz / bz2 / xz / zst / br archives.
 - A user asks which conversions are possible, or whether the machine is ready.
 
 Do not use for semantic generation such as speech synthesis, translation or
@@ -90,6 +94,12 @@ Treat all of the following as triggers for this skill:
 - "把 `project.zip` 解压到 `./out`，再打包成 tar.gz 或 7z。"
 - "把 `report.pdf` 和 `slides.pptx` 里的文字抽成纯文本。"
 - "把 `clip.srt` 转成 WebVTT 或 ASS，保留时间轴。"
+- "把 `events.ics` 和 `contacts.vcf` 导成 CSV，把 `track.gpx` 导成 JSON。"
+- "把 `app.db` 的 people 表导成 CSV，把 `inbox.mbox` 导成 JSON。"
+- "把 `Settings.plist` 转成 JSON，把 `app.properties` 转成 YAML。"
+- "把 `places.kml` 转成 GeoJSON，把 `trace.har` 的请求导成 CSV。"
+- "把 `sitemap.xml` 里的网址导成 TXT，把 `results.xml` 的失败用例列出来。"
+- "把 `graph.gv` 转成 JSON，把 `.env` 转成 YAML。"
 - "把 `photo.png` 转成 AVIF / TGA / PPM，把 `song.wav` 转成 AC3 或 M4B。"
 
 Do not ask the user to remember command syntax or format aliases. Translate the

@@ -18,7 +18,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/format-conversion-cover.zh-CN.dark.svg">
-    <img src="assets/format-conversion-cover.zh-CN.light.svg" alt="任意输入到任意输出：1000+ 种可识别格式汇入本地 convert-anything Skill，再输出为 105 种经过验证的格式；用 npx skills add justjavac/convert-anything 安装">
+    <img src="assets/format-conversion-cover.zh-CN.light.svg" alt="任意输入到任意输出：1000+ 种可识别格式汇入本地 convert-anything Skill，再输出为 125 种经过验证的格式；用 npx skills add justjavac/convert-anything 安装">
   </picture>
 </p>
 
@@ -41,9 +41,11 @@
 ## 它能做什么
 
 - **任意格式互转**：文本 / 数据、图片、音频、视频、压缩包之间互相转换，必要时自动走多步中间格式。
-- **识别范围**：1000+ 种真实扩展名、编码器名称和容器格式（含 ffmpeg 的 demuxer 名称）；路由层保留 105 种规范输出格式，由 29 个转换器执行。
+- **识别范围**：1000+ 种真实扩展名、编码器名称和容器格式（含 ffmpeg 的 demuxer 名称）；路由层保留 125 种规范输出格式，由 46 个转换器执行。
 - **跨类别桥接**：文本 → 图片 / SVG / PDF（拉丁文本可选中）；PDF → 图片；图片 → ASCII / 可选 OCR；视频 → 音频 / 单帧 / GIF；音频 → 波形图；目录 ↔ 压缩包。
 - **文档与文本**：用 pypdf 抽取 PDF 真实文本；抽取 DOCX/XLSX/PPTX（含启用宏与模板变体）、ODF（ODT/ODS/ODP）、EPUB、RTF、Jupyter Notebook 与 FB2 文本；工作表可导出 CSV/TSV；SRT ↔ WebVTT、ASS/SSA、SBV、LRC 字幕互转。
+- **应用格式**：SQLite 表、iCalendar 日程、vCard 联系人、GPX 轨迹与 eml/mbox 邮件可导出 JSON/CSV；Apple plist 与 Java properties 可互转；支持 TTML、SubViewer、SAMI 字幕。
+- **地理与开发数据**：KML / GeoJSON / WKT 几何互转；抽取 RSS/Atom 条目与站点地图；汇总 HAR 请求与 JUnit 测试结果；重建 Graphviz DOT 图与 `.env` 配置。
 - **跨平台可用**：Windows / macOS / Linux 行为一致；ffmpeg 与 Tesseract 可在 PATH 之外自动发现，扫描系统字体（含中日韩），并强制 UTF-8 输入输出。
 - **失败也说清楚**：明确区分「不支持」「缺依赖」「编码失败」，并给出下一步建议。
 
@@ -102,13 +104,15 @@ Skill 采用渐进加载：Agent 平时只读取 `SKILL.md` 的元数据，触�
 
 | 类别 | 规范格式 |
 | --- | --- |
-| 文本 / 数据 | `txt` `md` `html` `xml` `json` `csv` `tsv` `yaml` `ini` `base64` `hex` `url` `log` |
-| 图片 | `png` `jpg` `webp` `avif` `heic` `bmp` `gif` `tiff` `ico` `icns` `jp2` `qoi` `pcx` `sgi` `dds` `ppm` `pgm` `pbm` `tga` `svg` `pdf` |
+| 文本 / 数据 | `txt` `md` `html` `xml` `json` `csv` `tsv` `yaml` `ini` `base64` `hex` `url` `log` `jsonl` `toml` `plist` `properties` |
+| 图片 | `png` `jpg` `webp` `avif` `heic` `bmp` `gif` `tiff` `ico` `icns` `jp2` `qoi` `pcx` `sgi` `dds` `ppm` `pgm` `pbm` `tga` `svg` `pdf` `eps` `xbm` |
 | 音频 | `mp3` `wav` `flac` `aac` `m4a` `m4b` `ogg` `opus` `wma` `aiff` `ac3` `eac3` `caf` `amr` `wv` `mka` `tta` |
 | 视频 | `mp4` `mkv` `webm` `avi` `mov` `flv` `wmv` `m4v` `ts` `m2ts` `ogv` `3gp` `vob` `asf` `f4v` |
-| 归档 | `zip` `tar` `tar.gz` `tar.bz2` `tar.xz` `7z` `gz` `bz2` `xz`、目录 |
-| 文档 | `docx` `docm` `dotx` `xlsx` `xlsm` `xltx` `pptx` `pptm` `potx` `odt` `ods` `odp` `epub` `rtf` `ipynb` `fb2` |
-| 字幕 | `srt` `vtt` `ass` `ssa` `sbv` `lrc` |
+| 归档 | `zip` `tar` `tar.gz` `tar.bz2` `tar.xz` `7z` `gz` `bz2` `xz` `zst` `br`、目录 |
+| 文档 | `docx` `docm` `dotx` `xlsx` `xlsm` `xltx` `pptx` `pptm` `potx` `odt` `ods` `odp` `epub` `rtf` `ipynb` `fb2` `sqlite` `eml` `mbox` `ics` `vcf` |
+| 字幕 | `srt` `vtt` `ass` `ssa` `sbv` `lrc` `ttml` `sub` `smi` |
+| 地理空间 | `gpx` `kml` `geojson` `wkt` |
+| 结构化数据 | `rss` `atom` `sitemap` `har` `junit` `dot` `dotenv` |
 
 1000+ 种输入别名（例如 `jpeg`、`tif`、`mk3d`、`apng`、`flac`、`docx`、
 `bashrc`、`h265`、`matroska`）会先归一化到上述规范格式，再进入路由图。

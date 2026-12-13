@@ -1,6 +1,6 @@
 # Supported formats and options
 
-The routing graph uses 105 canonical output formats and 29 registered converters.
+The routing graph uses 125 canonical output formats and 46 registered converters.
 Recognition accepts 1000+ input names: real extensions, codec names and ffmpeg
 container names from `alias_data.py`. Every alias is normalized to a canonical
 format before routing, and a canonical name always wins over an alias, so
@@ -10,13 +10,15 @@ format before routing, and a canonical name always wins over an alias, so
 
 | Group | Formats |
 | --- | --- |
-| text | `txt` `md` `html` `xml` `json` `csv` `tsv` `yaml` `ini` `base64` `hex` `url` `log` `jsonl` `toml` |
+| text | `txt` `md` `html` `xml` `json` `csv` `tsv` `yaml` `ini` `base64` `hex` `url` `log` `jsonl` `toml` `plist` `properties` |
 | image | `png` `jpg` `webp` `avif` `heic` `bmp` `gif` `tiff` `ico` `icns` `jp2` `qoi` `pcx` `sgi` `dds` `ppm` `pgm` `pbm` `tga` `svg` `pdf` `eps` (output only) `xbm` |
 | audio | `mp3` `wav` `flac` `aac` `m4a` `m4b` `ogg` `opus` `wma` `aiff` `ac3` `eac3` `caf` `amr` `wv` `mka` `tta` |
 | video | `mp4` `mkv` `webm` `avi` `mov` `flv` `wmv` `m4v` `ts` `m2ts` `ogv` `3gp` `vob` `asf` `f4v` |
 | archive | `zip` `tar` `tar.gz` `tar.bz2` `tar.xz` `7z` `gz` `bz2` `xz` `zst` `br` plus directories (`dir`) |
-| document | `docx` `docm` `dotx` `xlsx` `xlsm` `xltx` `pptx` `pptm` `potx` `odt` `ods` `odp` `epub` `rtf` `ipynb` `fb2` |
-| subtitle | `srt` `vtt` `ass` `ssa` `sbv` `lrc` `ttml` |
+| document | `docx` `docm` `dotx` `xlsx` `xlsm` `xltx` `pptx` `pptm` `potx` `odt` `ods` `odp` `epub` `rtf` `ipynb` `fb2` `sqlite` `eml` `mbox` `ics` `vcf` |
+| subtitle | `srt` `vtt` `ass` `ssa` `sbv` `lrc` `ttml` `sub` `smi` |
+| geospatial | `gpx` `kml` `geojson` `wkt` |
+| structured | `rss` `atom` `sitemap` `har` `junit` `dot` `dotenv` |
 
 Aliases: `jpeg → jpg`, `tif → tiff`, `htm → html`, `yml → yaml`, `tgz → tar.gz`,
 `tbz2 → tar.bz2`, `txz → tar.xz`, `aif → aiff`. Office/ODF/EPUB names
@@ -55,13 +57,43 @@ magic bytes second; an explicit `--from` always wins.
 | image-to-ascii | image → text | Pillow |
 | svg-rasterize | SVG → raster | resvg-py or CairoSVG (optional) |
 | ocr-image-to-text | image → text | Tesseract (optional) |
-| subtitle-convert | SRT/VTT/ASS/SSA/SBV/LRC/TTML ↔ each other, txt, md | Python standard library |
+| subtitle-convert | SRT/VTT/ASS/SSA/SBV/LRC/TTML/SubViewer/SAMI ↔ each other, txt, md | Python standard library |
+| plist-convert | plist ↔ json/yaml | plistlib |
+| properties-convert | properties ↔ json/yaml/ini | Python standard library |
+| ics-convert | iCalendar VEVENT ↔ json/csv/md | Python standard library |
+| vcf-convert | vCard ↔ json/csv | Python standard library |
+| gpx-convert | GPX waypoints/tracks ↔ json/csv | xml.etree |
+| sqlite-convert | SQLite tables ↔ json/csv | sqlite3 |
+| email-convert | eml ↔ json/txt/md | email |
+| mbox-convert | mbox ↔ json/csv/txt | mailbox |
+| kml-convert | KML ↔ json/csv/geojson | xml.etree |
+| geojson-convert | GeoJSON ↔ json/csv/wkt | json |
+| wkt-convert | WKT ↔ json/csv | Python standard library |
+| feed-convert | RSS/Atom → json/csv/md | xml.etree |
+| sitemap-convert | sitemap → json/csv/txt | xml.etree |
+| har-convert | HAR → json/csv/md | json |
+| junit-convert | JUnit XML → json/csv/md | xml.etree |
+| dot-convert | Graphviz DOT ↔ json/csv | Python standard library |
+| dotenv-convert | .env ↔ json/yaml/ini | Python standard library |
 
 ## Common routes
 
 - `json → csv → yaml`: structured data reflow.
 - `json ↔ jsonl`, `jsonl → csv`, `json ↔ toml`, `json ↔ yaml`: config/data reflow.
 - `srt → ttml`, `ttml → vtt`: subtitle exchange including streaming TTML.
+- `srt → sub / smi` and back: SubViewer and SAMI subtitles for legacy players.
+- `json ↔ plist` (`-o binary=1` for a binary plist), `json ↔ properties`:
+  application configuration exchange.
+- `ics → json/csv/md`, `vcf → json/csv`, `gpx → json/csv`:
+  calendar, contact and GPS data extraction.
+- `sqlite → json/csv` (`-o table=NAME` to pick a table): database export.
+- `eml → json/md`, `mbox → json/csv/txt`: mailbox extraction.
+- `kml → geojson`, `geojson → wkt`, `wkt → csv`: map geometry exchange.
+- `rss → md`, `atom → csv`, `sitemap.xml → json`: feed and site-index extraction.
+  A generic `.xml` suffix is refined from content when it contains a sitemap,
+  JUnit report or other identifiable structured document.
+- `har → csv`, `junit → md`: browser network traces and CI test reports.
+- `dot → json → dot`, `dotenv ↔ json/yaml/ini`: graph and configuration exchange.
 - `txt → zst / br` and back: modern single-file compression (optional deps).
 - `png → xbm`, `png → eps`: Pillow image encoders (EPS is output-only; reading
   arbitrary PostScript needs Ghostscript, so no `eps → ...` route is advertised).
@@ -122,6 +154,8 @@ wrap or parse the text explicitly instead.
 | `font=PATH` | text → image | Force a specific TrueType font |
 | `color=NAME` | audio → waveform | Waveform color, default white |
 | `title=TEXT` | text → PDF | PDF metadata title |
+| `binary=true` | json/yaml → plist | Emit a binary property list instead of XML |
+| `table=NAME` | sqlite → json/csv | Select one table for export |
 
 Options are passed as repeated `-o KEY=VALUE` flags. Unknown options are ignored
 by converters that do not use them.
@@ -164,4 +198,18 @@ by converters that do not use them.
   control words and code pages, not embedded objects.
 - Byte-level gzip routes are deliberately expensive so the router will not use
   them as a shortcut between media domains.
+- Application formats are structural conversions: iCalendar/vCard styling,
+  GPX extensions, mail client metadata and SQLite indexes/constraints are not
+  preserved. SQLite export reads at most 10,000 rows per table; email and mbox
+  extraction keeps headers and the first plain-text (or stripped HTML) body.
+- SubViewer and SAMI cues use the next cue start (or a 3-second fallback) when
+  the source has no explicit end time; SAMI `&nbsp;` markers close a cue.
+- KML/GeoJSON conversion normalizes geometries to their first coordinate;
+  KML output always emits a Point for each row. Arc attributes, styles and
+  non-Point GeoJSON geometries are not round-tripped losslessly.
+- Feed/JUnit/HAR extraction keeps the fields listed in the converter table;
+  feed bodies are HTML-stripped and HAR output summarizes requests rather than
+  preserving the full archive (use `har → json` for an intact copy).
+- Graphviz DOT parsing recognizes simple `a -> b` edges and quoted or bare
+  node identifiers with `label=` attributes; layout and styling are dropped.
 - Cross-domain conversions can be lossy; the CLI reports the chain used.
