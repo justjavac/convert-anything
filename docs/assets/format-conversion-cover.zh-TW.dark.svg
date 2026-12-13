@@ -1026,7 +1026,7 @@ opened. The complete license is preserved in
         <text x="54" y="200" class="t-muted" font-size="10" font-weight="600">02 / 一個本機 Skill — 直接用自然語言指示 AI Agent</text>
 
         <rect data-graph-role="structural-frame" data-composition-frame-kind="lane" data-composition-frame-id="lane-2" x="40" y="304" width="848" height="106" rx="10" class="c-lane" stroke-width="1"/>
-        <text x="54" y="326" class="t-muted" font-size="10" font-weight="600">03 / 任意輸出 — 135 種規範格式，結果已驗證</text>
+        <text x="54" y="326" class="t-muted" font-size="10" font-weight="600">03 / 任意輸出 — 145 種規範格式，結果已驗證</text>
 
         <!-- Phase headers -->
 

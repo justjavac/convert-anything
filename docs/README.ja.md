@@ -18,7 +18,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/format-conversion-cover.ja.dark.svg">
-    <img src="assets/format-conversion-cover.ja.light.svg" alt="あらゆる入力からあらゆる出力へ：1000+ の認識形式がローカルの convert-anything Skill に集まり、検証済みの 135 形式として出力されます。インストールは npx skills add justjavac/convert-anything">
+    <img src="assets/format-conversion-cover.ja.light.svg" alt="あらゆる入力からあらゆる出力へ：1000+ の認識形式がローカルの convert-anything Skill に集まり、検証済みの 145 形式として出力されます。インストールは npx skills add justjavac/convert-anything">
   </picture>
 </p>
 
@@ -41,12 +41,13 @@
 ## できること
 
 - **任意の形式間の変換**：テキスト／データ、画像、音声、動画、アーカイブを相互変換。必要なら中間形式を自動でチェーンします。
-- **認識範囲**：1000+ の実際の拡張子、コーデック名、コンテナ名（ffmpeg の demuxer 名を含む）。ルーターは 135 の標準出力形式を 56 のコンバーターで実行します。
+- **認識範囲**：1000+ の実際の拡張子、コーデック名、コンテナ名（ffmpeg の demuxer 名を含む）。ルーターは 145 の標準出力形式を 63 のコンバーターで実行します。
 - **領域をまたぐ橋渡し**：テキスト → 画像／SVG／PDF（ラテン文字は選択可能）、PDF → 画像、画像 → ASCII／任意の OCR、動画 → 音声／フレーム／GIF、音声 → 波形、ディレクトリ ↔ アーカイブ。
 - **ドキュメントとテキスト**：pypdf で PDF の実際のテキストを抽出し、DOCX/XLSX/PPTX（マクロ有効・テンプレート版を含む）、ODF（ODT/ODS/ODP）、EPUB、RTF、Jupyter Notebook、FB2 からもテキストを抽出。ワークシートは CSV/TSV へ書き出し可能。SRT ↔ WebVTT、ASS/SSA、SBV、LRC の相互変換にも対応。
 - **アプリケーション形式**：SQLite テーブル、iCalendar イベント、vCard 連絡先、GPX トラック、eml/mbox メールを JSON/CSV へ書き出し。Apple plist と Java properties の相互変換、TTML/SubViewer/SAMI 字幕にも対応。
 - **GIS・フィード・開発データ**：KML/GeoJSON/WKT の幾何変換、RSS/Atom エントリとサイトマップの抽出、HAR トレースと JUnit 結果の集計、Graphviz DOT グラフや `.env` 設定の再構築に対応。
 - **生物・財務・執筆**：FASTA/FASTQ 配列、BED/GFF/GenBank 注釈と配列レコードを変換し、QIF/OFX 取引を交換。Mermaid 図と DOT、reStructuredText/Org-mode と Markdown を相互変換。
+- **運用・ML・3D・パッチ**：syslog と Apache/Nginx アクセスログを解析し、hosts ファイルを交換。Weka ARFF と LIBSVM データセットを変換し、OBJ/STL/PLY/OFF メッシュを頂点/面構造で相互変換。統一差分パッチを JSON/CSV 化。
 - **クロスプラットフォーム**：Windows / macOS / Linux で同じ動作。ffmpeg と Tesseract は PATH 外も自動探索し、システムフォント（CJK 含む）を走査し、UTF-8 入出力を強制します。
 - **失敗も明確**：「未対応」「依存関係不足」「エンコード失敗」を区別し、次の手順を提示します。
 
@@ -113,10 +114,13 @@ Skill は段階的読み込みを採用しています。Agent は最初に `SKI
 | ドキュメント | `docx` `docm` `dotx` `xlsx` `xlsm` `xltx` `pptx` `pptm` `potx` `odt` `ods` `odp` `epub` `rtf` `ipynb` `fb2` `sqlite` `eml` `mbox` `ics` `vcf` |
 | 字幕 | `srt` `vtt` `ass` `ssa` `sbv` `lrc` `ttml` `sub` `smi` |
 | 地理情報 | `gpx` `kml` `geojson` `wkt` |
-| 構造化データ | `rss` `atom` `sitemap` `har` `junit` `dot` `dotenv` `mermaid` `qif` `ofx` |
+| 構造化データ | `rss` `atom` `sitemap` `har` `junit` `dot` `dotenv` `mermaid` `qif` `ofx` `patch` |
 | 生物配列 | `fasta` `fastq` `bed` `gff` `genbank` |
 | 財務データ | `qif` `ofx` |
 | マークアップ / 図 | `rst` `org` |
+| 運用ログ | `syslog` `accesslog` `hosts` |
+| 機械学習 | `arff` `libsvm` |
+| 3D メッシュ | `obj` `stl` `ply` `off` |
 
 1000+ の入力エイリアス（例：`jpeg`、`tif`、`mk3d`、`apng`、`flac`、`docx`、
 `bashrc`、`h265`、`matroska`）はルーティング前にこれらの標準形式へ正規化されます。

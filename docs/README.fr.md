@@ -18,7 +18,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/format-conversion-cover.fr.dark.svg">
-    <img src="assets/format-conversion-cover.fr.light.svg" alt="De toute entrée vers toute sortie : plus de 1 000 formats reconnus convergent vers un Skill local convert-anything et ressortent en 135 formats vérifiés ; installez avec npx skills add justjavac/convert-anything">
+    <img src="assets/format-conversion-cover.fr.light.svg" alt="De toute entrée vers toute sortie : plus de 1 000 formats reconnus convergent vers un Skill local convert-anything et ressortent en 145 formats vérifiés ; installez avec npx skills add justjavac/convert-anything">
   </picture>
 </p>
 
@@ -41,12 +41,13 @@ Aucune syntaxe de commande, aucun paramètre ni alias de format à mémoriser. L
 ## Ce qu'il fait
 
 - **Conversion tout-format** : texte/données, images, audio, vidéo et archives, avec enchaînement automatique des formats intermédiaires si nécessaire.
-- **Portée de reconnaissance** : plus de 1 000 extensions réelles, noms de codecs et conteneurs (y compris les demuxers ffmpeg) ; le routeur conserve 135 formats de sortie canoniques exécutés par 56 convertisseurs.
+- **Portée de reconnaissance** : plus de 1 000 extensions réelles, noms de codecs et conteneurs (y compris les demuxers ffmpeg) ; le routeur conserve 145 formats de sortie canoniques exécutés par 63 convertisseurs.
 - **Ponts entre domaines** : texte → image / SVG / PDF (texte latin sélectionnable) ; PDF → image ; image → ASCII / OCR optionnel ; vidéo → audio / image / GIF ; audio → forme d'onde ; répertoire ↔ archive.
 - **Documents et texte** : extraction du texte réel des PDF avec pypdf, des DOCX/XLSX/PPTX (y compris variantes macro et modèles), ODF (ODT/ODS/ODP), EPUB, RTF, notebooks Jupyter et FB2 ; export des feuilles de calcul en CSV/TSV ; conversion SRT ↔ WebVTT, ASS/SSA, SBV et LRC.
 - **Formats applicatifs** : export des tables SQLite, événements iCalendar, contacts vCard, traces GPX et boîtes eml/mbox en JSON/CSV ; conversion des plist Apple et fichiers properties Java ; sous-titres TTML/SubViewer/SAMI.
 - **Données SIG, flux et développement** : conversion des géométries KML/GeoJSON/WKT, extraction des flux RSS/Atom et des sitemaps, résumé des traces HAR et des rapports JUnit, reconstruction de graphes Graphviz DOT et de fichiers `.env`.
 - **Bio, finance et rédaction** : conversion des lectures FASTA/FASTQ, des annotations BED/GFF/GenBank et des séquences ; échange de transactions QIF/OFX ; conversion des diagrammes Mermaid vers/depuis DOT et de reStructuredText/Org-mode vers/depuis Markdown.
+- **Exploitation, ML, 3D et patches** : analyser les journaux syslog et Apache/Nginx, échanger les fichiers hosts, convertir les jeux Weka ARFF et LIBSVM, round-tripper les maillages OBJ/STL/PLY/OFF via une structure sommets/faces et inspecter les diffs unifiés en JSON/CSV.
 - **Multiplateforme** : Windows, macOS et Linux ; ffmpeg et Tesseract sont détectés hors du PATH, les polices système (y compris CJK) sont analysées et les entrées/sorties sont forcées en UTF-8.
 - **Erreurs explicites** : distingue les formats non pris en charge, les dépendances manquantes et les échecs d'encodage, avec des conseils d'action.
 
@@ -115,10 +116,13 @@ métadonnées de `SKILL.md`, charge le corps lors du déclenchement, et ne lit
 | Document | `docx` `docm` `dotx` `xlsx` `xlsm` `xltx` `pptx` `pptm` `potx` `odt` `ods` `odp` `epub` `rtf` `ipynb` `fb2` `sqlite` `eml` `mbox` `ics` `vcf` |
 | Sous-titre | `srt` `vtt` `ass` `ssa` `sbv` `lrc` `ttml` `sub` `smi` |
 | Géospatial | `gpx` `kml` `geojson` `wkt` |
-| Données structurées | `rss` `atom` `sitemap` `har` `junit` `dot` `dotenv` `mermaid` `qif` `ofx` |
+| Données structurées | `rss` `atom` `sitemap` `har` `junit` `dot` `dotenv` `mermaid` `qif` `ofx` `patch` |
 | Bio / séquences | `fasta` `fastq` `bed` `gff` `genbank` |
 | Finance | `qif` `ofx` |
 | Balisage / schémas | `rst` `org` |
+| Exploitation | `syslog` `accesslog` `hosts` |
+| Apprentissage | `arff` `libsvm` |
+| Maillage 3D | `obj` `stl` `ply` `off` |
 
 Plus de 1 000 alias d'entrée (par exemple `jpeg`, `tif`, `mk3d`, `apng`, `flac`,
 `docx`, `bashrc`, `h265`, `matroska`) sont normalisés vers ces formats canoniques

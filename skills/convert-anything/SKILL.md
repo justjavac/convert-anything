@@ -15,7 +15,7 @@ input, plan a converter chain, execute it with the bundled local engine and
 verify the result. The CLI is an implementation detail, not the product.
 
 The engine recognizes 1000+ input format names (extensions, codec names and
-ffmpeg containers) and routes them through 135 canonical output formats using 56
+ffmpeg containers) and routes them through 145 canonical output formats using 63
 registered converters. It composes them cheapest-first, so `docx → PDF` becomes
 `docx → txt → PDF` automatically. Nothing is uploaded and no model generates
 content.
@@ -75,8 +75,10 @@ skill is already loaded, skip installation and start with `probe`.
   properties, normalize KML/GeoJSON/WKT map geometry, extract RSS/Atom feeds,
   sitemaps, HAR traces or JUnit reports, and convert Graphviz DOT or `.env`
   configuration, Mermaid diagrams, reStructuredText/Org-mode, FASTA/FASTQ
-  sequences, BED/GFF/GenBank annotations and QIF/OFX transactions, or use
-  7z / tar.bz2 / tar.xz / bz2 / xz / zst / br archives.
+  sequences, BED/GFF/GenBank annotations and QIF/OFX transactions, parse
+  syslog/access logs and hosts files, convert ARFF/LIBSVM datasets and
+  OBJ/STL/PLY/OFF meshes, inspect unified diffs, or use 7z / tar.bz2 /
+  tar.xz / bz2 / xz / zst / br archives.
 - A user asks which conversions are possible, or whether the machine is ready.
 
 Do not use for semantic generation such as speech synthesis, translation or
@@ -105,6 +107,9 @@ Treat all of the following as triggers for this skill:
 - "把 `flow.mmd` 转成 DOT，把 `README.rst` 转成 Markdown。"
 - "把 `reads.fastq` 转成 JSON，把 `regions.gff` 转成 BED 或 CSV。"
 - "把 `ledger.qif` 转成 OFX，把 `statement.ofx` 的交易导成表格。"
+- "把 `auth.log` 的 syslog 条目导成 CSV，把 `hosts` 文件转成 JSON。"
+- "把 `train.arff` 转成 CSV，把 `model.libsvm` 的特征导成表格。"
+- "把 `part.obj` 转成 PLY 或 STL，把 `fix.patch` 的改动导成 JSON。"
 - "把 `photo.png` 转成 AVIF / TGA / PPM，把 `song.wav` 转成 AC3 或 M4B。"
 
 Do not ask the user to remember command syntax or format aliases. Translate the

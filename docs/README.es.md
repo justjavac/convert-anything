@@ -18,7 +18,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/format-conversion-cover.es.dark.svg">
-    <img src="assets/format-conversion-cover.es.light.svg" alt="De cualquier entrada a cualquier salida: más de 1.000 formatos reconocidos convergen en un Skill local convert-anything y salen como 135 formatos verificados; instala con npx skills add justjavac/convert-anything">
+    <img src="assets/format-conversion-cover.es.light.svg" alt="De cualquier entrada a cualquier salida: más de 1.000 formatos reconocidos convergen en un Skill local convert-anything y salen como 145 formatos verificados; instala con npx skills add justjavac/convert-anything">
   </picture>
 </p>
 
@@ -41,12 +41,13 @@ No hay que memorizar sintaxis de comandos, parámetros ni alias de formatos. El 
 ## Qué hace
 
 - **Conversión entre cualquier formato**: texto/datos, imágenes, audio, vídeo y archivos, encadenando formatos intermedios cuando hace falta.
-- **Alcance de reconocimiento**: más de 1.000 extensiones reales, nombres de códecs y contenedores (incluidos los demuxers de ffmpeg); el enrutador conserva 135 formatos de salida canónicos ejecutados por 56 convertidores.
+- **Alcance de reconocimiento**: más de 1.000 extensiones reales, nombres de códecs y contenedores (incluidos los demuxers de ffmpeg); el enrutador conserva 145 formatos de salida canónicos ejecutados por 63 convertidores.
 - **Puentes entre dominios**: texto → imagen / SVG / PDF (texto latino seleccionable); PDF → imagen; imagen → ASCII / OCR opcional; vídeo → audio / fotograma / GIF; audio → forma de onda; directorio ↔ archivo comprimido.
 - **Documentos y texto**: extracción de texto real de PDF con pypdf, de DOCX/XLSX/PPTX (incluidas variantes con macros y plantillas), ODF (ODT/ODS/ODP), EPUB, RTF, cuadernos Jupyter y FB2; exportación de hojas de cálculo a CSV/TSV; conversión SRT ↔ WebVTT, ASS/SSA, SBV y LRC.
 - **Formatos de aplicación**: exportación de tablas SQLite, eventos iCalendar, contactos vCard, rutas GPX y buzones eml/mbox a JSON/CSV; conversión de plist de Apple y archivos properties de Java; subtítulos TTML/SubViewer/SAMI.
 - **Datos GIS, feeds y desarrollo**: conversión de geometrías KML/GeoJSON/WKT, extracción de entradas RSS/Atom y sitemaps, resumen de trazas HAR e informes JUnit, reconstrucción de grafos Graphviz DOT y archivos `.env`.
 - **Bio, finanzas y escritura**: conversión de lecturas FASTA/FASTQ, anotaciones BED/GFF/GenBank y registros de secuencia; intercambio de transacciones QIF/OFX; conversión de diagramas Mermaid a/desde DOT y de reStructuredText/Org-mode a/desde Markdown.
+- **Operaciones, ML, 3D y parches**: analizar registros syslog y de acceso Apache/Nginx, intercambiar archivos hosts, convertir conjuntos Weka ARFF y LIBSVM, round-trip de mallas OBJ/STL/PLY/OFF mediante una estructura vértices/caras e inspeccionar diffs unificados como JSON/CSV.
 - **Multiplataforma**: Windows, macOS y Linux; ffmpeg y Tesseract se localizan fuera del PATH, se analizan las fuentes del sistema (incluidas CJK) y se fuerza UTF-8 en la entrada y la salida.
 - **Errores claros**: distingue formatos no compatibles, dependencias ausentes y fallos de codificación, con sugerencias de siguiente paso.
 
@@ -115,10 +116,13 @@ falta formatos o recetas concretos.
 | Documento | `docx` `docm` `dotx` `xlsx` `xlsm` `xltx` `pptx` `pptm` `potx` `odt` `ods` `odp` `epub` `rtf` `ipynb` `fb2` `sqlite` `eml` `mbox` `ics` `vcf` |
 | Subtítulo | `srt` `vtt` `ass` `ssa` `sbv` `lrc` `ttml` `sub` `smi` |
 | Geoespacial | `gpx` `kml` `geojson` `wkt` |
-| Datos estructurados | `rss` `atom` `sitemap` `har` `junit` `dot` `dotenv` `mermaid` `qif` `ofx` |
+| Datos estructurados | `rss` `atom` `sitemap` `har` `junit` `dot` `dotenv` `mermaid` `qif` `ofx` `patch` |
 | Bio / secuencias | `fasta` `fastq` `bed` `gff` `genbank` |
 | Finanzas | `qif` `ofx` |
 | Markup / diagramas | `rst` `org` |
+| Operaciones | `syslog` `accesslog` `hosts` |
+| Aprendizaje | `arff` `libsvm` |
+| Malla 3D | `obj` `stl` `ply` `off` |
 
 Más de 1.000 alias de entrada (por ejemplo `jpeg`, `tif`, `mk3d`, `apng`, `flac`,
 `docx`, `bashrc`, `h265`, `matroska`) se normalizan a estos formatos canónicos antes

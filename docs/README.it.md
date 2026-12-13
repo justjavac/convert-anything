@@ -18,7 +18,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/format-conversion-cover.it.dark.svg">
-    <img src="assets/format-conversion-cover.it.light.svg" alt="Da qualsiasi input a qualsiasi output: 1.000+ formati riconosciuti confluiscono in uno Skill locale convert-anything e diventano 135 formati verificati; installa con npx skills add justjavac/convert-anything">
+    <img src="assets/format-conversion-cover.it.light.svg" alt="Da qualsiasi input a qualsiasi output: 1.000+ formati riconosciuti confluiscono in uno Skill locale convert-anything e diventano 145 formati verificati; installa con npx skills add justjavac/convert-anything">
   </picture>
 </p>
 
@@ -41,12 +41,13 @@ Nessuna sintassi di comandi, parametri o alias di formati da ricordare. L'Agent 
 ## Cosa fa
 
 - **Conversione da qualsiasi formato a qualsiasi formato**: testo/dati, immagini, audio, video e archivi, con concatenazione automatica di formati intermedi quando serve.
-- **Ambito di riconoscimento**: 1.000+ estensioni reali, nomi di codec e formati contenitore (inclusi i demuxer ffmpeg); il router mantiene 135 formati di output canonici eseguiti da 56 convertitori.
+- **Ambito di riconoscimento**: 1.000+ estensioni reali, nomi di codec e formati contenitore (inclusi i demuxer ffmpeg); il router mantiene 145 formati di output canonici eseguiti da 63 convertitori.
 - **Ponti tra domini**: testo → immagine / SVG / PDF (testo latino selezionabile); PDF → immagine; immagine → ASCII / OCR opzionale; video → audio / fotogramma / GIF; audio → forma d'onda; directory ↔ archivio.
 - **Documenti e testo**: estrazione del testo reale dai PDF con pypdf, da DOCX/XLSX/PPTX (incluse varianti macro e modelli), ODF (ODT/ODS/ODP), EPUB, RTF, notebook Jupyter e FB2; esportazione dei fogli di calcolo in CSV/TSV; conversione SRT ↔ WebVTT, ASS/SSA, SBV e LRC.
 - **Formati applicativi**: esportazione di tabelle SQLite, eventi iCalendar, contatti vCard, tracce GPX e cassette eml/mbox in JSON/CSV; conversione di plist Apple e file properties Java; sottotitoli TTML/SubViewer/SAMI.
 - **Dati GIS, feed e sviluppo**: conversione di geometrie KML/GeoJSON/WKT, estrazione di voci RSS/Atom e sitemap, riepilogo di tracce HAR e report JUnit, ricostruzione di grafi Graphviz DOT e file `.env`.
 - **Bio, finanza e scrittura**: conversione di letture FASTA/FASTQ, annotazioni BED/GFF/GenBank e record di sequenza; scambio di transazioni QIF/OFX; conversione di diagrammi Mermaid da/a DOT e di reStructuredText/Org-mode da/a Markdown.
+- **Operazioni, ML, 3D e patch**: analizzare i log syslog e Apache/Nginx, scambiare file hosts, convertire dataset Weka ARFF e LIBSVM, fare round-trip di mesh OBJ/STL/PLY/OFF tramite una struttura vertici/facce e ispezionare le diff unificate come JSON/CSV.
 - **Multipiattaforma**: Windows, macOS e Linux; ffmpeg e Tesseract vengono cercati anche fuori dal PATH, i font di sistema (CJK inclusi) sono analizzati e l'I/O è forzato in UTF-8.
 - **Errori chiari**: distingue formati non supportati, dipendenze mancanti e errori di codifica, con indicazioni sul da fare.
 
@@ -115,10 +116,13 @@ formati o ricette specifici.
 | Documento | `docx` `docm` `dotx` `xlsx` `xlsm` `xltx` `pptx` `pptm` `potx` `odt` `ods` `odp` `epub` `rtf` `ipynb` `fb2` `sqlite` `eml` `mbox` `ics` `vcf` |
 | Sottotitolo | `srt` `vtt` `ass` `ssa` `sbv` `lrc` `ttml` `sub` `smi` |
 | Geospaziale | `gpx` `kml` `geojson` `wkt` |
-| Dati strutturati | `rss` `atom` `sitemap` `har` `junit` `dot` `dotenv` `mermaid` `qif` `ofx` |
+| Dati strutturati | `rss` `atom` `sitemap` `har` `junit` `dot` `dotenv` `mermaid` `qif` `ofx` `patch` |
 | Bio / sequenze | `fasta` `fastq` `bed` `gff` `genbank` |
 | Finanza | `qif` `ofx` |
 | Markup / diagrammi | `rst` `org` |
+| Operazioni | `syslog` `accesslog` `hosts` |
+| Apprendimento | `arff` `libsvm` |
+| Mesh 3D | `obj` `stl` `ply` `off` |
 
 1.000+ alias di input (per esempio `jpeg`, `tif`, `mk3d`, `apng`, `flac`, `docx`,
 `bashrc`, `h265`, `matroska`) vengono normalizzati a questi formati canonici prima

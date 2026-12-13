@@ -1,6 +1,6 @@
 # Supported formats and options
 
-The routing graph uses 135 canonical output formats and 56 registered converters.
+The routing graph uses 145 canonical output formats and 63 registered converters.
 Recognition accepts 1000+ input names: real extensions, codec names and ffmpeg
 container names from `alias_data.py`. Every alias is normalized to a canonical
 format before routing, and a canonical name always wins over an alias, so
@@ -18,9 +18,12 @@ format before routing, and a canonical name always wins over an alias, so
 | document | `docx` `docm` `dotx` `xlsx` `xlsm` `xltx` `pptx` `pptm` `potx` `odt` `ods` `odp` `epub` `rtf` `ipynb` `fb2` `sqlite` `eml` `mbox` `ics` `vcf` |
 | subtitle | `srt` `vtt` `ass` `ssa` `sbv` `lrc` `ttml` `sub` `smi` |
 | geospatial | `gpx` `kml` `geojson` `wkt` |
-| structured | `rss` `atom` `sitemap` `har` `junit` `dot` `dotenv` `mermaid` `qif` `ofx` |
+| structured | `rss` `atom` `sitemap` `har` `junit` `dot` `dotenv` `mermaid` `qif` `ofx` `patch` |
 | bio | `fasta` `fastq` `bed` `gff` `genbank` |
 | markup | `rst` `org` |
+| ops | `syslog` `accesslog` `hosts` |
+| ml | `arff` `libsvm` |
+| mesh | `obj` `stl` `ply` `off` |
 
 Aliases: `jpeg → jpg`, `tif → tiff`, `htm → html`, `yml → yaml`, `tgz → tar.gz`,
 `tbz2 → tar.bz2`, `txz → tar.xz`, `aif → aiff`. Office/ODF/EPUB names
@@ -87,6 +90,13 @@ magic bytes second; an explicit `--from` always wins.
 | ofx-convert | OFX ↔ json/csv/tsv; QIF → OFX | xml.etree |
 | rst-convert | RST ↔ Markdown/Org/txt | Python standard library |
 | org-convert | Org-mode ↔ Markdown/RST/txt | Python standard library |
+| syslog-convert | syslog ↔ json/csv/tsv | Python standard library |
+| accesslog-convert | Apache/Nginx combined log ↔ json/csv/tsv | Python standard library |
+| hosts-convert | hosts file ↔ json/csv/tsv | Python standard library |
+| arff-convert | Weka ARFF ↔ json/csv/tsv; LIBSVM → ARFF | Python standard library |
+| libsvm-convert | LIBSVM ↔ json/csv/tsv; ARFF → LIBSVM | Python standard library |
+| mesh-convert | OBJ/STL/PLY/OFF ↔ json/csv via vertices/faces | Python standard library |
+| patch-convert | unified diff ↔ json/csv/tsv | Python standard library |
 
 ## Common routes
 
@@ -111,6 +121,10 @@ magic bytes second; an explicit `--from` always wins.
 - `qif ↔ ofx/json/csv`, `ofx ↔ json/csv`: personal-finance transaction exchange.
 - `mermaid ↔ dot` keeps the flowchart direction (`rankdir`/`flowchart LR`).
 - `rst ↔ md ↔ org`: structural markup conversion (headings, emphasis, code).
+- `syslog → json/csv`, `access.log → json`, `hosts → json/csv`: operations data.
+- `arff ↔ json/csv`, `libsvm → json/csv`, `arff → libsvm`: dataset exchange.
+- `obj → ply/off/stl`, `stl → obj`, `mesh → json/csv`: 3D mesh round-trip.
+- `patch → json/csv`, `json → patch`: unified diff inspection and rebuild.
 - `txt → zst / br` and back: modern single-file compression (optional deps).
 - `png → xbm`, `png → eps`: Pillow image encoders (EPS is output-only; reading
   arbitrary PostScript needs Ghostscript, so no `eps → ...` route is advertised).
@@ -240,4 +254,17 @@ by converters that do not use them.
   state diagrams are detected but reduced to their edge list. RST/Org↔Markdown
   conversion is structural (headings, emphasis, fenced code), not a full
   reStructuredText or Org parser.
+- Syslog keeps RFC 3164/5424 priority, facility, severity, host, tag and PID;
+  messages without a `<PRI>` marker are preserved as plain text. Access logs
+  parse the Apache/Nginx combined format; hosts files keep address + names.
+- ARFF keeps relation, attribute declarations and `@DATA` rows (`?` maps to
+  null); numeric CSV/TSV data infers REAL attributes. LIBSVM stores sparse
+  `index:value` features; features are flattened to `f<index>` columns for
+  tabular output.
+- Mesh converters handle ASCII OBJ/PLY/STL and OFF only (binary STL/PLY are
+  rejected). Meshes normalize to vertices + face index lists; normals, UVs,
+  materials and PLY extra properties are not preserved. STL requires triangle
+  faces. Use `mesh → csv` for a `kind,a,b,c` row per vertex/face.
+- Unified diffs keep file headers, hunk ranges and line marks; extended headers
+  (`index`, `new file`, `diff`) are dropped. Round-trip preserves the hunks.
 - Cross-domain conversions can be lossy; the CLI reports the chain used.

@@ -18,7 +18,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/format-conversion-cover.de.dark.svg">
-    <img src="assets/format-conversion-cover.de.light.svg" alt="Von beliebigen Eingaben zu beliebigen Ausgaben: 1.000+ erkannte Formate laufen in einem lokalen convert-anything Skill zusammen und werden als 135 verifizierte Formate ausgegeben; installieren mit npx skills add justjavac/convert-anything">
+    <img src="assets/format-conversion-cover.de.light.svg" alt="Von beliebigen Eingaben zu beliebigen Ausgaben: 1.000+ erkannte Formate laufen in einem lokalen convert-anything Skill zusammen und werden als 145 verifizierte Formate ausgegeben; installieren mit npx skills add justjavac/convert-anything">
   </picture>
 </p>
 
@@ -41,12 +41,13 @@ Keine Befehlssyntax, Parameter oder Format-Aliase nötig. Der Agent erkennt die 
 ## Was es leistet
 
 - **Konvertierung zwischen beliebigen Formaten**: Text/Daten, Bilder, Audio, Video und Archive, bei Bedarf mit automatisch verketteten Zwischenformaten.
-- **Erkennungsumfang**: 1.000+ echte Dateiendungen, Codec-Namen und Container-Formate (einschließlich ffmpeg-Demuxer-Namen); der Router behält 135 kanonische Ausgabeformate, ausgeführt von 56 Konvertern.
+- **Erkennungsumfang**: 1.000+ echte Dateiendungen, Codec-Namen und Container-Formate (einschließlich ffmpeg-Demuxer-Namen); der Router behält 145 kanonische Ausgabeformate, ausgeführt von 63 Konvertern.
 - **Brücken zwischen Bereichen**: Text → Bild / SVG / PDF (lateinischer Text selektierbar); PDF → Bild; Bild → ASCII / optionales OCR; Video → Audio / Frame / GIF; Audio → Wellenform; Verzeichnis ↔ Archiv.
 - **Dokumente und Text**: echter PDF-Text über pypdf, Text aus DOCX/XLSX/PPTX (auch Makro- und Vorlagenvarianten), ODF (ODT/ODS/ODP), EPUB, RTF, Jupyter-Notebooks und FB2, Export von Arbeitsblättern nach CSV/TSV, SRT ↔ WebVTT, ASS/SSA, SBV und LRC.
 - **Anwendungsformate**: Export von SQLite-Tabellen, iCalendar-Terminen, vCard-Kontakten, GPX-Tracks und eml/mbox-Postfächern nach JSON/CSV; Konvertierung von Apple-plist und Java-properties; TTML-/SubViewer-/SAMI-Untertitel.
 - **GIS-, Feed- und Entwicklungsdaten**: Konvertierung von KML-/GeoJSON-/WKT-Geometrien, Extraktion von RSS/Atom-Einträgen und Sitemaps, Zusammenfassung von HAR-Traces und JUnit-Berichten, Rekonstruktion von Graphviz-DOT-Graphen und `.env`-Dateien.
 - **Bio, Finanzen und Schreiben**: FASTA/FASTQ-Reads, BED/GFF/GenBank-Annotationen und Sequenzdatensätze konvertieren, QIF/OFX-Transaktionen austauschen, Mermaid-Diagramme mit DOT und reStructuredText/Org-mode mit Markdown umwandeln.
+- **Betrieb, ML, 3D und Patches**: syslog- und Apache/Nginx-Zugriffsprotokolle parsen, hosts-Dateien austauschen, Weka-ARFF- und LIBSVM-Datensätze konvertieren, OBJ/STL/PLY/OFF-Meshes über eine Vertex/Face-Struktur umwandeln und Unified Diffs als JSON/CSV inspizieren.
 - **Plattformübergreifend**: Windows, macOS und Linux; ffmpeg und Tesseract werden auch außerhalb des PATH gefunden, Systemschriften (inkl. CJK) durchsucht und Ein-/Ausgaben auf UTF-8 festgelegt.
 - **Klare Fehler**: unterscheidet nicht unterstützte Formate, fehlende Abhängigkeiten und Kodierungsfehler – jeweils mit nächstem Schritt.
 
@@ -114,10 +115,13 @@ Skills nutzen progressives Laden: Der Agent sieht zuerst nur die Metadaten von
 | Dokument | `docx` `docm` `dotx` `xlsx` `xlsm` `xltx` `pptx` `pptm` `potx` `odt` `ods` `odp` `epub` `rtf` `ipynb` `fb2` `sqlite` `eml` `mbox` `ics` `vcf` |
 | Untertitel | `srt` `vtt` `ass` `ssa` `sbv` `lrc` `ttml` `sub` `smi` |
 | Geospatial | `gpx` `kml` `geojson` `wkt` |
-| Strukturierte Daten | `rss` `atom` `sitemap` `har` `junit` `dot` `dotenv` `mermaid` `qif` `ofx` |
+| Strukturierte Daten | `rss` `atom` `sitemap` `har` `junit` `dot` `dotenv` `mermaid` `qif` `ofx` `patch` |
 | Bio / Sequenzen | `fasta` `fastq` `bed` `gff` `genbank` |
 | Finanzen | `qif` `ofx` |
 | Markup / Diagramme | `rst` `org` |
+| Betrieb | `syslog` `accesslog` `hosts` |
+| Maschinelles Lernen | `arff` `libsvm` |
+| 3D-Mesh | `obj` `stl` `ply` `off` |
 
 1.000+ Eingabe-Aliase (z. B. `jpeg`, `tif`, `mk3d`, `apng`, `flac`, `docx`,
 `bashrc`, `h265`, `matroska`) werden vor dem Routing auf diese kanonischen
