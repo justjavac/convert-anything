@@ -389,6 +389,26 @@ _CANONICAL_EXTENSIONS: dict[str, tuple[str, ...]] = {
     "br": ("br", "brotli"),
     "eps": ("eps", "epsi", "epsf"),
     "xbm": ("xbm",),
+    "plist": ("plist", "bplist"),
+    "properties": ("properties", "props"),
+    "sqlite": ("sqlite", "sqlite3", "db", "db3", "s3db"),
+    "eml": ("eml", "emlx"),
+    "mbox": ("mbox", "mbx"),
+    "ics": ("ics", "ical", "ifb"),
+    "vcf": ("vcf", "vcard"),
+    "gpx": ("gpx", "gpx1", "gpx2"),
+    "sub": ("sub", "subviewer"),
+    "smi": ("smi", "sami", "smil"),
+    "kml": ("kml", "kmlxml"),
+    "geojson": ("geojson", "geo.json"),
+    "wkt": ("wkt", "ewkt"),
+    "rss": ("rss", "rss2", "rss1"),
+    "atom": ("atom", "atom1"),
+    "sitemap": ("sitemap", "sitemapxml"),
+    "har": ("har", "harfile"),
+    "junit": ("junit", "junitxml"),
+    "dot": ("dot", "gv", "graphviz"),
+    "dotenv": ("dotenv", "env"),
 }
 for _canonical, _tokens in _CANONICAL_EXTENSIONS.items():
     for _token in _tokens:
@@ -793,5 +813,9 @@ for _canonical in (
     "docx", "xlsx", "pptx", "odt", "epub", "rtf", "ipynb", "fb2",
     "srt", "vtt", "ass", "ssa", "sbv", "lrc",
     "jsonl", "toml", "ttml", "zst", "br", "eps", "xbm",
+    "plist", "properties", "sqlite", "eml", "mbox", "ics", "vcf",
+    "gpx", "sub", "smi",
+    "kml", "geojson", "wkt", "rss", "atom", "sitemap",
+    "har", "junit", "dot", "dotenv",
 ):
     EXTENSION_ALIASES[_canonical] = _canonical

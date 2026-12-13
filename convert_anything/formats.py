@@ -26,6 +26,7 @@ GROUPS: dict[str, set[str]] = {
     "text": {
         "txt", "md", "html", "xml", "json", "csv", "tsv", "yaml",
         "base64", "hex", "url", "log", "ini", "jsonl", "toml",
+        "plist", "properties",
     },
     "image": {
         "png", "jpg", "webp", "bmp", "gif", "tiff", "ico", "svg", "pdf",
@@ -47,8 +48,13 @@ GROUPS: dict[str, set[str]] = {
     "document": {
         "docx", "docm", "dotx", "xlsx", "xlsm", "xltx", "pptx", "pptm",
         "potx", "odt", "ods", "odp", "epub", "rtf", "ipynb", "fb2",
+        "sqlite", "eml", "mbox", "ics", "vcf",
     },
-    "subtitle": {"srt", "vtt", "ass", "ssa", "sbv", "lrc", "ttml"},
+    "subtitle": {"srt", "vtt", "ass", "ssa", "sbv", "lrc", "ttml", "sub", "smi"},
+    "geospatial": {"gpx", "kml", "geojson", "wkt"},
+    "structured": {
+        "rss", "atom", "sitemap", "har", "junit", "dot", "dotenv",
+    },
 }
 
 ALL_FORMATS: frozenset[str] = frozenset(
@@ -66,8 +72,13 @@ ENGINE_BY_GROUP: dict[str, str] = {
     "audio": "ffmpeg",
     "video": "ffmpeg",
     "archive": "Python standard library / zstandard / brotli / py7zr",
-    "document": "Python standard library (OOXML / ODF / EPUB / RTF / notebook)",
+    "document": (
+        "Python standard library (OOXML / ODF / EPUB / RTF / notebook / "
+        "sqlite3 / email / mailbox)"
+    ),
     "subtitle": "Python standard library",
+    "geospatial": "Python standard library (xml.etree / json)",
+    "structured": "Python standard library (xml.etree / json / config parsers)",
 }
 
 _MAGIC: list[tuple[bytes, str]] = [
@@ -88,6 +99,8 @@ _MAGIC: list[tuple[bytes, str]] = [
     (b"BZh", "bz2"),
     (b"\xfd7zXZ\x00", "xz"),
     (b"\x28\xb5\x2f\xfd", "zst"),  # Zstandard frame magic
+    (b"SQLite format 3\x00", "sqlite"),
+    (b"bplist00", "plist"),  # Apple binary property list
     (b"\x00\x00\x00\x0cjP  \r\n\x87\n", "jp2"),
     (b"qoif", "qoi"),
     (b"DDS ", "dds"),
@@ -204,6 +217,49 @@ def sniff(path: str | Path) -> str | None:
         return "pcx"
     if head[:2] in {b"\x01\xda", b"\xda\x01"}:
         return "sgi"
+    # Text-based application containers with stable opening tokens.
+    text_head = head[:200].lstrip().upper()
+    if text_head.startswith(b"BEGIN:VCALENDAR"):
+        return "ics"
+    if text_head.startswith(b"BEGIN:VCARD"):
+        return "vcf"
+    if text_head.startswith(b"<?XML") and b"<!DOCTYPE PLIST" in head[:400].upper():
+        return "plist"
+    # XML-based application formats. KML/RSS/Atom/Sitemap/JUnit all have a
+    # distinctive root element, so they can be separated without a namespace
+    # parser or an external dependency.
+    xml_head = head[:400].upper()
+    if b"<KML" in xml_head:
+        return "kml"
+    if b"<RSS" in xml_head or b"<RDF:RDF" in xml_head:
+        return "rss"
+    if b"<FEED" in xml_head and b"ATOM" in xml_head:
+        return "atom"
+    if b"<URLSET" in xml_head:
+        return "sitemap"
+    if b"<TESTSUITE" in xml_head:
+        return "junit"
+    # JSON-based application formats.
+    json_head = head[:400].upper()
+    if b'"LOG"' in json_head and b'"ENTRIES"' in json_head:
+        return "har"
+    geo_tokens = (
+        b'"FEATURECOLLECTION"', b'"FEATURE"', b'"POINT"', b'"LINESTRING"',
+        b'"POLYGON"', b'"MULTIPOINT"', b'"MULTILINESTRING"', b'"MULTIPOLYGON"',
+    )
+    if b'"TYPE"' in json_head and any(token in json_head for token in geo_tokens):
+        return "geojson"
+    # OGC Well-Known Text geometry. Both "POINT(1 2)" and "POINT (1 2)" occur
+    # in the wild, so compare a whitespace-free prefix.
+    compact_head = text_head.replace(b" ", b"")
+    for token in (
+        b"POINT(", b"LINESTRING(", b"POLYGON(", b"MULTIPOINT(",
+        b"MULTILINESTRING(", b"MULTIPOLYGON(", b"GEOMETRYCOLLECTION(", b"SRID=",
+    ):
+        if compact_head.startswith(token):
+            return "wkt"
+    if text_head.startswith(b"DIGRAPH") or text_head.startswith(b"GRAPH"):
+        return "dot"
     if (
         head[:1] == b"\x0a"
         and head[1:2] in {b"\x00", b"\x02", b"\x03", b"\x04", b"\x05"}
@@ -226,6 +282,14 @@ def detect(path: str | Path, hint: str | None = None) -> str:
         return "dir"
     ext = suffix_of(path)
     if ext in ALL_FORMATS:
+        # Generic container suffixes hide the application format inside them:
+        # sitemap.xml, trace.har.json and places.geojson.json are common. When
+        # a specific container is detectable from content, prefer it over the
+        # generic suffix; an explicit hint still wins above all.
+        if ext in {"xml", "json", "txt"}:
+            guessed = sniff(path)
+            if guessed and guessed in ALL_FORMATS and guessed != ext:
+                return guessed
         return ext
     guessed = sniff(path)
     return guessed if guessed and guessed in ALL_FORMATS else ext or "txt"

@@ -941,5 +941,368 @@ class ConversionTests(unittest.TestCase):
         )
 
 
+class ApplicationFormatTests(unittest.TestCase):
+    """Formats emitted by concrete software ecosystems."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.work = Path(self.tmp.name)
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def test_plist_conversion_and_sniffing(self) -> None:
+        from convert_anything.formats import sniff
+
+        source = self.work / "settings.json"
+        payload = {"Name": "Demo", "Enabled": True, "items": [{"id": 1}]}
+        source.write_text(json.dumps(payload), encoding="utf-8")
+
+        plist_path = convert(source, self.work / "settings.plist").target
+        self.assertTrue(plist_path.read_bytes().startswith(b"<?xml"))
+        self.assertEqual(sniff(plist_path), "plist")
+        restored = convert(plist_path, self.work / "restored.json").target
+        self.assertEqual(json.loads(restored.read_text(encoding="utf-8")), payload)
+
+        binary = convert(
+            source, self.work / "settings.bin.plist", options={"binary": "1"}
+        ).target
+        self.assertEqual(sniff(binary), "plist")
+        self.assertEqual(
+            json.loads(convert(binary, self.work / "from-binary.json").target.read_text(encoding="utf-8")),
+            payload,
+        )
+
+    def test_java_properties_conversion(self) -> None:
+        source = self.work / "app.properties"
+        source.write_text(
+            "# comment\napp.name=Demo\napp.label=Hello\\ World\napp.path=C\\:\\\\tmp\n",
+            encoding="utf-8",
+        )
+        data = convert(source, self.work / "app.json").target
+        values = json.loads(data.read_text(encoding="utf-8"))
+        self.assertEqual(values["app.name"], "Demo")
+        self.assertEqual(values["app.label"], "Hello World")
+
+        back = convert(data, self.work / "back.properties").target
+        self.assertIn("app.name=Demo", back.read_text(encoding="utf-8"))
+
+    def test_calendar_and_contact_conversion(self) -> None:
+        from convert_anything.formats import sniff
+
+        ics = self.work / "events.ics"
+        ics.write_bytes(
+            b"BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\n"
+            b"SUMMARY:Meeting\r\nDTSTART:20261210T090000Z\r\n"
+            b"END:VEVENT\r\nEND:VCALENDAR\r\n"
+        )
+        self.assertEqual(sniff(ics), "ics")
+        rows = json.loads(convert(ics, self.work / "events.json").target.read_text(encoding="utf-8"))
+        self.assertEqual(rows[0]["summary"], "Meeting")
+        self.assertIn("Meeting", convert(ics, self.work / "events.md").target.read_text(encoding="utf-8"))
+
+        vcf = self.work / "contacts.vcf"
+        vcf.write_bytes(
+            b"BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Alice\r\n"
+            b"EMAIL:alice@example.com\r\nEND:VCARD\r\n"
+        )
+        self.assertEqual(sniff(vcf), "vcf")
+        csv_path = convert(vcf, self.work / "contacts.csv").target
+        self.assertIn("alice@example.com", csv_path.read_text(encoding="utf-8"))
+
+    def test_gpx_conversion(self) -> None:
+        source = self.work / "track.gpx"
+        source.write_text(
+            '<gpx version="1.1" creator="test" '
+            'xmlns="http://www.topografix.com/GPX/1/1">'
+            '<trk><trkseg><trkpt lat="1.5" lon="2.5">'
+            "<ele>10</ele><name>A</name></trkpt></trkseg></trk></gpx>",
+            encoding="utf-8",
+        )
+        data = convert(source, self.work / "track.json").target
+        point = json.loads(data.read_text(encoding="utf-8"))[0]
+        self.assertEqual((point["lat"], point["lon"]), ("1.5", "2.5"))
+        restored = convert(data, self.work / "restored.gpx").target
+        self.assertIn("<trkpt", restored.read_text(encoding="utf-8"))
+
+    def test_sqlite_conversion(self) -> None:
+        import sqlite3
+
+        from convert_anything.formats import sniff
+
+        source = self.work / "people.sqlite"
+        connection = sqlite3.connect(source)
+        connection.execute("CREATE TABLE people (name TEXT, age INTEGER)")
+        connection.executemany(
+            "INSERT INTO people VALUES (?,?)", [("Alice", 30), ("Bob", 25)]
+        )
+        connection.commit()
+        connection.close()
+        self.assertEqual(sniff(source), "sqlite")
+
+        data = convert(source, self.work / "people.json").target
+        self.assertEqual(json.loads(data.read_text(encoding="utf-8"))["people"][1]["name"], "Bob")
+        csv_path = convert(source, self.work / "people.csv").target
+        self.assertIn("Alice,30", csv_path.read_text(encoding="utf-8"))
+        rebuilt = convert(data, self.work / "rebuilt.sqlite").target
+        self.assertEqual(sniff(rebuilt), "sqlite")
+
+    def test_email_and_mailbox_conversion(self) -> None:
+        source = self.work / "mail.eml"
+        source.write_bytes(
+            b"From: a@example.com\r\nTo: b@example.com\r\nSubject: Hello\r\n\r\nBody text\r\n"
+        )
+        data = convert(source, self.work / "mail.json").target
+        parsed = json.loads(data.read_text(encoding="utf-8"))
+        self.assertEqual(parsed["subject"], "Hello")
+        self.assertIn("Body text", parsed["body"])
+        markdown = convert(source, self.work / "mail.md").target
+        self.assertIn("**Subject: Hello**", markdown.read_text(encoding="utf-8"))
+        rebuilt = convert(data, self.work / "rebuilt.eml").target
+        self.assertIn(b"Subject: Hello", rebuilt.read_bytes())
+
+        mailbox = self.work / "archive.mbox"
+        mailbox.write_bytes(
+            b"From a@example.com Mon Dec  9 10:00:00 2024\nFrom: a@example.com\n"
+            b"Subject: One\n\nFirst body\n\n"
+            b"From b@example.com Mon Dec  9 11:00:00 2024\nFrom: b@example.com\n"
+            b"Subject: Two\n\nSecond body\n"
+        )
+        rows = json.loads(convert(mailbox, self.work / "archive.json").target.read_text(encoding="utf-8"))
+        self.assertEqual([row["subject"] for row in rows], ["One", "Two"])
+        rebuilt_box = convert(self.work / "archive.json", self.work / "rebuilt.mbox").target
+        self.assertIn("Subject: One", rebuilt_box.read_text(encoding="utf-8"))
+
+    def test_subviewer_and_sami_roundtrip(self) -> None:
+        source = self.work / "sample.srt"
+        source.write_text(
+            "1\n00:00:01,000 --> 00:00:03,000\nHello\n\n"
+            "2\n00:00:04,000 --> 00:00:06,000\nWorld\n",
+            encoding="utf-8",
+        )
+        sub = convert(source, self.work / "sample.sub").target
+        markup = sub.read_text(encoding="utf-8")
+        self.assertIn("[00:00:01.00,00:00:03.00]", markup)
+
+        smi = convert(source, self.work / "sample.smi").target
+        self.assertIn("<SYNC Start=1000>", smi.read_text(encoding="utf-8"))
+        restored = convert(smi, self.work / "restored.vtt").target
+        self.assertIn("00:00:01.000 --> 00:00:03.000", restored.read_text(encoding="utf-8"))
+        self.assertIn(
+            "00:00:01,000 --> 00:00:03,000",
+            convert(sub, self.work / "restored.srt").target.read_text(encoding="utf-8"),
+        )
+
+    def test_new_application_pairs_are_routable(self) -> None:
+        for source, target in (
+            ("plist", "json"), ("json", "plist"),
+            ("properties", "yaml"), ("ics", "csv"),
+            ("vcf", "json"), ("gpx", "csv"),
+            ("sqlite", "json"), ("eml", "md"),
+            ("mbox", "json"), ("srt", "sub"),
+            ("sub", "smi"), ("smi", "srt"),
+        ):
+            with self.subTest(source=source, target=target):
+                self.assertTrue(find_route(source, target))
+
+
+class GeoWebFormatTests(unittest.TestCase):
+    """GIS data, web feeds and developer toolchain formats."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.work = Path(self.tmp.name)
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def test_kml_to_structured_formats(self) -> None:
+        from convert_anything.formats import sniff
+
+        source = self.work / "places.kml"
+        source.write_text(
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<kml xmlns="http://www.opengis.net/kml/2.2"><Document>'
+            "<Placemark><name>Cafe</name><description>Near park</description>"
+            "<Point><coordinates>121.5,25.1,0</coordinates></Point>"
+            "</Placemark></Document></kml>",
+            encoding="utf-8",
+        )
+        self.assertEqual(sniff(source), "kml")
+        data = convert(source, self.work / "places.json").target
+        rows = json.loads(data.read_text(encoding="utf-8"))
+        self.assertEqual((rows[0]["lon"], rows[0]["lat"]), (121.5, 25.1))
+        self.assertIn("Cafe", convert(source, self.work / "places.csv").target.read_text(encoding="utf-8"))
+
+        geojson = convert(source, self.work / "places.geojson").target
+        features = json.loads(geojson.read_text(encoding="utf-8"))["features"]
+        self.assertEqual(features[0]["geometry"]["coordinates"], [121.5, 25.1])
+        restored = convert(geojson, self.work / "back.kml").target
+        self.assertIn("<name>Cafe</name>", restored.read_text(encoding="utf-8"))
+
+    def test_geojson_wkt_and_csv_roundtrip(self) -> None:
+        from convert_anything.formats import sniff
+
+        source = self.work / "points.geojson"
+        source.write_text(
+            json.dumps(
+                {
+                    "type": "FeatureCollection",
+                    "features": [
+                        {
+                            "type": "Feature",
+                            "properties": {"name": "A"},
+                            "geometry": {"type": "Point", "coordinates": [10.0, 20.0]},
+                        }
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+        self.assertEqual(sniff(source), "geojson")
+        wkt = convert(source, self.work / "points.wkt").target
+        self.assertEqual(wkt.read_text(encoding="utf-8").strip(), "POINT (10.0 20.0)")
+        restored = convert(wkt, self.work / "from-wkt.geojson").target
+        self.assertEqual(
+            json.loads(restored.read_text(encoding="utf-8"))["features"][0]["geometry"]["coordinates"],
+            [10.0, 20.0],
+        )
+        self.assertIn("A,Point,POINT (10.0 20.0)", convert(source, self.work / "points.csv").target.read_text(encoding="utf-8"))
+
+    def test_wkt_sniffing_and_parsing(self) -> None:
+        from convert_anything.formats import sniff
+
+        source = self.work / "shapes.wkt"
+        source.write_text("LINESTRING (1 2, 3 4)\nPOINT (5 6)\n", encoding="utf-8")
+        self.assertEqual(sniff(source), "wkt")
+        rows = json.loads(convert(source, self.work / "shapes.json").target.read_text(encoding="utf-8"))
+        self.assertEqual([row["geometry"] for row in rows], ["LINESTRING", "POINT"])
+        self.assertEqual(
+            convert(self.work / "shapes.json", self.work / "back.wkt").target.read_text(encoding="utf-8").splitlines()[0],
+            "LINESTRING (1 2, 3 4)",
+        )
+
+    def test_rss_and_atom_extraction(self) -> None:
+        from convert_anything.formats import sniff
+
+        rss = self.work / "feed.rss"
+        rss.write_text(
+            '<rss version="2.0"><channel><title>News</title>'
+            "<item><title>First</title><link>https://example.com/1</link>"
+            "<description>Hello &lt;b&gt;world&lt;/b&gt;</description></item>"
+            "</channel></rss>",
+            encoding="utf-8",
+        )
+        self.assertEqual(sniff(rss), "rss")
+        rows = json.loads(convert(rss, self.work / "feed.json").target.read_text(encoding="utf-8"))
+        self.assertEqual(rows[0]["description"], "Hello world")
+        self.assertIn("https://example.com/1", convert(rss, self.work / "feed.md").target.read_text(encoding="utf-8"))
+
+        atom = self.work / "feed.atom"
+        atom.write_text(
+            '<feed xmlns="http://www.w3.org/2005/Atom"><title>Log</title>'
+            '<entry><title>Entry</title><link href="https://example.com/e"/>'
+            "<summary>Summary</summary></entry></feed>",
+            encoding="utf-8",
+        )
+        self.assertEqual(sniff(atom), "atom")
+        self.assertIn("Entry", convert(atom, self.work / "atom.csv").target.read_text(encoding="utf-8"))
+
+    def test_sitemap_generic_xml_suffix_is_refined(self) -> None:
+        from convert_anything.formats import detect, sniff
+
+        source = self.work / "sitemap.xml"
+        source.write_text(
+            '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+            "<url><loc>https://example.com/</loc><lastmod>2026-12-01</lastmod></url>"
+            "</urlset>",
+            encoding="utf-8",
+        )
+        self.assertEqual(sniff(source), "sitemap")
+        self.assertEqual(detect(source), "sitemap")
+        rows = json.loads(convert(source, self.work / "urls.json").target.read_text(encoding="utf-8"))
+        self.assertEqual(rows[0]["loc"], "https://example.com/")
+        self.assertEqual(
+            convert(source, self.work / "urls.txt").target.read_text(encoding="utf-8").strip(),
+            "https://example.com/",
+        )
+
+    def test_har_and_junit_extraction(self) -> None:
+        from convert_anything.formats import sniff
+
+        har = self.work / "trace.har"
+        har.write_text(
+            json.dumps(
+                {
+                    "log": {
+                        "version": "1.2",
+                        "entries": [
+                            {
+                                "startedDateTime": "2026-12-12T10:00:00Z",
+                                "request": {"method": "GET", "url": "https://example.com"},
+                                "response": {"status": 200, "content": {"mimeType": "text/html"}},
+                                "time": 12.5,
+                            }
+                        ],
+                    }
+                }
+            ),
+            encoding="utf-8",
+        )
+        self.assertEqual(sniff(har), "har")
+        self.assertIn("GET", convert(har, self.work / "trace.csv").target.read_text(encoding="utf-8"))
+
+        junit = self.work / "results.xml"
+        junit.write_text(
+            '<testsuites><testsuite name="suite"><testcase classname="A" name="t1" time="0.1"/>'
+            '<testcase classname="A" name="t2"><failure message="oops"/></testcase>'
+            "</testsuite></testsuites>",
+            encoding="utf-8",
+        )
+        self.assertEqual(sniff(junit), "junit")
+        rows = json.loads(convert(junit, self.work / "results.json").target.read_text(encoding="utf-8"))
+        self.assertEqual([row["status"] for row in rows], ["passed", "failure"])
+        self.assertIn("FAILURE", convert(junit, self.work / "results.md").target.read_text(encoding="utf-8"))
+
+    def test_graphviz_dot_roundtrip(self) -> None:
+        from convert_anything.formats import sniff
+
+        source = self.work / "graph.gv"
+        source.write_text('digraph G { "a" -> "b"; "a" [label="Alpha"]; }', encoding="utf-8")
+        self.assertEqual(sniff(source), "dot")
+        document = json.loads(convert(source, self.work / "graph.json").target.read_text(encoding="utf-8"))
+        self.assertEqual(document["edges"][0]["from"], "a")
+        self.assertEqual(document["nodes"][0]["label"], "Alpha")
+        rebuilt = convert(self.work / "graph.json", self.work / "rebuilt.dot").target
+        self.assertIn('"a" -> "b"', rebuilt.read_text(encoding="utf-8"))
+
+    def test_dotenv_conversion(self) -> None:
+        source = self.work / "config.env"
+        source.write_text(
+            "export APP_NAME=demo\n# comment\nDEBUG=true\nQUOTED=\"hello world\"\n",
+            encoding="utf-8",
+        )
+        data = json.loads(convert(source, self.work / "config.json").target.read_text(encoding="utf-8"))
+        self.assertEqual(data, {"APP_NAME": "demo", "DEBUG": "true", "QUOTED": "hello world"})
+        ini = convert(source, self.work / "config.ini").target.read_text(encoding="utf-8")
+        self.assertIn("[default]", ini)
+        self.assertIn("app_name = demo", ini)
+        self.assertIn('APP_NAME: "demo"', convert(source, self.work / "config.yaml").target.read_text(encoding="utf-8"))
+        self.assertEqual(
+            convert(self.work / "config.json", self.work / "back.env").target.read_text(encoding="utf-8").count("="),
+            3,
+        )
+
+    def test_new_geoweb_pairs_are_routable(self) -> None:
+        for source, target in (
+            ("kml", "geojson"), ("geojson", "wkt"), ("wkt", "csv"),
+            ("rss", "md"), ("atom", "json"), ("sitemap", "csv"),
+            ("har", "csv"), ("junit", "md"), ("dot", "json"),
+            ("json", "dot"), ("dotenv", "yaml"), ("ini", "dotenv"),
+        ):
+            with self.subTest(source=source, target=target):
+                self.assertTrue(find_route(source, target))
+
+
 if __name__ == "__main__":
     unittest.main()

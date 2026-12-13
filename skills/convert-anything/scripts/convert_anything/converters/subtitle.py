@@ -1,7 +1,8 @@
-"""Subtitle conversion across SRT, WebVTT, ASS/SSA, SBV and LRC."""
+"""Subtitle conversion across SRT, WebVTT, ASS/SSA, SBV, LRC, TTML, SubViewer and SAMI."""
 
 from __future__ import annotations
 
+import html
 import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
@@ -24,6 +25,19 @@ _SBV_TIME = re.compile(
     r"(?P<h2>\d{1,3}):(?P<m2>\d{2}):(?P<s2>\d{2})[.,](?P<ms2>\d{1,3})"
 )
 _LRC_TIME = re.compile(r"\[(?P<m>\d{1,3}):(?P<s>\d{2})(?:[.:](?P<cs>\d{1,3}))?\]")
+# SubViewer uses [hh:mm:ss.cc] or [hh:mm:ss.cc,hh:mm:ss.cc] prefixes.
+_SUB_TIME = re.compile(
+    r"\[(?P<h>\d{1,2}):(?P<m>\d{2}):(?P<s>\d{2})[.,](?P<c>\d{1,2})"
+    r"(?:\s*,\s*(?P<h2>\d{1,2}):(?P<m2>\d{2}):(?P<s2>\d{2})[.,](?P<c2>\d{1,2}))?\]"
+)
+# SAMI/SMI uses <SYNC Start=milliseconds> markers.
+_SMI_SYNC = re.compile(r"<SYNC\b[^>]*?\bStart\s*=\s*(\d+)\b[^>]*>", re.IGNORECASE)
+_SUB_HEADERS = frozenset(
+    {
+        "[INFORMATION]", "[END]", "[TITLE]", "[AUTHOR]", "[SOURCE]",
+        "[PRIVACY]", "[FILEPATH]", "[DELAY]", "[CD TRACK]", "[COMMENT]",
+    }
+)
 
 
 @dataclass
@@ -173,6 +187,88 @@ def _parse_lrc(text: str) -> list[Cue]:
     return cues
 
 
+def _parse_sub(text: str) -> list[Cue]:
+    cues: list[Cue] = []
+    current: tuple[int, int] | None = None
+    body: list[str] = []
+
+    def flush() -> None:
+        if current and body:
+            joined = "\n".join(body).strip()
+            if joined:
+                cues.append(Cue(current[0], current[1], joined))
+        body.clear()
+
+    for raw in text.replace("\r\n", "\n").replace("\r", "\n").splitlines():
+        line = raw.strip()
+        if not line or line.upper() in _SUB_HEADERS:
+            continue
+        match = _SUB_TIME.match(line)
+        if current is None and match is None and line.startswith("["):
+            # SubViewer metadata such as [INFORMATION] blocks.
+            continue
+        if current is None and match is None and ":" in line:
+            # SubViewer metadata such as TITLE:... or AUTHOR:...
+            continue
+        if match:
+            flush()
+            start = _millis(
+                int(match["h"]), int(match["m"]), int(match["s"]),
+                _centis(match["c"]),
+            )
+            end = (
+                _millis(
+                    int(match["h2"]), int(match["m2"]), int(match["s2"]),
+                    _centis(match["c2"]),
+                )
+                if match["h2"] else 0
+            )
+            current = (start, end)
+            remainder = line[match.end():].strip()
+            if remainder:
+                body.append(remainder)
+        elif current is not None:
+            body.append(line)
+    flush()
+    for index, cue in enumerate(cues):
+        if cue.end <= cue.start:
+            cue.end = cues[index + 1].start if index + 1 < len(cues) else cue.start + 3000
+            if cue.end <= cue.start:
+                cue.end = cue.start + 1000
+    return cues
+
+
+def _strip_smi_tags(text: str) -> str:
+    text = re.sub(r"<br\s*/?>", "\n", text, flags=re.IGNORECASE)
+    text = re.sub(r"<[^>]+>", "", text)
+    return html.unescape(text).replace("\xa0", " ").strip()
+
+
+def _parse_smi(text: str) -> list[Cue]:
+    markers = list(_SMI_SYNC.finditer(text))
+    segments: list[tuple[int, str]] = []
+    for index, marker in enumerate(markers):
+        stop = markers[index + 1].start() if index + 1 < len(markers) else len(text)
+        segments.append(
+            (int(marker.group(1)), _strip_smi_tags(text[marker.end():stop]))
+        )
+    cues: list[Cue] = []
+    for index, (start, body) in enumerate(segments):
+        if not body:
+            # SAMI uses an empty &nbsp; marker to close the previous cue.
+            continue
+        end = next(
+            (
+                next_start
+                for next_start, _ in segments[index + 1:]
+                if next_start > start
+            ),
+            start + 3000,
+        )
+        cues.append(Cue(start, end, body))
+    return cues
+
+
 _TTML_NS = "{http://www.w3.org/ns/ttml}"
 _TTML_TIME = re.compile(
     r"^(?:(?P<h>\d+):)?(?P<m>\d{1,2}):(?P<s>\d{2})(?:[.,](?P<ms>\d{1,3}))?$"
@@ -261,6 +357,10 @@ def parse_subtitles(text: str, fmt: str = "srt") -> list[Cue]:
         return _parse_lrc(text)
     if fmt == "ttml":
         return _parse_ttml(text)
+    if fmt in {"sub", "subviewer"}:
+        return _parse_sub(text)
+    if fmt in {"smi", "sami"}:
+        return _parse_smi(text)
     return _parse_srt_vtt(text)
 
 
@@ -327,12 +427,42 @@ def _write_lrc(cues: list[Cue]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def _sub_stamp(value: int) -> str:
+    hours, value = divmod(value, 3_600_000)
+    minutes, value = divmod(value, 60_000)
+    seconds, millis = divmod(value, 1000)
+    return f"{hours:02d}:{minutes:02d}:{seconds:02d}.{millis // 10:02d}"
+
+
+def _write_sub(cues: list[Cue]) -> str:
+    lines = ["[INFORMATION]", "TITLE:convert-anything", ""]
+    for cue in cues:
+        lines.append(f"[{_sub_stamp(cue.start)},{_sub_stamp(cue.end)}]")
+        lines.extend(cue.text.split("\n"))
+    return "\n".join(lines) + "\n"
+
+
+def _write_smi(cues: list[Cue]) -> str:
+    lines = ["<SAMI>", "<HEAD>", "<TITLE>convert-anything</TITLE>", "</HEAD>", "<BODY>"]
+    for cue in cues:
+        body = html.escape(cue.text).replace("\n", "<BR>")
+        lines.append(f'<SYNC Start={cue.start}><P Class=ENCC>{body}')
+        lines.append(f'<SYNC Start={cue.end}><P Class=ENCC>&nbsp;')
+    lines += ["</BODY>", "</SAMI>"]
+    return "\n".join(lines) + "\n"
+
+
 class SubtitleConverter(Converter):
     name = "subtitle-convert"
-    sources = frozenset({"srt", "vtt", "ass", "ssa", "sbv", "lrc", "ttml"})
-    targets = frozenset({"srt", "vtt", "ass", "ssa", "sbv", "lrc", "ttml", "txt", "md"})
+    sources = frozenset({"srt", "vtt", "ass", "ssa", "sbv", "lrc", "ttml", "sub", "smi"})
+    targets = frozenset(
+        {"srt", "vtt", "ass", "ssa", "sbv", "lrc", "ttml", "sub", "smi", "txt", "md"}
+    )
     cost = 2
-    note = "Convert between SRT, WebVTT, ASS/SSA, SBV, LRC and TTML, or export plain cue text"
+    note = (
+        "Convert between SRT, WebVTT, ASS/SSA, SBV, LRC, TTML, SubViewer and SAMI, "
+        "or export plain cue text"
+    )
 
     def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
         fmt = ctx.source_ext(source)
@@ -357,6 +487,12 @@ class SubtitleConverter(Converter):
             return
         if suffix == "ttml":
             target.write_text(_write_ttml(cues), encoding="utf-8")
+            return
+        if suffix == "sub":
+            target.write_text(_write_sub(cues), encoding="utf-8")
+            return
+        if suffix == "smi":
+            target.write_text(_write_smi(cues), encoding="utf-8")
             return
         vtt = suffix == "vtt"
         lines = ["WEBVTT", ""] if vtt else []
