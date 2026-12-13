@@ -1424,5 +1424,104 @@ class DomainFormatTests(unittest.TestCase):
                 self.assertTrue(find_route(source, target))
 
 
+class OpsMlMeshVcsTests(unittest.TestCase):
+    """Syslog/access log/hosts, ARFF/LIBSVM, 3D meshes and unified diffs."""
+
+    def setUp(self) -> None:
+        self.temp = tempfile.TemporaryDirectory(prefix="ca-opsml-test-")
+        self.work = Path(self.temp.name)
+
+    def tearDown(self) -> None:
+        self.temp.cleanup()
+
+    def write(self, name: str, text: str) -> Path:
+        path = self.work / name
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    def test_syslog_roundtrip(self) -> None:
+        source = self.write(
+            "s.syslog",
+            "<134>Dec 13 10:00:00 host sshd[123]: Accepted password\n"
+            "<34>Dec 13 10:01:00 host kernel: boot\n",
+        )
+        data = json.loads(convert(source, self.work / "s.json").target.read_text(encoding="utf-8"))
+        self.assertEqual(len(data), 2)
+        self.assertEqual(data[0]["facility"], "local0")
+        self.assertEqual(data[0]["severity"], "info")
+        back = convert(self.work / "s.json", self.work / "back.syslog").target.read_text(encoding="utf-8")
+        self.assertIn("<134>", back)
+        self.assertIn("sshd[123]:", back)
+
+    def test_accesslog_and_hosts(self) -> None:
+        access = self.write(
+            "a.log",
+            '127.0.0.1 - - [10/Oct/2000:13:55:36 -0700] "GET / HTTP/1.0" 200 2326 "http://x" "Mozilla"\n',
+        )
+        self.assertEqual(detect(access), "accesslog")
+        data = json.loads(convert(access, self.work / "a.json").target.read_text(encoding="utf-8"))
+        self.assertEqual(data[0]["status"], "200")
+        hosts = self.write("hosts", "127.0.0.1 localhost\n192.168.1.1 router.local router\n")
+        hdata = json.loads(
+            convert(hosts, self.work / "h.json", source_format="hosts").target.read_text(encoding="utf-8")
+        )
+        self.assertEqual(hdata[1]["names"], ["router.local", "router"])
+
+    def test_arff_roundtrip_and_csv(self) -> None:
+        source = self.write(
+            "d.arff",
+            "% comment\n@RELATION test\n@ATTRIBUTE x numeric\n@ATTRIBUTE y {a,b}\n@DATA\n1,a\n2,b\n",
+        )
+        data = json.loads(convert(source, self.work / "d.json").target.read_text(encoding="utf-8"))
+        self.assertEqual(data["relation"], "test")
+        self.assertEqual(len(data["attributes"]), 2)
+        back = convert(self.work / "d.json", self.work / "back.arff").target.read_text(encoding="utf-8")
+        self.assertIn("@RELATION test", back)
+        csv_text = convert(source, self.work / "d.csv").target.read_text(encoding="utf-8")
+        self.assertIn("x,y", csv_text)
+
+    def test_libsvm_to_json_is_json(self) -> None:
+        source = self.write("t.libsvm", "1 1:0.5 3:2.0\n-1 2:1.0\n")
+        data = json.loads(convert(source, self.work / "t.json").target.read_text(encoding="utf-8"))
+        self.assertEqual(len(data), 2)
+        self.assertEqual(data[0]["features"]["1"], 0.5)
+
+    def test_mesh_formats_and_csv_roundtrip(self) -> None:
+        obj = self.write("m.obj", "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n")
+        mesh = json.loads(convert(obj, self.work / "m.json").target.read_text(encoding="utf-8"))
+        self.assertEqual(len(mesh["vertices"]), 3)
+        for target in ("stl", "ply", "off"):
+            with self.subTest(target=target):
+                output = convert(self.work / "m.json", self.work / f"m.{target}").target
+                self.assertTrue(output.read_text(encoding="utf-8").strip())
+        csv_text = convert(obj, self.work / "m.csv").target.read_text(encoding="utf-8")
+        self.assertIn("vertex,0,0,0", csv_text)
+        back = convert(self.work / "m.csv", self.work / "back.obj").target.read_text(encoding="utf-8")
+        self.assertIn("v 0 0 0", back)
+        self.assertIn("f 1 2 3", back)
+
+    def test_patch_roundtrip(self) -> None:
+        source = self.write(
+            "p.patch",
+            "--- a/f.txt\n+++ b/f.txt\n@@ -1,2 +1,2 @@ func\n-old\n+new\n context\n",
+        )
+        data = json.loads(convert(source, self.work / "p.json").target.read_text(encoding="utf-8"))
+        self.assertEqual(data[0]["new_file"], "b/f.txt")
+        back = convert(self.work / "p.json", self.work / "back.patch").target.read_text(encoding="utf-8")
+        self.assertIn("@@ -1,2 +1,2 @@", back)
+        self.assertIn("+new", back)
+
+    def test_new_ops_pairs_are_routable(self) -> None:
+        for source, target in (
+            ("syslog", "json"), ("json", "syslog"), ("accesslog", "csv"),
+            ("hosts", "json"), ("arff", "json"), ("json", "arff"),
+            ("libsvm", "json"), ("arff", "libsvm"), ("obj", "ply"),
+            ("stl", "obj"), ("off", "json"), ("csv", "obj"),
+            ("patch", "json"), ("json", "patch"),
+        ):
+            with self.subTest(source=source, target=target):
+                self.assertTrue(find_route(source, target))
+
+
 if __name__ == "__main__":
     unittest.main()

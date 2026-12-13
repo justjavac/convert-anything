@@ -419,6 +419,16 @@ _CANONICAL_EXTENSIONS: dict[str, tuple[str, ...]] = {
     "mermaid": ("mermaid", "mmd", "mermaid.md"),
     "rst": ("rst", "rest", "restructuredtext"),
     "org": ("org", "orgmode", "emacs-org"),
+    "syslog": ("syslog", "sysloglog", "messages"),
+    "accesslog": ("accesslog", "apachelog", "nginxlog", "access.log"),
+    "hosts": ("hosts", "hostfile", "etchosts"),
+    "arff": ("arff",),
+    "libsvm": ("libsvm", "svm"),
+    "obj": ("obj", "wavefront", "wavefront-obj"),
+    "stl": ("stl", "stlascii"),
+    "ply": ("ply", "stanford-ply"),
+    "off": ("off", "offmesh"),
+    "patch": ("patch", "diff", "udiff", "unified-diff"),
 }
 for _canonical, _tokens in _CANONICAL_EXTENSIONS.items():
     for _token in _tokens:
@@ -828,6 +838,7 @@ for _canonical in (
     "kml", "geojson", "wkt", "rss", "atom", "sitemap",
     "har", "junit", "dot", "dotenv",
     "fasta", "fastq", "bed", "gff", "genbank", "qif", "ofx", "mermaid",
-    "rst", "org",
+    "rst", "org", "syslog", "accesslog", "hosts", "arff", "libsvm",
+    "obj", "stl", "ply", "off", "patch",
 ):
     EXTENSION_ALIASES[_canonical] = _canonical

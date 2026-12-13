@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import zipfile
 from pathlib import Path
 
@@ -54,10 +55,13 @@ GROUPS: dict[str, set[str]] = {
     "geospatial": {"gpx", "kml", "geojson", "wkt"},
     "structured": {
         "rss", "atom", "sitemap", "har", "junit", "dot", "dotenv",
-        "mermaid", "qif", "ofx",
+        "mermaid", "qif", "ofx", "patch",
     },
     "bio": {"fasta", "fastq", "bed", "gff", "genbank"},
     "markup": {"rst", "org"},
+    "ops": {"syslog", "accesslog", "hosts"},
+    "ml": {"arff", "libsvm"},
+    "mesh": {"obj", "stl", "ply", "off"},
 }
 
 ALL_FORMATS: frozenset[str] = frozenset(
@@ -84,6 +88,9 @@ ENGINE_BY_GROUP: dict[str, str] = {
     "structured": "Python standard library (xml.etree / json / config parsers)",
     "bio": "Python standard library (plain-text sequence and feature parsers)",
     "markup": "Python standard library (lightweight markup conversion)",
+    "ops": "Python standard library (log and host-file parsers)",
+    "ml": "Python standard library (dataset format parsers)",
+    "mesh": "Python standard library (plain-text 3D mesh parsers)",
 }
 
 _MAGIC: list[tuple[bytes, str]] = [
@@ -301,6 +308,39 @@ def sniff(path: str | Path) -> str | None:
     # Emacs Org-mode headings begin with a leading asterisk and space.
     if text_head.startswith(b"* ") and b"\n" in head:
         return "org"
+    # 3D mesh text formats.
+    if text_head.startswith(b"PLY") and b"ELEMENT" in head[:400].upper():
+        return "ply"
+    if text_head.startswith(b"SOLID") and b"FACET" in head[:400].upper():
+        return "stl"
+    if text_head.startswith(b"OFF") and b"\n" in head:
+        return "off"
+    if b"\nV " in b"\n" + head[:400].upper() and b"\nF " in b"\n" + head[:400].upper():
+        return "obj"
+    # Machine-learning datasets.
+    if b"@RELATION" in head[:400].upper() and b"@DATA" in head[:400].upper():
+        return "arff"
+    # Unified diffs.
+    if text_head.startswith((b"--- ", b"DIFF --GIT ")) and b"@@" in head[:400]:
+        return "patch"
+    # Syslog RFC 3164/5424 starts with a <PRI> facility/severity marker.
+    pri_match = re.match(rb"<\d{1,3}>", head)
+    if pri_match and b" " in head[pri_match.end():pri_match.end() + 40]:
+        return "syslog"
+    # hosts file: one or more "address name [aliases...]" lines.
+    if re.match(rb"^\d{1,3}(?:\.\d{1,3}){3}\s+\S+", head) and b"\n" in head and b"[" not in head[:200]:
+        if all(
+            not line.strip() or line.strip().startswith(b"#") or
+            re.match(rb"^\d{1,3}(?:\.\d{1,3}){3}\s+\S+", line.strip())
+            for line in head.split(b"\n")[:5]
+        ):
+            return "hosts"
+    # Apache/Nginx combined access log: IP - user [date] "METHOD path ..." status.
+    if re.match(
+        rb"^\d{1,3}(?:\.\d{1,3}){3}\s+\S+\s+\S+\s+\[[^\]]+\]\s+\"[A-Z]+ ",
+        head,
+    ):
+        return "accesslog"
     if (
         head[:1] == b"\x0a"
         and head[1:2] in {b"\x00", b"\x02", b"\x03", b"\x04", b"\x05"}
@@ -327,7 +367,7 @@ def detect(path: str | Path, hint: str | None = None) -> str:
         # sitemap.xml, trace.har.json and places.geojson.json are common. When
         # a specific container is detectable from content, prefer it over the
         # generic suffix; an explicit hint still wins above all.
-        if ext in {"xml", "json", "txt"}:
+        if ext in {"xml", "json", "txt", "log"}:
             guessed = sniff(path)
             if guessed and guessed in ALL_FORMATS and guessed != ext:
                 return guessed

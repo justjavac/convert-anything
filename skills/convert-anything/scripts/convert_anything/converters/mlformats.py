@@ -1,0 +1,315 @@
+"""Machine-learning dataset formats: ARFF (Weka) and LIBSVM.
+
+ARFF keeps its relation name, attribute declarations and data rows; LIBSVM
+uses sparse ``label index:value ...`` lines. Both convert to/from JSON, CSV
+and TSV so datasets can flow through the graph. All directions are declared
+explicitly via ``pairs``. Standard library only.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+from ..errors import ConversionFailed
+from .base import Converter, ConvertContext, register
+
+_MAX_ROWS = 500_000
+
+_ARFF_ATTRIBUTE = re.compile(
+    r"^@ATTRIBUTE\s+(?P<name>[^\s]+)\s+(?P<type>.+)$", re.IGNORECASE
+)
+_LIBSVM_PAIR = re.compile(r"^(\d+):([\-+0-9.eE]+)$")
+
+
+def _read_text(path: Path) -> str:
+    return path.read_text(encoding="utf-8-sig", errors="replace")
+
+
+def _write_text(path: Path, text: str) -> None:
+    path.write_text(text, encoding="utf-8")
+
+
+def _stringify(value: object) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, (dict, list)):
+        return json.dumps(value, ensure_ascii=False)
+    return str(value)
+
+
+def _delimited(rows: list[dict[str, object]], delimiter: str) -> str:
+    import csv
+    import io
+
+    fields: list[str] = []
+    for row in rows:
+        for key in row:
+            if key not in fields:
+                fields.append(key)
+    fields = fields or ["value"]
+    buffer = io.StringIO(newline="")
+    writer = csv.DictWriter(buffer, fieldnames=fields, delimiter=delimiter)
+    writer.writeheader()
+    for row in rows:
+        writer.writerow({key: _stringify(row.get(key, "")) for key in fields})
+    return buffer.getvalue().replace("\r\n", "\n")
+
+
+def _from_delimited(text: str, delimiter: str) -> list[dict[str, str]]:
+    import csv
+    import io
+
+    return list(csv.DictReader(io.StringIO(text), delimiter=delimiter))
+
+
+def _as_rows(value: object) -> list[dict[str, object]]:
+    if isinstance(value, list):
+        return [row for row in value if isinstance(row, dict)]
+    if isinstance(value, dict):
+        for key in ("data", "rows", "records", "features"):
+            nested = value.get(key)
+            if isinstance(nested, list):
+                return [row for row in nested if isinstance(row, dict)]
+        return [value]
+    return [{"value": value}]
+
+
+# -- ARFF ----------------------------------------------------------------
+
+def _split_arff(line: str) -> list[str]:
+    """Split a CSV-like ARFF data line, honouring quoted/comma values."""
+    import csv
+    import io
+
+    return next(csv.reader(io.StringIO(line), delimiter=",", quotechar="'"), [])
+
+
+def _parse_arff(text: str) -> dict[str, object]:
+    relation = "relation"
+    attributes: list[dict[str, str]] = []
+    rows: list[dict[str, object]] = []
+    in_data = False
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("%"):
+            continue
+        if line.upper().startswith("@RELATION"):
+            relation = line.split(None, 1)[1].strip() if len(line.split(None, 1)) > 1 else relation
+            continue
+        if line.upper().startswith("@ATTRIBUTE"):
+            match = _ARFF_ATTRIBUTE.match(line)
+            if match:
+                attributes.append({"name": match.group("name"), "type": match.group("type").strip()})
+            continue
+        if line.upper().startswith("@DATA"):
+            in_data = True
+            continue
+        if not in_data:
+            continue
+        values = _split_arff(line)
+        if not values:
+            continue
+        row: dict[str, object] = {}
+        for index, value in enumerate(values):
+            key = attributes[index]["name"] if index < len(attributes) else f"attr{index}"
+            row[key] = value if value != "?" else None
+        rows.append(row)
+        if len(rows) > _MAX_ROWS:
+            raise ConversionFailed("ARFF row limit exceeded")
+    if not attributes or not rows:
+        raise ConversionFailed("ARFF needs @ATTRIBUTE declarations and data rows")
+    return {"relation": relation, "attributes": attributes, "data": rows}
+
+
+def _arff_rows(value: dict[str, object]) -> list[dict[str, object]]:
+    rows = value.get("data", [])
+    return [row for row in rows if isinstance(row, dict)] if isinstance(rows, list) else []
+
+
+def _write_arff(dataset: dict[str, object]) -> str:
+    relation = _stringify(dataset.get("relation", "relation"))
+    attributes = dataset.get("attributes", [])
+    rows = dataset.get("data", [])
+    if not isinstance(attributes, list) or not isinstance(rows, list):
+        raise ConversionFailed("ARFF needs attributes and data lists")
+    if not rows:
+        raise ConversionFailed("no ARFF data rows")
+    names = [
+        _stringify(item.get("name", f"attr{index}")) if isinstance(item, dict) else _stringify(item)
+        for index, item in enumerate(attributes)
+    ]
+    # Infer attributes from data when only rows are provided.
+    if not names:
+        names = list(rows[0].keys())
+    lines = ["% generated by convert-anything", "@RELATION " + relation]
+    for index, name in enumerate(names):
+        declared = attributes[index] if index < len(attributes) else None
+        kind = declared.get("type", "REAL") if isinstance(declared, dict) else "REAL"
+        lines.append(f"@ATTRIBUTE {name} {kind}")
+    lines.append("@DATA")
+    for row in rows:
+        if not isinstance(row, dict):
+            raise ConversionFailed("ARFF data rows must be objects")
+        values = []
+        for name in names:
+            value = row.get(name)
+            values.append("?" if value is None or value == "" else _stringify(value))
+        lines.append(",".join(values))
+    return "\n".join(lines) + "\n"
+
+
+def _dataset_from_rows(rows: list[dict[str, object]]) -> dict[str, object]:
+    names = list(rows[0].keys()) if rows else []
+    attributes = [{"name": name, "type": "REAL"} for name in names]
+    return {"relation": "converted", "attributes": attributes, "data": rows}
+
+
+# -- LIBSVM --------------------------------------------------------------
+
+def _parse_libsvm(text: str) -> list[dict[str, object]]:
+    rows: list[dict[str, object]] = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split()
+        label = parts[0]
+        try:
+            float(label)
+        except ValueError as exc:
+            raise ConversionFailed(f"LIBSVM label must be numeric: {label!r}") from exc
+        features: dict[str, float] = {}
+        for token in parts[1:]:
+            match = _LIBSVM_PAIR.match(token)
+            if not match:
+                raise ConversionFailed(f"invalid LIBSVM feature: {token!r}")
+            features[match.group(1)] = float(match.group(2))
+        rows.append({"label": label, "features": features})
+        if len(rows) > _MAX_ROWS:
+            raise ConversionFailed("LIBSVM row limit exceeded")
+    if not rows:
+        raise ConversionFailed("no LIBSVM rows found")
+    return rows
+
+
+def _write_libsvm(rows: list[dict[str, object]]) -> str:
+    if not rows:
+        raise ConversionFailed("no LIBSVM rows to write")
+    lines: list[str] = []
+    for row in rows:
+        label = _stringify(row.get("label", "0"))
+        features = row.get("features", {})
+        if isinstance(features, list):
+            features = {str(index): value for index, value in enumerate(features)}
+        if not isinstance(features, dict):
+            raise ConversionFailed("LIBSVM features must be a mapping")
+        tokens = [label]
+        for key in sorted(features, key=lambda value: int(value) if str(value).isdigit() else value):
+            tokens.append(f"{key}:{_stringify(features[key])}")
+        lines.append(" ".join(tokens))
+    return "\n".join(lines) + "\n"
+
+
+def _libsvm_flat(rows: list[dict[str, object]]) -> list[dict[str, object]]:
+    result: list[dict[str, object]] = []
+    for row in rows:
+        item: dict[str, object] = {"label": row.get("label", "0")}
+        features = row.get("features", {})
+        if isinstance(features, dict):
+            for key, value in features.items():
+                item["f" + str(key)] = value
+        result.append(item)
+    return result
+
+
+# -- converters ----------------------------------------------------------
+
+class ArffConverter(Converter):
+    name = "arff-convert"
+    sources = frozenset({"arff", "json", "csv", "tsv", "libsvm"})
+    targets = frozenset({"arff", "json", "csv", "tsv"})
+    cost = 3
+    note = "Convert Weka ARFF datasets to/from JSON, CSV and TSV"
+    pairs = frozenset(
+        (source, target)
+        for source in ("arff", "json", "csv", "tsv")
+        for target in ("arff", "json", "csv", "tsv")
+        if source != target
+    ) | {("libsvm", "arff")}
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "arff":
+            dataset = _parse_arff(_read_text(source))
+        elif src == "libsvm":
+            dataset = _dataset_from_rows(_libsvm_flat(_parse_libsvm(_read_text(source))))
+        elif src in {"csv", "tsv"}:
+            dataset = _dataset_from_rows(_from_delimited(_read_text(source), "\t" if src == "tsv" else ","))
+        else:
+            value = json.loads(_read_text(source))
+            dataset = value if isinstance(value, dict) and "attributes" in value else _dataset_from_rows(_as_rows(value))
+        _emit(dataset, dst, target)
+
+
+class LibsvmConverter(Converter):
+    name = "libsvm-convert"
+    sources = frozenset({"libsvm", "json", "csv", "tsv", "arff"})
+    targets = frozenset({"libsvm", "json", "csv", "tsv"})
+    cost = 3
+    note = "Convert LIBSVM sparse datasets to/from JSON, CSV and TSV"
+    pairs = frozenset(
+        (source, target)
+        for source in ("libsvm", "json", "csv", "tsv")
+        for target in ("libsvm", "json", "csv", "tsv")
+        if source != target
+    ) | {("arff", "libsvm")}
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "libsvm":
+            rows = _parse_libsvm(_read_text(source))
+        elif src == "arff":
+            rows = [
+                {"label": next((v for k, v in row.items() if k == "label" or str(k).lower() == "class"), "0"),
+                 "features": {str(i): value for i, (key, value) in enumerate(row.items()) if key not in {"label", "class"}}}
+                for row in _arff_rows(_parse_arff(_read_text(source)))
+            ]
+        elif src in {"csv", "tsv"}:
+            rows = _libsvm_rows_from_tabular(_from_delimited(_read_text(source), "\t" if src == "tsv" else ","))
+        else:
+            rows = _libsvm_rows_from_tabular(_as_rows(json.loads(_read_text(source))))
+        if dst == "libsvm":
+            _write_text(target, _write_libsvm(rows))
+        elif dst == "json":
+            _write_text(target, json.dumps(rows, ensure_ascii=False, indent=2) + "\n")
+        else:
+            _write_text(target, _delimited(_libsvm_flat(rows), "\t" if dst == "tsv" else ","))
+
+
+def _libsvm_rows_from_tabular(rows: list[dict[str, object]]) -> list[dict[str, object]]:
+    result: list[dict[str, object]] = []
+    for row in rows:
+        label = row.get("label", row.get("class", "0"))
+        features = {
+            str(index): value for index, (key, value) in enumerate(row.items())
+            if key not in {"label", "class"}
+        }
+        result.append({"label": label, "features": features})
+    return result
+
+
+def _emit(dataset: dict[str, object], dst: str, target: Path) -> None:
+    if dst == "arff":
+        _write_text(target, _write_arff(dataset))
+    elif dst == "json":
+        _write_text(target, json.dumps(dataset, ensure_ascii=False, indent=2) + "\n")
+    elif dst in {"csv", "tsv"}:
+        _write_text(target, _delimited(_arff_rows(dataset), "\t" if dst == "tsv" else ","))
+    else:
+        raise ConversionFailed(f"unsupported target format: {dst}")
+
+
+for _converter in (ArffConverter(), LibsvmConverter()):
+    register(_converter)
