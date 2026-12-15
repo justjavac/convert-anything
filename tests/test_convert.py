@@ -18,6 +18,31 @@ from convert_anything.formats import detect, normalize, sniff
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def _ffmpeg_has_encoder(name: str) -> bool:
+    import shutil
+
+    binary = shutil.which("ffmpeg")
+    if not binary:
+        return False
+    process = subprocess.run(
+        [binary, "-hide_banner", "-encoders"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    for line in process.stdout.splitlines():
+        parts = line.split()
+        if (
+            len(parts) >= 2
+            and len(parts[0]) == 6
+            and parts[0][0] in "VAS"
+            and parts[1] == name
+        ):
+            return True
+    return False
+
+
 class ConversionTests(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
@@ -258,16 +283,28 @@ class ConversionTests(unittest.TestCase):
              "-f", "lavfi", "-i", "sine=frequency=440:duration=1", str(wav)],
             check=True,
         )
-        for ext in ("ac3", "eac3", "m4b", "caf", "amr", "wv"):
+        codecs = {
+            "ac3": "ac3", "eac3": "eac3", "m4b": "aac",
+            "caf": "pcm_s16le", "amr": "libopencore_amrnb", "wv": "wavpack",
+        }
+        tested = 0
+        for ext, codec in codecs.items():
+            if not _ffmpeg_has_encoder(codec):
+                continue
             out = convert(wav, self.work / f"tone.{ext}").target
             self.assertEqual(detect(out), ext)
             self.assertGreater(out.stat().st_size, 100)
+            tested += 1
+        if not tested:
+            self.skipTest("no optional audio encoders available")
 
     def test_video_extra_formats(self) -> None:
         import shutil
 
         if not shutil.which("ffmpeg"):
             self.skipTest("ffmpeg not installed")
+        if not _ffmpeg_has_encoder("libx264"):
+            self.skipTest("ffmpeg lacks the libx264 encoder")
         movie = self.work / "clip.mp4"
         subprocess.run(
             ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
@@ -275,10 +312,23 @@ class ConversionTests(unittest.TestCase):
              "-c:v", "libx264", "-pix_fmt", "yuv420p", str(movie)],
             check=True,
         )
-        for ext in ("m4v", "ts", "ogv", "3gp", "vob"):
+        codecs = {
+            "m4v": ("libx264", "aac"),
+            "ts": ("libx264", "aac"),
+            "ogv": ("libtheora", "libvorbis"),
+            "3gp": ("libx264", "aac"),
+            "vob": ("mpeg2video", "ac3"),
+        }
+        tested = 0
+        for ext, (vcodec, acodec) in codecs.items():
+            if not (_ffmpeg_has_encoder(vcodec) and _ffmpeg_has_encoder(acodec)):
+                continue
             out = convert(movie, self.work / f"clip.{ext}").target
             self.assertEqual(detect(out), ext)
             self.assertGreater(out.stat().st_size, 1000)
+            tested += 1
+        if not tested:
+            self.skipTest("no optional video encoders available")
 
     def test_single_file_bz2_xz(self) -> None:
         source = self.work / "payload.txt"
