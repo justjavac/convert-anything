@@ -1,6 +1,6 @@
 # Supported formats and options
 
-The routing graph uses 145 canonical output formats and 63 registered converters.
+The routing graph uses 165 canonical output formats and 83 registered converters.
 Recognition accepts 1000+ input names: real extensions, codec names and ffmpeg
 container names from `alias_data.py`. Every alias is normalized to a canonical
 format before routing, and a canonical name always wins over an alias, so
@@ -17,16 +17,23 @@ format before routing, and a canonical name always wins over an alias, so
 | archive | `zip` `tar` `tar.gz` `tar.bz2` `tar.xz` `7z` `gz` `bz2` `xz` `zst` `br` plus directories (`dir`) |
 | document | `docx` `docm` `dotx` `xlsx` `xlsm` `xltx` `pptx` `pptm` `potx` `odt` `ods` `odp` `epub` `rtf` `ipynb` `fb2` `sqlite` `eml` `mbox` `ics` `vcf` |
 | subtitle | `srt` `vtt` `ass` `ssa` `sbv` `lrc` `ttml` `sub` `smi` |
-| geospatial | `gpx` `kml` `geojson` `wkt` |
-| structured | `rss` `atom` `sitemap` `har` `junit` `dot` `dotenv` `mermaid` `qif` `ofx` `patch` |
-| bio | `fasta` `fastq` `bed` `gff` `genbank` |
-| markup | `rst` `org` |
+| geospatial | `gpx` `kml` `geojson` `wkt` `osm` |
+| structured | `rss` `atom` `sitemap` `har` `junit` `dot` `dotenv` `mermaid` `qif` `ofx` `patch` `mt940` |
+| bio | `fasta` `fastq` `bed` `gff` `genbank` `pdb` `sam` `newick` |
+| markup | `rst` `org` `adoc` `mediawiki` `tex` |
 | ops | `syslog` `accesslog` `hosts` |
 | ml | `arff` `libsvm` |
 | mesh | `obj` `stl` `ply` `off` |
+| citation | `bib` `ris` |
+| serialization | `cbor` `msgpack` `bson` |
+| config | `crontab` `fstab` `ldif` `desktop` |
+| telemetry | `prometheus` `pcap` |
+| chemistry | `sdf` |
 
 Aliases: `jpeg → jpg`, `tif → tiff`, `htm → html`, `yml → yaml`, `tgz → tar.gz`,
-`tbz2 → tar.bz2`, `txz → tar.xz`, `aif → aiff`. Office/ODF/EPUB names
+`tbz2 → tar.bz2`, `txz → tar.xz`, `aif → aiff`, `latex → tex`,
+`asciidoc → adoc`, `bibtex → bib`, `mol → sdf`, `nwk → newick`,
+`prom → prometheus`, `cron → crontab`, `mpk → msgpack`. Office/ODF/EPUB names
 (`docx`, `xlsx`, `pptx`, `odt`, `ods`, `odp`, `epub`) are read as text/table
 containers, not rendered documents; macro-enabled and template variants
 (`docm`, `dotx`, `xlsm`, `xltx`, `pptm`, `potx`) use the same readers. RTF,
@@ -97,6 +104,26 @@ magic bytes second; an explicit `--from` always wins.
 | libsvm-convert | LIBSVM ↔ json/csv/tsv; ARFF → LIBSVM | Python standard library |
 | mesh-convert | OBJ/STL/PLY/OFF ↔ json/csv via vertices/faces | Python standard library |
 | patch-convert | unified diff ↔ json/csv/tsv | Python standard library |
+| bib-convert | BibTeX ↔ RIS/JSON/CSV/TSV | Python standard library |
+| ris-convert | RIS ↔ BibTeX/JSON/CSV/TSV | Python standard library |
+| cbor-convert | CBOR ↔ JSON | Python standard library |
+| msgpack-convert | MessagePack ↔ JSON | Python standard library |
+| bson-convert | BSON documents ↔ JSON | Python standard library |
+| pdb-convert | PDB atom records ↔ JSON/CSV/TSV | Python standard library |
+| sam-convert | SAM alignments ↔ JSON/CSV/TSV | Python standard library |
+| newick-convert | Newick trees ↔ JSON | Python standard library |
+| crontab-convert | crontab ↔ JSON/CSV/TSV | Python standard library |
+| fstab-convert | fstab ↔ JSON/CSV/TSV | Python standard library |
+| ldif-convert | LDIF ↔ JSON/CSV/TSV | Python standard library |
+| desktop-convert | .desktop entries ↔ JSON/CSV/TSV | Python standard library |
+| adoc-convert | AsciiDoc ↔ Markdown/txt | Python standard library |
+| mediawiki-convert | MediaWiki wikitext ↔ Markdown/txt | Python standard library |
+| tex-convert | LaTeX ↔ Markdown/txt | Python standard library |
+| prometheus-convert | Prometheus metrics ↔ JSON/CSV/TSV | Python standard library |
+| pcap-convert | classic PCAP → JSON/CSV/TSV packet summaries | Python standard library |
+| mt940-convert | MT940 statements ↔ JSON/CSV/TSV; MT940 → QIF | Python standard library |
+| sdf-convert | MDL MOL/SDF (V2000) ↔ JSON/CSV/TSV | Python standard library |
+| osm-convert | OSM XML ↔ GeoJSON/JSON/CSV/TSV | xml.etree |
 
 ## Common routes
 
@@ -125,6 +152,16 @@ magic bytes second; an explicit `--from` always wins.
 - `arff ↔ json/csv`, `libsvm → json/csv`, `arff → libsvm`: dataset exchange.
 - `obj → ply/off/stl`, `stl → obj`, `mesh → json/csv`: 3D mesh round-trip.
 - `patch → json/csv`, `json → patch`: unified diff inspection and rebuild.
+- `bib ↔ ris/json/csv`, `ris ↔ json/csv`: bibliography exchange.
+- `cbor ↔ json`, `msgpack ↔ json`, `bson ↔ json`: binary serialization payloads.
+- `pdb → json/csv`, `sam → json/csv`, `newick ↔ json`: protein structures,
+  alignments and phylogenetic trees.
+- `crontab ↔ json`, `fstab ↔ json`, `ldif ↔ json`, `desktop ↔ json`:
+  system configuration inspection and regeneration.
+- `adoc ↔ md`, `mediawiki ↔ md`, `tex ↔ md`: lightweight markup and LaTeX.
+- `prometheus → json/csv`, `pcap → json/csv`: metrics and packet capture summaries.
+- `mt940 → json/csv/qif`, `sdf ↔ json/csv`, `osm ↔ geojson/json`: bank
+  statements, chemical structures and OpenStreetMap data.
 - `txt → zst / br` and back: modern single-file compression (optional deps).
 - `png → xbm`, `png → eps`: Pillow image encoders (EPS is output-only; reading
   arbitrary PostScript needs Ghostscript, so no `eps → ...` route is advertised).
@@ -267,4 +304,34 @@ by converters that do not use them.
   faces. Use `mesh → csv` for a `kind,a,b,c` row per vertex/face.
 - Unified diffs keep file headers, hunk ranges and line marks; extended headers
   (`index`, `new file`, `diff`) are dropped. Round-trip preserves the hunks.
+- BibTeX and RIS share a `type`/`key`/`fields` entry model; comments, `@string`
+  macros and non-standard fields are normalized or dropped, and RIS records have
+  no citation key so a key is generated when writing BibTeX. Binary codecs map
+  byte strings through `{"$bytes": "<base64>"}` in JSON; non-string map keys
+  become strings, and BSON datetime/decimal128 values are reduced to integers or
+  rejected.
+- PDB conversion keeps ATOM/HETATM coordinates, residue, chain, occupancy and
+  B-factor; headers, models, CONECT records and secondary structure are dropped.
+  SAM keeps the 11 mandatory columns plus optional tag strings and ignores
+  header lines. Newick keeps node names, branch lengths and topology; comments
+  and support values without names are dropped.
+- Crontab conversion models user crontabs (5 schedule fields + command) and
+  `@macro` jobs plus environment assignments; comments are dropped and system
+  crontabs with a user column are not distinguished. fstab requires
+  device/mountpoint/fstype/options and pads missing dump/pass fields. LDIF
+  keeps `dn` and multi-valued attributes; URL-valued attributes are rejected.
+  `.desktop` conversion keeps section/key/value text and requires
+  `[Desktop Entry]`.
+- AsciiDoc, MediaWiki and LaTeX conversion is structural (headings, emphasis,
+  lists, links, code blocks); templates, macros, tables and arbitrary LaTeX
+  packages are not interpreted. Prometheus keeps HELP/TYPE metadata, labels,
+  values and timestamps; exemplars and histograms are stored as samples. PCAP
+  decoding summarizes classic libpcap packets (Ethernet/raw IP, IPv4/IPv6,
+  TCP/UDP/ICMP, ARP) and does not preserve payload bytes; pcapng is not parsed.
+- MT940 conversion keeps statement reference/account, transaction dates,
+  signed amounts, type, reference and `:86:` details; balances are synthesized
+  when writing. SDF supports V2000 only (V3000 is rejected) and keeps title,
+  atoms, bonds and `> <FIELD>` data fields. OSM conversion handles nodes, ways
+  and relations; ways become LineStrings in GeoJSON, and relation geometry is
+  preserved only in JSON/OSM output.
 - Cross-domain conversions can be lossy; the CLI reports the chain used.

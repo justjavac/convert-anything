@@ -1026,7 +1026,7 @@ opened. The complete license is preserved in
         <text x="54" y="200" class="t-muted" font-size="10" font-weight="600">02 / 一個本機 Skill — 直接用自然語言指示 AI Agent</text>
 
         <rect data-graph-role="structural-frame" data-composition-frame-kind="lane" data-composition-frame-id="lane-2" x="40" y="304" width="848" height="106" rx="10" class="c-lane" stroke-width="1"/>
-        <text x="54" y="326" class="t-muted" font-size="10" font-weight="600">03 / 任意輸出 — 145 種規範格式，結果已驗證</text>
+        <text x="54" y="326" class="t-muted" font-size="10" font-weight="600">03 / 任意輸出 — 165 種規範格式，結果已驗證</text>
 
         <!-- Phase headers -->
 
@@ -1102,7 +1102,7 @@ opened. The complete license is preserved in
           </g>
           <text data-node-label="" x="536" y="233" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">convert-anything</text>
           <text x="536" y="250" class="t-muted" font-size="8" text-anchor="middle">npx skills add justjavac/convert-anything</text>
-        <text x="536" y="268" class="t-backend" font-size="7" text-anchor="middle">本機 · 不下傳 · 46 轉換器</text>
+        <text x="536" y="268" class="t-backend" font-size="7" text-anchor="middle">本機 · 不下傳 · 83 轉換器</text>
         </g>
 
         <g id="node-out-data" data-node-id="out-data" data-node-label="資料 / TXT" tabindex="0" role="button" aria-label="聚焦資料 / TXT，JSON · CSV · MD, 任意輸出 — 105 種規範格式，結果已驗證" aria-pressed="false" data-node-kind="external" data-node-sublabel="JSON · CSV · MD" data-node-context="任意輸出 — 105 種規範格式，結果已驗證">
