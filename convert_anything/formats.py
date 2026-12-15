@@ -79,7 +79,7 @@ GROUP_OF: dict[str, str] = {
 GROUP_OF["dir"] = "archive"
 
 ENGINE_BY_GROUP: dict[str, str] = {
-    "text": "Python standard library (tomllib for TOML reads)",
+    "text": "Python standard library (tomllib/tomli for TOML reads)",
     "image": "Pillow / pypdfium2 / ffmpeg",
     "audio": "ffmpeg",
     "video": "ffmpeg",
