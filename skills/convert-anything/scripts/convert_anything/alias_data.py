@@ -429,6 +429,26 @@ _CANONICAL_EXTENSIONS: dict[str, tuple[str, ...]] = {
     "ply": ("ply", "stanford-ply"),
     "off": ("off", "offmesh"),
     "patch": ("patch", "diff", "udiff", "unified-diff"),
+    "mt940": ("mt940",),
+    "bib": ("bib", "bibtex"),
+    "ris": ("ris",),
+    "cbor": ("cbor",),
+    "msgpack": ("msgpack", "mpk"),
+    "bson": ("bson",),
+    "pdb": ("pdb",),
+    "sam": ("sam",),
+    "newick": ("newick", "nwk"),
+    "crontab": ("crontab", "cron"),
+    "fstab": ("fstab",),
+    "ldif": ("ldif",),
+    "desktop": ("desktop",),
+    "adoc": ("adoc", "asciidoc"),
+    "mediawiki": ("mediawiki", "wikitext"),
+    "tex": ("tex", "latex"),
+    "prometheus": ("prometheus", "prom"),
+    "pcap": ("pcap",),
+    "sdf": ("sdf", "mol", "molfile"),
+    "osm": ("osm",),
 }
 for _canonical, _tokens in _CANONICAL_EXTENSIONS.items():
     for _token in _tokens:
@@ -840,5 +860,8 @@ for _canonical in (
     "fasta", "fastq", "bed", "gff", "genbank", "qif", "ofx", "mermaid",
     "rst", "org", "syslog", "accesslog", "hosts", "arff", "libsvm",
     "obj", "stl", "ply", "off", "patch",
+    "mt940", "bib", "ris", "cbor", "msgpack", "bson", "pdb", "sam", "newick",
+    "crontab", "fstab", "ldif", "desktop", "adoc", "mediawiki", "tex",
+    "prometheus", "pcap", "sdf", "osm",
 ):
     EXTENSION_ALIASES[_canonical] = _canonical

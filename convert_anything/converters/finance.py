@@ -10,6 +10,7 @@ malformed ledgers raise ConversionFailed.
 from __future__ import annotations
 
 import json
+import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -282,5 +283,298 @@ def _emit(rows: list[dict[str, object]], dst: str, target: Path) -> None:
         raise ConversionFailed(f"unsupported target format: {dst}")
 
 
-for _converter in (QifConverter(), OfxConverter()):
+# -- MT940 (SWIFT bank statements) ---------------------------------------
+
+_MT940_TAG = re.compile(r"^:(\d{2}[A-Z]?):(.*)$")
+_MT940_LINE = re.compile(
+    r"^(?P<vdate>\d{6})(?P<edate>\d{4})?(?P<mark>RC|RD|C|D)"
+    r"(?P<funds>[A-Z])?(?P<amount>\d+(?:,\d+)?)(?P<type>[A-Z0-9]{3,4})(?P<rest>.*)$"
+)
+_MT940_BALANCE = re.compile(r"^([CD])(\d{6})([A-Z]{3})(\d+(?:,\d+)?)$")
+
+
+def _mt940_date(token: str) -> str:
+    if len(token) == 6 and token.isdigit():
+        year = int(token[:2])
+        century = 1900 if year >= 70 else 2000
+        return f"{century + year:04d}-{token[2:4]}-{token[4:6]}"
+    match = re.fullmatch(r"(\d{4})-(\d{2})-(\d{2})", token)
+    if match:
+        return token
+    raise ConversionFailed(f"invalid MT940 date: {token!r}")
+
+
+def _mt940_amount(token: str) -> float:
+    try:
+        return float(token.replace(",", "."))
+    except ValueError as exc:
+        raise ConversionFailed(f"invalid MT940 amount: {token!r}") from exc
+
+
+def _parse_mt940_balance(value: str) -> dict[str, object]:
+    match = _MT940_BALANCE.match(value.strip())
+    if not match:
+        raise ConversionFailed(f"invalid MT940 balance: {value!r}")
+    return {
+        "mark": match.group(1),
+        "date": _mt940_date(match.group(2)),
+        "currency": match.group(3),
+        "amount": _mt940_amount(match.group(4)),
+    }
+
+
+def _parse_mt940_line(value: str) -> dict[str, object]:
+    match = _MT940_LINE.match(value.strip())
+    if not match:
+        raise ConversionFailed(f"invalid MT940 :61: statement line: {value!r}")
+    date = _mt940_date(match.group("vdate"))
+    entry_date = ""
+    if match.group("edate"):
+        entry = match.group("edate")
+        entry_date = f"{date[:4]}-{entry[:2]}-{entry[2:4]}"
+    mark = match.group("mark")
+    rest = match.group("rest").strip()
+    if "//" in rest:
+        reference, bank_reference = rest.split("//", 1)
+    else:
+        reference, bank_reference = rest, ""
+    return {
+        "date": date,
+        "entry_date": entry_date,
+        "mark": mark,
+        "credit": mark in {"C", "RC"},
+        "amount": _mt940_amount(match.group("amount")),
+        "type": match.group("type"),
+        "reference": reference.strip(),
+        "bank_reference": bank_reference.strip(),
+        "details": "",
+    }
+
+
+def _parse_mt940(text: str) -> list[dict[str, object]]:
+    tags: list[list[str]] = []
+    for raw in text.splitlines():
+        line = raw.rstrip("\r")
+        match = _MT940_TAG.match(line)
+        if match:
+            tags.append([match.group(1), match.group(2)])
+        elif line.strip() == "-":
+            continue
+        elif line.strip():
+            if not tags:
+                raise ConversionFailed("MT940 content before the first tag")
+            tags[-1][1] = (tags[-1][1] + " " + line.strip()).strip()
+    statements: list[dict[str, object]] = []
+    current = {"reference": "", "account": "", "number": "", "opening": None, "closing": None, "transactions": []}
+    pending: dict[str, object] | None = None
+    started = False
+    for tag, value in tags:
+        if tag == "20":
+            if started:
+                statements.append(current)
+                current = {"reference": "", "account": "", "number": "", "opening": None, "closing": None, "transactions": []}
+            current["reference"] = value.strip()
+            started = True
+        elif tag == "25":
+            current["account"] = value.strip()
+            started = True
+        elif tag == "28C":
+            current["number"] = value.strip()
+        elif tag in {"60F", "60M"}:
+            current["opening"] = _parse_mt940_balance(value)
+            started = True
+        elif tag in {"62F", "62M"}:
+            current["closing"] = _parse_mt940_balance(value)
+        elif tag == "61":
+            transaction = _parse_mt940_line(value)
+            transactions = current["transactions"]
+            if isinstance(transactions, list):
+                transactions.append(transaction)
+            pending = transaction
+        elif tag == "86":
+            if pending is not None:
+                details = str(pending.get("details", ""))
+                pending["details"] = (details + " " + value.strip()).strip() if details else value.strip()
+        elif tag in {"64", "65"}:
+            continue
+    if started or current["transactions"]:
+        statements.append(current)
+    rows: list[dict[str, object]] = []
+    for statement in statements:
+        transactions = statement.get("transactions", [])
+        if not isinstance(transactions, list):
+            continue
+        opening = statement.get("opening")
+        currency = opening.get("currency", "") if isinstance(opening, dict) else ""
+        for transaction in transactions:
+            if not isinstance(transaction, dict):
+                continue
+            amount = float(transaction.get("amount", 0.0))
+            credit = bool(transaction.get("credit", True))
+            rows.append({
+                "date": transaction.get("date", ""),
+                "entry_date": transaction.get("entry_date", ""),
+                "amount": amount if credit else -amount,
+                "credit": credit,
+                "mark": transaction.get("mark", "C" if credit else "D"),
+                "type": transaction.get("type", "NTRF"),
+                "reference": transaction.get("reference", ""),
+                "details": transaction.get("details", ""),
+                "account": statement.get("account", ""),
+                "currency": currency,
+                "statement": statement.get("reference", ""),
+            })
+            if len(rows) > _MAX_TRANSACTIONS:
+                raise ConversionFailed("MT940 transaction limit exceeded")
+    if not rows:
+        raise ConversionFailed("no MT940 transactions found")
+    return rows
+
+
+def _mt940_rows(value: object) -> list[dict[str, object]]:
+    raw_rows = _as_rows(value)
+    rows: list[dict[str, object]] = []
+    for item in raw_rows:
+        date_raw = _stringify(item.get("date", "")).strip()
+        if not date_raw:
+            raise ConversionFailed("MT940 row requires a date")
+        date = _mt940_date(date_raw.replace("/", "-") if "/" in date_raw else date_raw)
+        amount_raw = item.get("amount", "")
+        try:
+            amount = float(str(amount_raw).replace(",", "."))
+        except (ValueError, TypeError) as exc:
+            raise ConversionFailed(f"invalid MT940 amount: {amount_raw!r}") from exc
+        mark = _stringify(item.get("mark", "")).strip().upper()
+        if mark not in {"C", "D", "RC", "RD"}:
+            mark = "C" if amount >= 0 else "D"
+        entry_raw = _stringify(item.get("entry_date", "")).strip()
+        entry_date = _mt940_date(entry_raw) if entry_raw else ""
+        transaction_type = _stringify(item.get("type", "NTRF")).strip().upper() or "NTRF"
+        if not re.fullmatch(r"[A-Z0-9]{3,4}", transaction_type):
+            raise ConversionFailed(f"invalid MT940 transaction type: {transaction_type!r}")
+        rows.append({
+            "date": date,
+            "entry_date": entry_date,
+            "amount": amount,
+            "credit": mark in {"C", "RC"},
+            "mark": mark,
+            "type": transaction_type,
+            "reference": _stringify(item.get("reference", "")).strip(),
+            "details": _stringify(item.get("details", "")).strip(),
+            "account": _stringify(item.get("account", "")).strip(),
+            "currency": (_stringify(item.get("currency", "")).strip().upper() or "EUR"),
+            "statement": _stringify(item.get("statement", "")).strip(),
+        })
+    if not rows:
+        raise ConversionFailed("no MT940 transactions to write")
+    return rows
+
+
+def _mt940_compact_date(iso: str, month_day_only: bool = False) -> str:
+    parts = iso.split("-")
+    if len(parts) != 3:
+        raise ConversionFailed(f"invalid MT940 date: {iso!r}")
+    if month_day_only:
+        return parts[1] + parts[2]
+    return parts[0][2:] + parts[1] + parts[2]
+
+
+def _mt940_format_amount(value: float) -> str:
+    return f"{abs(value):.2f}".replace(".", ",")
+
+
+def _write_mt940(rows: list[dict[str, object]]) -> str:
+    groups: dict[tuple[str, str, str], list[dict[str, object]]] = {}
+    for row in rows:
+        key = (
+            str(row.get("statement", "") or "STMT001"),
+            str(row.get("account", "") or "ACCOUNT"),
+            str(row.get("currency", "") or "EUR"),
+        )
+        groups.setdefault(key, []).append(row)
+    lines: list[str] = []
+    for (statement, account, currency), items in groups.items():
+        opening_date = _mt940_compact_date(str(items[0]["date"]))
+        closing_date = _mt940_compact_date(str(items[-1]["date"]))
+        total = sum(float(item.get("amount", 0.0)) for item in items)
+        lines.append(f":20:{statement}")
+        lines.append(f":25:{account}")
+        lines.append(":28C:1/1")
+        lines.append(f":60F:C{opening_date}{currency}0,00")
+        for item in items:
+            amount = float(item.get("amount", 0.0))
+            mark = str(item.get("mark", "")).upper()
+            if mark not in {"C", "D", "RC", "RD"}:
+                mark = "C" if amount >= 0 else "D"
+            value_date = _mt940_compact_date(str(item["date"]))
+            entry_date = ""
+            if item.get("entry_date"):
+                entry_date = _mt940_compact_date(str(item["entry_date"]), month_day_only=True)
+            transaction_type = str(item.get("type", "NTRF"))
+            reference = str(item.get("reference", "")).replace("\n", " ").replace("//", "/").strip()
+            bank_reference = str(item.get("bank_reference", "")).strip()
+            suffix = f"//{bank_reference}" if bank_reference else ""
+            lines.append(
+                f":61:{value_date}{entry_date}{mark}{_mt940_format_amount(amount)}"
+                f"{transaction_type}{reference}{suffix}"
+            )
+            details = str(item.get("details", "")).replace("\n", " ").strip()
+            if details:
+                lines.append(f":86:{details}")
+        closing_mark = "C" if total >= 0 else "D"
+        lines.append(f":62F:{closing_mark}{closing_date}{currency}{_mt940_format_amount(total)}")
+        lines.append("-")
+    if not lines:
+        raise ConversionFailed("no MT940 statements to write")
+    return "\n".join(lines) + "\n"
+
+
+class Mt940Converter(Converter):
+    name = "mt940-convert"
+    sources = frozenset({"mt940", "json", "csv", "tsv"})
+    targets = frozenset({"mt940", "json", "csv", "tsv", "qif"})
+    cost = 3
+    note = "Convert SWIFT MT940 bank statements to/from JSON, CSV, TSV and QIF"
+    pairs = frozenset(
+        (source, target)
+        for source in ("mt940", "json", "csv", "tsv")
+        for target in ("mt940", "json", "csv", "tsv")
+        if source != target
+    ) | {("mt940", "qif")}
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "mt940":
+            rows = _parse_mt940(_read_text(source))
+        elif src == "json":
+            try:
+                value = json.loads(_read_text(source))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+            rows = _mt940_rows(value)
+        else:
+            rows = _mt940_rows(_from_delimited(_read_text(source), "\t" if src == "tsv" else ","))
+        if dst == "json":
+            _write_text(target, json.dumps(rows, ensure_ascii=False, indent=2) + "\n")
+        elif dst in {"csv", "tsv"}:
+            _write_text(target, _delimited(rows, "\t" if dst == "tsv" else ","))
+        elif dst == "mt940":
+            _write_text(target, _write_mt940(rows))
+        elif dst == "qif":
+            qif_rows = [
+                {
+                    "date": row.get("date", ""),
+                    "amount": row.get("amount", 0),
+                    "payee": row.get("reference") or row.get("details") or "",
+                    "memo": row.get("details", ""),
+                    "type": "Bank",
+                }
+                for row in rows
+            ]
+            _write_text(target, _write_qif(qif_rows))
+        else:
+            raise ConversionFailed(f"unsupported target format: {dst}")
+
+
+for _converter in (QifConverter(), OfxConverter(), Mt940Converter()):
     register(_converter)

@@ -563,6 +563,481 @@ class GenbankConverter(Converter):
         _emit(rows, dst, target)
 
 
+# -- PDB (Protein Data Bank) ---------------------------------------------
+
+def _optional_float(text: str) -> float | None:
+    value = text.strip()
+    if not value:
+        return None
+    try:
+        return float(value)
+    except ValueError:
+        return None
+
+
+def _parse_pdb(text: str) -> list[dict[str, object]]:
+    rows: list[dict[str, object]] = []
+    for raw in text.splitlines():
+        line = raw.rstrip("\r")
+        if not (line.startswith("ATOM  ") or line.startswith("HETATM")):
+            continue
+        if len(line) < 54:
+            raise ConversionFailed(f"truncated PDB atom record: {line!r}")
+        record = line[0:6].strip()
+        try:
+            serial = int(line[6:11].strip() or "0")
+            res_seq = int(line[22:26].strip() or "0")
+            x = float(line[30:38])
+            y = float(line[38:46])
+            z = float(line[46:54])
+        except ValueError as exc:
+            raise ConversionFailed(f"invalid PDB numeric field: {line!r}") from exc
+        atom = line[12:16].strip()
+        residue = line[17:20].strip()
+        chain = line[21:22].strip()
+        element = line[76:78].strip() if len(line) >= 78 else ""
+        if not element:
+            letters = "".join(char for char in atom if char.isalpha())
+            element = letters[:1] if letters else ""
+        rows.append({
+            "record": record,
+            "serial": serial,
+            "atom": atom,
+            "residue": residue,
+            "chain": chain,
+            "res_seq": res_seq,
+            "x": x,
+            "y": y,
+            "z": z,
+            "occupancy": _optional_float(line[54:60]) if len(line) >= 60 else None,
+            "bfactor": _optional_float(line[60:66]) if len(line) >= 66 else None,
+            "element": element,
+        })
+        if len(rows) > _MAX_RECORDS:
+            raise ConversionFailed("PDB atom limit exceeded")
+    if not rows:
+        raise ConversionFailed("no PDB atom records found")
+    return rows
+
+
+def _pdb_rows(value: object) -> list[dict[str, object]]:
+    raw_rows = _as_rows(value)
+    rows: list[dict[str, object]] = []
+    for item in raw_rows:
+        record = _stringify(item.get("record", "ATOM")).strip().upper() or "ATOM"
+        if record not in {"ATOM", "HETATM"}:
+            raise ConversionFailed(f"invalid PDB record type: {record!r}")
+        atom = _stringify(item.get("atom", item.get("name", "C"))).strip()
+        if not atom:
+            raise ConversionFailed("PDB atom requires an atom name")
+        residue = _stringify(item.get("residue", "UNK")).strip() or "UNK"
+        chain = _stringify(item.get("chain", "A")).strip() or "A"
+        if len(chain) > 1 or len(residue) > 3:
+            raise ConversionFailed("PDB chain or residue name is too long")
+        try:
+            serial = int(item.get("serial", len(rows) + 1))
+            res_seq = int(item.get("res_seq", 1))
+            x = float(item.get("x", 0.0))
+            y = float(item.get("y", 0.0))
+            z = float(item.get("z", 0.0))
+            occupancy = float(item.get("occupancy", 1.0) if item.get("occupancy") not in (None, "") else 1.0)
+            bfactor = float(item.get("bfactor", 0.0) if item.get("bfactor") not in (None, "") else 0.0)
+        except (ValueError, TypeError) as exc:
+            raise ConversionFailed("PDB numeric fields must be valid numbers") from exc
+        element = _stringify(item.get("element", "")).strip()
+        if not element:
+            letters = "".join(char for char in atom if char.isalpha())
+            element = letters[:1] if letters else "C"
+        if len(element) > 2:
+            raise ConversionFailed("PDB element symbol is too long")
+        rows.append({
+            "record": record, "serial": serial, "atom": atom, "residue": residue,
+            "chain": chain, "res_seq": res_seq, "x": x, "y": y, "z": z,
+            "occupancy": occupancy, "bfactor": bfactor, "element": element,
+        })
+    if not rows:
+        raise ConversionFailed("no PDB atoms to write")
+    return rows
+
+
+def _write_pdb(rows: list[dict[str, object]]) -> str:
+    lines: list[str] = []
+    for row in rows:
+        record = str(row.get("record", "ATOM"))
+        serial = int(row.get("serial", 0))
+        atom = str(row.get("atom", "C"))
+        residue = str(row.get("residue", "UNK"))
+        chain = str(row.get("chain", "A")) or "A"
+        res_seq = int(row.get("res_seq", 1))
+        x, y, z = float(row.get("x", 0.0)), float(row.get("y", 0.0)), float(row.get("z", 0.0))
+        occupancy = float(row.get("occupancy", 1.0) if row.get("occupancy") not in (None, "") else 1.0)
+        bfactor = float(row.get("bfactor", 0.0) if row.get("bfactor") not in (None, "") else 0.0)
+        element = str(row.get("element", "") or "C")
+        lines.append(
+            f"{record:<6s}{serial:5d} {atom:^4s} {residue:>3s} {chain:1s}{res_seq:4d}    "
+            f"{x:8.3f}{y:8.3f}{z:8.3f}{occupancy:6.2f}{bfactor:6.2f}          {element:>2s}"
+        )
+    lines.append("END")
+    return "\n".join(lines) + "\n"
+
+
+class PdbConverter(Converter):
+    name = "pdb-convert"
+    sources = frozenset({"pdb", "json", "csv", "tsv"})
+    targets = frozenset({"pdb", "json", "csv", "tsv"})
+    cost = 3
+    note = "Convert PDB protein structure atom records to/from JSON, CSV and TSV"
+    pairs = frozenset(
+        (source, target)
+        for source in ("pdb", "json", "csv", "tsv")
+        for target in ("pdb", "json", "csv", "tsv")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "pdb":
+            rows = _parse_pdb(_read_text(source))
+        elif src == "json":
+            try:
+                value = json.loads(_read_text(source))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+            rows = _pdb_rows(value)
+        else:
+            rows = _pdb_rows(_from_delimited(_read_text(source), "\t" if src == "tsv" else ","))
+        if dst == "pdb":
+            _write_text(target, _write_pdb(rows))
+        elif dst == "json":
+            _write_text(target, json.dumps(rows, ensure_ascii=False, indent=2) + "\n")
+        else:
+            _write_text(target, _delimited(rows, "\t" if dst == "tsv" else ","))
+
+
+# -- SAM (Sequence Alignment/Map) ---------------------------------------
+
+def _parse_sam(text: str) -> list[dict[str, object]]:
+    rows: list[dict[str, object]] = []
+    for raw in text.splitlines():
+        line = raw.rstrip("\r")
+        if not line.strip() or line.startswith("@"):
+            continue
+        parts = line.split("\t")
+        if len(parts) < 11:
+            raise ConversionFailed(f"SAM alignment line needs at least 11 tab-separated fields: {line!r}")
+        qname, flag_s, rname, pos_s, mapq_s, cigar, rnext, pnext_s, tlen_s, seq, qual = parts[:11]
+        try:
+            flag = int(flag_s)
+            pos = int(pos_s)
+            mapq = int(mapq_s)
+            pnext = int(pnext_s)
+            tlen = int(tlen_s)
+        except ValueError as exc:
+            raise ConversionFailed(f"invalid SAM numeric field: {line!r}") from exc
+        rows.append({
+            "qname": qname, "flag": flag, "rname": rname, "pos": pos,
+            "mapq": mapq, "cigar": cigar, "rnext": rnext, "pnext": pnext,
+            "tlen": tlen, "seq": seq, "qual": qual, "tags": parts[11:],
+        })
+        if len(rows) > _MAX_RECORDS:
+            raise ConversionFailed("SAM record limit exceeded")
+    if not rows:
+        raise ConversionFailed("no SAM alignment records found")
+    return rows
+
+
+def _sam_rows(value: object) -> list[dict[str, object]]:
+    rows: list[dict[str, object]] = []
+    for item in _as_rows(value):
+        qname = _stringify(item.get("qname", "")).strip()
+        if not qname:
+            raise ConversionFailed("SAM record requires a qname")
+        try:
+            flag = int(item.get("flag", 0) or 0)
+            pos = int(item.get("pos", 1) or 1)
+            mapq = int(item.get("mapq", 0) or 0)
+            pnext = int(item.get("pnext", 0) or 0)
+            tlen = int(item.get("tlen", 0) or 0)
+        except (ValueError, TypeError) as exc:
+            raise ConversionFailed("SAM numeric fields must be integers") from exc
+        raw_tags = item.get("tags", [])
+        if isinstance(raw_tags, str):
+            text = raw_tags.strip()
+            if not text:
+                tags: list[str] = []
+            elif text.startswith("["):
+                try:
+                    loaded = json.loads(text)
+                except json.JSONDecodeError as exc:
+                    raise ConversionFailed(f"invalid SAM tags JSON: {exc}") from exc
+                tags = [_stringify(tag) for tag in loaded] if isinstance(loaded, list) else [text]
+            else:
+                tags = [part.strip() for part in text.split(";") if part.strip()]
+        elif isinstance(raw_tags, list):
+            tags = [_stringify(tag) for tag in raw_tags]
+        elif raw_tags in (None, ""):
+            tags = []
+        else:
+            raise ConversionFailed("SAM tags must be a list or string")
+        row = {
+            "qname": qname,
+            "flag": flag,
+            "rname": _stringify(item.get("rname", "*")).strip() or "*",
+            "pos": pos,
+            "mapq": mapq,
+            "cigar": _stringify(item.get("cigar", "*")).strip() or "*",
+            "rnext": _stringify(item.get("rnext", "*")).strip() or "*",
+            "pnext": pnext,
+            "tlen": tlen,
+            "seq": _stringify(item.get("seq", "*")).strip() or "*",
+            "qual": _stringify(item.get("qual", "*")).strip() or "*",
+            "tags": tags,
+        }
+        for key in ("qname", "rname", "cigar", "rnext", "seq", "qual"):
+            if any(char in str(row[key]) for char in ("\t", "\n", "\r")):
+                raise ConversionFailed(f"SAM field {key} must not contain tabs or newlines")
+        for tag in tags:
+            if any(char in tag for char in ("\t", "\n", "\r")):
+                raise ConversionFailed("SAM tags must not contain tabs or newlines")
+        if row["seq"] != "*" and row["qual"] != "*" and len(str(row["seq"])) != len(str(row["qual"])):
+            raise ConversionFailed("SAM SEQ and QUAL lengths differ")
+        rows.append(row)
+    if not rows:
+        raise ConversionFailed("no SAM records to write")
+    return rows
+
+
+def _write_sam(rows: list[dict[str, object]]) -> str:
+    lines: list[str] = []
+    for row in rows:
+        fields = [
+            row["qname"], row["flag"], row["rname"], row["pos"], row["mapq"],
+            row["cigar"], row["rnext"], row["pnext"], row["tlen"],
+            row["seq"], row["qual"],
+        ]
+        tags = row.get("tags", [])
+        if isinstance(tags, list):
+            fields.extend(str(tag) for tag in tags)
+        lines.append("\t".join(str(field) for field in fields))
+    return "\n".join(lines) + "\n"
+
+
+class SamConverter(Converter):
+    name = "sam-convert"
+    sources = frozenset({"sam", "json", "csv", "tsv"})
+    targets = frozenset({"sam", "json", "csv", "tsv"})
+    cost = 3
+    note = "Convert SAM alignment records to/from JSON, CSV and TSV"
+    pairs = frozenset(
+        (source, target)
+        for source in ("sam", "json", "csv", "tsv")
+        for target in ("sam", "json", "csv", "tsv")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "sam":
+            rows = _parse_sam(_read_text(source))
+        elif src == "json":
+            try:
+                value = json.loads(_read_text(source))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+            rows = _sam_rows(value)
+        else:
+            rows = _sam_rows(_from_delimited(_read_text(source), "\t" if src == "tsv" else ","))
+        if dst == "sam":
+            _write_text(target, _write_sam(rows))
+        elif dst == "json":
+            _write_text(target, json.dumps(rows, ensure_ascii=False, indent=2) + "\n")
+        else:
+            _write_text(target, _delimited(rows, "\t" if dst == "tsv" else ","))
+
+
+# -- Newick phylogenetic trees ------------------------------------------
+
+class _NewickParser:
+    def __init__(self, text: str) -> None:
+        self.text = text
+        self.pos = 0
+
+    def skip(self) -> None:
+        while self.pos < len(self.text):
+            char = self.text[self.pos]
+            if char.isspace():
+                self.pos += 1
+            elif char == "[":
+                end = self.text.find("]", self.pos + 1)
+                if end < 0:
+                    raise ConversionFailed("unterminated Newick comment")
+                self.pos = end + 1
+            else:
+                break
+
+    def parse_name(self) -> str:
+        self.skip()
+        if self.pos >= len(self.text):
+            return ""
+        char = self.text[self.pos]
+        if char in {"'", '"'}:
+            quote = char
+            self.pos += 1
+            chunks: list[str] = []
+            while self.pos < len(self.text):
+                current = self.text[self.pos]
+                if current == quote:
+                    if self.pos + 1 < len(self.text) and self.text[self.pos + 1] == quote:
+                        chunks.append(quote)
+                        self.pos += 2
+                        continue
+                    self.pos += 1
+                    return "".join(chunks)
+                chunks.append(current)
+                self.pos += 1
+            raise ConversionFailed("unterminated quoted Newick label")
+        start = self.pos
+        while self.pos < len(self.text) and self.text[self.pos] not in "(),:;[]" and not self.text[self.pos].isspace():
+            self.pos += 1
+        return self.text[start:self.pos]
+
+    def parse_node(self, depth: int) -> dict[str, object]:
+        if depth > 500:
+            raise ConversionFailed("Newick nesting limit exceeded")
+        self.skip()
+        if self.pos >= len(self.text):
+            raise ConversionFailed("unexpected end of Newick input")
+        if self.text[self.pos] == "(":
+            self.pos += 1
+            children = [self.parse_node(depth + 1)]
+            self.skip()
+            while self.pos < len(self.text) and self.text[self.pos] == ",":
+                self.pos += 1
+                children.append(self.parse_node(depth + 1))
+                self.skip()
+            if self.pos >= len(self.text) or self.text[self.pos] != ")":
+                raise ConversionFailed("unbalanced parentheses in Newick input")
+            self.pos += 1
+            name = self.parse_name()
+            node: dict[str, object] = {"name": name, "length": None, "children": children}
+        else:
+            name = self.parse_name()
+            if not name:
+                raise ConversionFailed("empty Newick leaf label")
+            node = {"name": name, "length": None, "children": []}
+        self.skip()
+        if self.pos < len(self.text) and self.text[self.pos] == ":":
+            self.pos += 1
+            self.skip()
+            start = self.pos
+            while self.pos < len(self.text) and self.text[self.pos] not in "(),;[]" and not self.text[self.pos].isspace():
+                self.pos += 1
+            token = self.text[start:self.pos]
+            if not token:
+                raise ConversionFailed("missing Newick branch length")
+            try:
+                node["length"] = float(token)
+            except ValueError as exc:
+                raise ConversionFailed(f"invalid Newick branch length: {token!r}") from exc
+        return node
+
+
+def _parse_newick(text: str) -> dict[str, object]:
+    parser = _NewickParser(text)
+    parser.skip()
+    if parser.pos >= len(parser.text):
+        raise ConversionFailed("empty Newick input")
+    tree = parser.parse_node(0)
+    parser.skip()
+    if parser.pos < len(parser.text) and parser.text[parser.pos] == ";":
+        parser.pos += 1
+    parser.skip()
+    if parser.pos != len(parser.text):
+        raise ConversionFailed("trailing characters after Newick tree")
+    return tree
+
+
+def _newick_node(value: object, depth: int = 0) -> dict[str, object]:
+    if depth > 500:
+        raise ConversionFailed("Newick nesting limit exceeded")
+    if not isinstance(value, dict):
+        raise ConversionFailed("Newick JSON node must be an object")
+    name = _stringify(value.get("name", ""))
+    raw_length = value.get("length")
+    length: float | None
+    if raw_length in (None, ""):
+        length = None
+    else:
+        try:
+            length = float(raw_length)
+        except (ValueError, TypeError) as exc:
+            raise ConversionFailed("Newick branch length must be numeric") from exc
+    raw_children = value.get("children", [])
+    if raw_children is None:
+        raw_children = []
+    if not isinstance(raw_children, list):
+        raise ConversionFailed("Newick children must be a list")
+    children = [_newick_node(child, depth + 1) for child in raw_children]
+    if not children and not name:
+        raise ConversionFailed("Newick leaf requires a name")
+    return {"name": name, "length": length, "children": children}
+
+
+def _format_newick_name(name: str) -> str:
+    if not name:
+        return ""
+    if any(char.isspace() or char in "(),:;[]'" for char in name):
+        return "'" + name.replace("'", "''") + "'"
+    return name
+
+
+def _format_newick_node(node: dict[str, object]) -> str:
+    children = node.get("children", [])
+    if not isinstance(children, list):
+        raise ConversionFailed("Newick children must be a list")
+    name = _stringify(node.get("name", ""))
+    if children:
+        body = "(" + ",".join(_format_newick_node(child) for child in children) + ")" + _format_newick_name(name)
+    else:
+        body = _format_newick_name(name)
+    length = node.get("length")
+    if length not in (None, ""):
+        try:
+            number = float(length)
+        except (ValueError, TypeError) as exc:
+            raise ConversionFailed("Newick branch length must be numeric") from exc
+        body += ":" + format(number, ".15g")
+    return body
+
+
+def _write_newick(tree: dict[str, object]) -> str:
+    return _format_newick_node(tree) + ";\n"
+
+
+class NewickConverter(Converter):
+    name = "newick-convert"
+    sources = frozenset({"newick", "json"})
+    targets = frozenset({"newick", "json"})
+    cost = 3
+    note = "Convert Newick phylogenetic trees to/from JSON"
+    pairs = frozenset({("newick", "json"), ("json", "newick")})
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "newick":
+            tree = _parse_newick(_read_text(source))
+        else:
+            try:
+                value = json.loads(_read_text(source))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+            tree = _newick_node(value)
+        if dst == "newick":
+            _write_text(target, _write_newick(tree))
+        else:
+            _write_text(target, json.dumps(tree, ensure_ascii=False, indent=2) + "\n")
+
+
 def _emit(rows: list[dict[str, object]], dst: str, target: Path) -> None:
     if dst == "json":
         _write_text(target, json.dumps(rows, ensure_ascii=False, indent=2) + "\n")
@@ -588,5 +1063,8 @@ for _converter in (
     BedConverter(),
     GffConverter(),
     GenbankConverter(),
+    PdbConverter(),
+    SamConverter(),
+    NewickConverter(),
 ):
     register(_converter)
