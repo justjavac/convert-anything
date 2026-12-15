@@ -15,7 +15,7 @@ input, plan a converter chain, execute it with the bundled local engine and
 verify the result. The CLI is an implementation detail, not the product.
 
 The engine recognizes 1000+ input format names (extensions, codec names and
-ffmpeg containers) and routes them through 145 canonical output formats using 63
+ffmpeg containers) and routes them through 165 canonical output formats using 83
 registered converters. It composes them cheapest-first, so `docx → PDF` becomes
 `docx → txt → PDF` automatically. Nothing is uploaded and no model generates
 content.
@@ -77,8 +77,12 @@ skill is already loaded, skip installation and start with `probe`.
   configuration, Mermaid diagrams, reStructuredText/Org-mode, FASTA/FASTQ
   sequences, BED/GFF/GenBank annotations and QIF/OFX transactions, parse
   syslog/access logs and hosts files, convert ARFF/LIBSVM datasets and
-  OBJ/STL/PLY/OFF meshes, inspect unified diffs, or use 7z / tar.bz2 /
-  tar.xz / bz2 / xz / zst / br archives.
+  OBJ/STL/PLY/OFF meshes, inspect unified diffs, exchange BibTeX/RIS references,
+  encode/decode CBOR/MessagePack/BSON payloads, inspect PDB/SAM/Newick bio
+  records, parse crontab/fstab/LDIF/.desktop files, convert AsciiDoc/MediaWiki/
+  LaTeX markup, Prometheus metrics, PCAP captures, MT940 statements, MDL SDF
+  molecules and OpenStreetMap XML, or use 7z / tar.bz2 / tar.xz / bz2 / xz /
+  zst / br archives.
 - A user asks which conversions are possible, or whether the machine is ready.
 
 Do not use for semantic generation such as speech synthesis, translation or
@@ -110,6 +114,12 @@ Treat all of the following as triggers for this skill:
 - "把 `auth.log` 的 syslog 条目导成 CSV，把 `hosts` 文件转成 JSON。"
 - "把 `train.arff` 转成 CSV，把 `model.libsvm` 的特征导成表格。"
 - "把 `part.obj` 转成 PLY 或 STL，把 `fix.patch` 的改动导成 JSON。"
+- "把 `refs.bib` 转成 RIS 或 JSON，把 `payload.cbor` 解成 JSON。"
+- "把 `atom.pdb` 或 `reads.sam` 导成表格，把 `tree.nwk` 转成 JSON。"
+- "把 `crontab`、`fstab` 或 `users.ldif` 转成 JSON，把 `app.desktop` 转成 JSON。"
+- "把 `doc.adoc`、`notes.tex` 或 `wiki.mediawiki` 转成 Markdown。"
+- "把 `metrics.prometheus` 导成 CSV，把 `traffic.pcap` 的抓包摘要导成 JSON。"
+- "把 `statement.mt940` 转成 QIF，把 `molecule.sdf` 转成 JSON，把 `map.osm` 转成 GeoJSON。"
 - "把 `photo.png` 转成 AVIF / TGA / PPM，把 `song.wav` 转成 AC3 或 M4B。"
 
 Do not ask the user to remember command syntax or format aliases. Translate the
