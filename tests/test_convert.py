@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import struct
 import subprocess
 import sys
 import tempfile
@@ -11,8 +12,8 @@ from pathlib import Path
 
 from convert_anything import batch_convert, convert, doctor, find_route, probe
 from convert_anything.cli import main
-from convert_anything.errors import UnsupportedConversion
-from convert_anything.formats import detect
+from convert_anything.errors import ConversionFailed, UnsupportedConversion
+from convert_anything.formats import detect, normalize, sniff
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -1518,6 +1519,357 @@ class OpsMlMeshVcsTests(unittest.TestCase):
             ("libsvm", "json"), ("arff", "libsvm"), ("obj", "ply"),
             ("stl", "obj"), ("off", "json"), ("csv", "obj"),
             ("patch", "json"), ("json", "patch"),
+        ):
+            with self.subTest(source=source, target=target):
+                self.assertTrue(find_route(source, target))
+
+
+class ExpandedFormatTests(unittest.TestCase):
+    """Citation, serialization, bio, config, markup, telemetry, chemistry and OSM formats."""
+
+    def setUp(self) -> None:
+        self.temp = tempfile.TemporaryDirectory(prefix="ca-expanded-test-")
+        self.work = Path(self.temp.name)
+
+    def tearDown(self) -> None:
+        self.temp.cleanup()
+
+    def write(self, name: str, text: str | None = None, data: bytes | None = None) -> Path:
+        path = self.work / name
+        if data is not None:
+            path.write_bytes(data)
+        else:
+            path.write_text(text or "", encoding="utf-8")
+        return path
+
+    def test_citation_formats(self) -> None:
+        source = self.write(
+            "refs.bib",
+            "@article{smith2020,\n"
+            "  title = {A {Great} Paper},\n"
+            "  author = {Smith, John and Doe, Jane},\n"
+            "  year = {2020},\n"
+            "  journal = {Journal of Tests},\n"
+            "}\n",
+        )
+        data = json.loads(convert(source, self.work / "refs.json").target.read_text(encoding="utf-8"))
+        self.assertEqual(data[0]["key"], "smith2020")
+        self.assertEqual(data[0]["fields"]["title"], "A {Great} Paper")
+        ris = convert(source, self.work / "refs.ris").target.read_text(encoding="utf-8")
+        self.assertIn("TY  - JOUR", ris)
+        self.assertIn("AU  - Smith, John", ris)
+        back = convert(self.work / "refs.ris", self.work / "back.bib").target.read_text(encoding="utf-8")
+        self.assertIn("title = {A {Great} Paper}", back)
+        self.assertIn("author = {Smith, John and Doe, Jane}", back)
+        csv_text = convert(source, self.work / "refs.csv").target.read_text(encoding="utf-8")
+        self.assertIn("article,smith2020", csv_text)
+
+    def test_binary_serialization_roundtrip(self) -> None:
+        payload = {
+            "a": 1,
+            "b": [True, None, "x", -5],
+            "nested": {"k": 2.5},
+            "bytes": {"$bytes": "AQID"},
+        }
+        source = self.write("data.json", json.dumps(payload))
+        for fmt in ("cbor", "msgpack", "bson"):
+            with self.subTest(fmt=fmt):
+                binary = convert(source, self.work / f"data.{fmt}").target
+                self.assertTrue(binary.read_bytes())
+                back = json.loads(
+                    convert(binary, self.work / f"back-{fmt}.json").target.read_text(encoding="utf-8")
+                )
+                self.assertEqual(back, payload)
+        self.assertTrue(find_route("cbor", "msgpack"))
+
+    def test_binary_serialization_rejects_malformed_input(self) -> None:
+        bad = self.write("bad.cbor", data=b"\xff\xff")
+        with self.assertRaises(ConversionFailed):
+            convert(bad, self.work / "bad.json")
+
+    def test_pdb_sam_and_newick(self) -> None:
+        pdb = self.write(
+            "atom.pdb",
+            "ATOM      1  CA  ALA A   1       1.000   2.000   3.000  1.00 20.00           C\nEND\n",
+        )
+        pdb_data = json.loads(convert(pdb, self.work / "pdb.json").target.read_text(encoding="utf-8"))
+        self.assertEqual(pdb_data[0]["atom"], "CA")
+        self.assertEqual(pdb_data[0]["residue"], "ALA")
+        self.assertEqual(pdb_data[0]["chain"], "A")
+        pdb_back = convert(self.work / "pdb.json", self.work / "back.pdb").target.read_text(encoding="utf-8")
+        self.assertIn("ATOM", pdb_back)
+        self.assertIn("1.000", pdb_back)
+
+        sam = self.write(
+            "reads.sam",
+            "@HD\tVN:1.6\n"
+            "read1\t0\tchr1\t100\t60\t4M\t*\t0\t0\tACGT\tIIII\tNM:i:0\n",
+        )
+        sam_data = json.loads(convert(sam, self.work / "sam.json").target.read_text(encoding="utf-8"))
+        self.assertEqual(sam_data[0]["qname"], "read1")
+        self.assertEqual(sam_data[0]["tags"], ["NM:i:0"])
+        sam_back = convert(self.work / "sam.json", self.work / "back.sam").target.read_text(encoding="utf-8")
+        self.assertIn("read1\t0\tchr1\t100", sam_back)
+
+        newick = self.write("tree.nwk", "(A:0.1,B:0.2,(C:0.3,D:0.4)E:0.5);\n")
+        tree = json.loads(convert(newick, self.work / "tree.json").target.read_text(encoding="utf-8"))
+        self.assertEqual(len(tree["children"]), 3)
+        self.assertEqual(tree["children"][2]["name"], "E")
+        newick_back = convert(self.work / "tree.json", self.work / "back.nwk").target.read_text(encoding="utf-8")
+        self.assertIn("E:0.5", newick_back)
+        self.assertTrue(newick_back.strip().endswith(";"))
+
+    def test_system_configuration_formats(self) -> None:
+        crontab = self.write(
+            "mycron",
+            "MAILTO=root\n"
+            "# comment\n"
+            "0 5 * * * /usr/bin/backup --full\n"
+            "@reboot /usr/local/bin/start.sh\n",
+        )
+        cron_data = json.loads(
+            convert(crontab, self.work / "cron.json", source_format="crontab").target.read_text(encoding="utf-8")
+        )
+        self.assertEqual(cron_data["env"]["MAILTO"], "root")
+        self.assertEqual(cron_data["jobs"][0]["schedule"], "0 5 * * *")
+        cron_back = convert(self.work / "cron.json", self.work / "back.crontab").target.read_text(encoding="utf-8")
+        self.assertIn("MAILTO=root", cron_back)
+        self.assertIn("@reboot /usr/local/bin/start.sh", cron_back)
+
+        fstab = self.write("fstab.txt", "/dev/sda1 / ext4 defaults 0 1\nUUID=abc /data xfs noatime 0 2\n")
+        fstab_data = json.loads(
+            convert(fstab, self.work / "fstab.json", source_format="fstab").target.read_text(encoding="utf-8")
+        )
+        self.assertEqual(fstab_data[1]["device"], "UUID=abc")
+        self.assertEqual(fstab_data[1]["fstype"], "xfs")
+
+        ldif = self.write(
+            "users.ldif",
+            "dn: cn=Alice,dc=example,dc=com\n"
+            "cn: Alice\n"
+            "sn: Smith\n"
+            "objectClass: person\n"
+            "mail: alice@example.com\n"
+            "\n"
+            "dn: cn=Bob,dc=example,dc=com\n"
+            "cn: Bob\n"
+            "sn: Brown\n"
+            "objectClass: person\n",
+        )
+        ldif_data = json.loads(convert(ldif, self.work / "ldif.json").target.read_text(encoding="utf-8"))
+        self.assertEqual(ldif_data[0]["cn"], ["Alice"])
+        self.assertEqual(ldif_data[1]["dn"], "cn=Bob,dc=example,dc=com")
+        ldif_back = convert(self.work / "ldif.json", self.work / "back.ldif").target.read_text(encoding="utf-8")
+        self.assertIn("dn: cn=Alice,dc=example,dc=com", ldif_back)
+        self.assertIn("objectClass: person", ldif_back)
+
+        desktop = self.write(
+            "app.desktop",
+            "[Desktop Entry]\n"
+            "Type=Application\n"
+            "Name=Test\n"
+            "Name[zh_CN]=测试\n"
+            "Exec=test %U\n"
+            "Categories=Utility;\n",
+        )
+        desktop_data = json.loads(convert(desktop, self.work / "desktop.json").target.read_text(encoding="utf-8"))
+        self.assertEqual(desktop_data["Desktop Entry"]["Name[zh_CN]"], "测试")
+        desktop_back = convert(self.work / "desktop.json", self.work / "back.desktop").target.read_text(encoding="utf-8")
+        self.assertIn("[Desktop Entry]", desktop_back)
+        self.assertIn("Name[zh_CN]=测试", desktop_back)
+
+    def test_markup_formats(self) -> None:
+        adoc = self.write(
+            "doc.adoc",
+            "= Title\n\n== Section\n\nSome *bold* and _italic_ text.\n\n* item one\n* item two\n\n----\ncode\n----\n",
+        )
+        markdown = convert(adoc, self.work / "doc.md").target.read_text(encoding="utf-8")
+        self.assertIn("# Title", markdown)
+        self.assertIn("## Section", markdown)
+        self.assertIn("**bold**", markdown)
+        self.assertIn("- item one", markdown)
+        adoc_back = convert(self.work / "doc.md", self.work / "back.adoc").target.read_text(encoding="utf-8")
+        self.assertIn("= Title", adoc_back)
+        self.assertIn("* item one", adoc_back)
+
+        wiki = self.write(
+            "doc.wiki",
+            "== Heading ==\n\nSome '''bold''' and ''italic'' text with [[Page|Label]].\n\n* item\n",
+        )
+        wiki_md = convert(wiki, self.work / "wiki.md").target.read_text(encoding="utf-8")
+        self.assertIn("## Heading", wiki_md)
+        self.assertIn("**bold**", wiki_md)
+        self.assertIn("[Label](Page)", wiki_md)
+        wiki_back = convert(self.work / "wiki.md", self.work / "back.mediawiki").target.read_text(encoding="utf-8")
+        self.assertIn("[[Page|Label]]", wiki_back)
+
+        tex = self.write(
+            "doc.tex",
+            "\\documentclass{article}\n"
+            "\\begin{document}\n"
+            "\\section{Intro}\n"
+            "Hello \\textbf{bold} and \\emph{italic}.\n"
+            "\\begin{itemize}\n\\item One\n\\item Two\n\\end{itemize}\n"
+            "\\end{document}\n",
+        )
+        tex_md = convert(tex, self.work / "tex.md").target.read_text(encoding="utf-8")
+        self.assertIn("# Intro", tex_md)
+        self.assertIn("**bold**", tex_md)
+        self.assertIn("*italic*", tex_md)
+        self.assertIn("- One", tex_md)
+        tex_back = convert(self.work / "tex.md", self.work / "back.tex").target.read_text(encoding="utf-8")
+        self.assertIn("\\section{Intro}", tex_back)
+        self.assertIn("\\textbf{bold}", tex_back)
+        self.assertIn("\\begin{itemize}", tex_back)
+
+    def test_prometheus_and_pcap(self) -> None:
+        prometheus = self.write(
+            "metrics.prom",
+            "# HELP http_requests_total Total requests\n"
+            "# TYPE http_requests_total counter\n"
+            'http_requests_total{method="GET",code="200"} 1027 1700000000000\n',
+        )
+        samples = json.loads(convert(prometheus, self.work / "metrics.json").target.read_text(encoding="utf-8"))
+        self.assertEqual(samples[0]["name"], "http_requests_total")
+        self.assertEqual(samples[0]["labels"], {"method": "GET", "code": "200"})
+        self.assertEqual(samples[0]["type"], "counter")
+        self.assertEqual(samples[0]["help"], "Total requests")
+        prom_back = convert(self.work / "metrics.json", self.work / "back.prometheus").target.read_text(encoding="utf-8")
+        self.assertIn("# TYPE http_requests_total counter", prom_back)
+        self.assertIn('http_requests_total{method="GET",code="200"} 1027 1700000000000', prom_back)
+
+        ethernet = bytes.fromhex("00112233445566778899aabb0800")
+        ipv4 = bytes.fromhex("4500001c0001000040110000c0a80001c0a80002")
+        udp = struct.pack(">HHHH", 1234, 53, 8, 0)
+        packet = ethernet + ipv4 + udp
+        capture = struct.pack("<IHHiIII", 0xA1B2C3D4, 2, 4, 0, 0, 65535, 1)
+        capture += struct.pack("<IIII", 1700000000, 123456, len(packet), len(packet)) + packet
+        pcap = self.write("traffic.pcap", data=capture)
+        packets = json.loads(convert(pcap, self.work / "traffic.json").target.read_text(encoding="utf-8"))
+        self.assertEqual(packets[0]["protocol"], "UDP")
+        self.assertEqual(packets[0]["src"], "192.168.0.1")
+        self.assertEqual(packets[0]["dst_port"], 53)
+        csv_text = convert(pcap, self.work / "traffic.csv").target.read_text(encoding="utf-8")
+        self.assertIn("protocol", csv_text)
+        self.assertIn("UDP", csv_text)
+
+    def test_mt940_and_sdf(self) -> None:
+        mt940 = self.write(
+            "statement.mt940",
+            ":20:STMT001\n"
+            ":25:DE89370400440532013000\n"
+            ":28C:1/1\n"
+            ":60F:C240101EUR100,00\n"
+            ":61:2401050105D19,99NTRFINV-1//BANKREF\n"
+            ":86:Store purchase\n"
+            ":62F:C240105EUR80,01\n"
+            "-\n",
+        )
+        transactions = json.loads(convert(mt940, self.work / "statement.json").target.read_text(encoding="utf-8"))
+        self.assertAlmostEqual(transactions[0]["amount"], -19.99)
+        self.assertEqual(transactions[0]["reference"], "INV-1")
+        self.assertEqual(transactions[0]["details"], "Store purchase")
+        mt_back = convert(self.work / "statement.json", self.work / "back.mt940").target.read_text(encoding="utf-8")
+        self.assertIn(":61:2401050105D19,99NTRFINV-1", mt_back)
+        self.assertIn(":62F:D240105EUR19,99", mt_back)
+        qif = convert(mt940, self.work / "statement.qif").target.read_text(encoding="utf-8")
+        self.assertIn("!Type:Bank", qif)
+        self.assertIn("T-19.99", qif)
+
+        sdf = self.write(
+            "molecule.sdf",
+            "Methane\n"
+            "  test\n\n"
+            "  2  1  0  0  0  0  0  0  0  0999 V2000\n"
+            "    0.0000    0.0000    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0\n"
+            "    1.0000    0.0000    0.0000 H   0  0  0  0  0  0  0  0  0  0  0  0\n"
+            "  1  2  1  0  0  0  0\n"
+            "M  END\n"
+            ">  <ID>\nM1\n\n$$$$\n",
+        )
+        molecules = json.loads(convert(sdf, self.work / "molecule.json").target.read_text(encoding="utf-8"))
+        self.assertEqual(len(molecules[0]["atoms"]), 2)
+        self.assertEqual(molecules[0]["bonds"][0]["a"], 1)
+        self.assertEqual(molecules[0]["properties"]["ID"], "M1")
+        sdf_back = convert(self.work / "molecule.json", self.work / "back.sdf").target.read_text(encoding="utf-8")
+        self.assertIn("V2000", sdf_back)
+        self.assertIn("M  END", sdf_back)
+        sdf_csv = convert(sdf, self.work / "molecule.csv").target.read_text(encoding="utf-8")
+        self.assertIn("atom", sdf_csv)
+        sdf_from_csv = convert(self.work / "molecule.csv", self.work / "from-csv.sdf").target.read_text(encoding="utf-8")
+        self.assertIn("  2  1  0  0  0  0  0  0  0  0999 V2000", sdf_from_csv)
+
+    def test_osm_conversions(self) -> None:
+        osm = self.write(
+            "map.osm",
+            '<?xml version="1.0"?><osm version="0.6">'
+            '<node id="1" lat="51.5" lon="-0.1"><tag k="name" v="A"/></node>'
+            '<node id="2" lat="51.6" lon="-0.2"/>'
+            '<way id="10"><nd ref="1"/><nd ref="2"/><tag k="highway" v="path"/></way>'
+            "</osm>",
+        )
+        geojson = json.loads(convert(osm, self.work / "map.geojson").target.read_text(encoding="utf-8"))
+        self.assertEqual(geojson["type"], "FeatureCollection")
+        geometry_types = [feature["geometry"]["type"] for feature in geojson["features"]]
+        self.assertIn("Point", geometry_types)
+        self.assertIn("LineString", geometry_types)
+        osm_back = convert(self.work / "map.geojson", self.work / "back.osm").target.read_text(encoding="utf-8")
+        self.assertIn("<osm", osm_back)
+        self.assertIn("<way", osm_back)
+        osm_json = json.loads(convert(osm, self.work / "map.json").target.read_text(encoding="utf-8"))
+        self.assertEqual(osm_json[2]["type"], "way")
+        osm_from_json = convert(self.work / "map.json", self.work / "from-json.osm").target.read_text(encoding="utf-8")
+        self.assertIn('id="1"', osm_from_json)
+
+    def test_new_formats_sniff_and_aliases(self) -> None:
+        samples = {
+            "desktop": "[Desktop Entry]\nType=Application\nName=Test\n",
+            "ldif": "dn: cn=Alice,dc=example,dc=com\ncn: Alice\n",
+            "mt940": ":20:STMT001\n:25:ACCOUNT\n:60F:C240101EUR0,00\n",
+            "bib": "@article{key,\n  title = {T},\n}\n",
+            "ris": "TY  - JOUR\nTI  - Title\nER  - \n",
+            "pdb": "ATOM      1  CA  ALA A   1       1.000   2.000   3.000  1.00 20.00           C\n",
+            "sam": "@HD\tVN:1.6\nread1\t0\tchr1\t100\t60\t4M\t*\t0\t0\tACGT\tIIII\n",
+            "prometheus": "# HELP x test\n# TYPE x gauge\nx 1\n",
+            "adoc": "= Title\n\nBody.\n",
+            "mediawiki": "== Heading ==\n\nText.\n",
+            "tex": "\\documentclass{article}\n\\begin{document}\nHi\n\\end{document}\n",
+            "sdf": "Methane\n\n\n  1  0  0  0  0  0  0  0  0  0999 V2000\n    0.0000    0.0000    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0\nM  END\n$$$$\n",
+            "osm": '<?xml version="1.0"?><osm version="0.6"><node id="1" lat="1" lon="2"/></osm>',
+            "crontab": "0 5 * * * /usr/bin/backup\n",
+            "fstab": "/dev/sda1 / ext4 defaults 0 1\n",
+            "newick": "(A:0.1,B:0.2);\n",
+        }
+        for expected, text in samples.items():
+            with self.subTest(format=expected):
+                path = self.write(f"sniff-{expected}.txt", text)
+                self.assertEqual(sniff(path), expected)
+        capture = struct.pack("<IHHiIII", 0xA1B2C3D4, 2, 4, 0, 0, 65535, 1)
+        self.assertEqual(sniff(self.write("sniff.pcap", data=capture)), "pcap")
+        for alias, canonical in (
+            ("latex", "tex"), ("asciidoc", "adoc"), ("bibtex", "bib"),
+            ("mol", "sdf"), ("nwk", "newick"), ("prom", "prometheus"),
+            ("cron", "crontab"), ("mpk", "msgpack"),
+        ):
+            with self.subTest(alias=alias):
+                self.assertEqual(normalize(alias), canonical)
+
+    def test_new_pairs_are_routable(self) -> None:
+        for source, target in (
+            ("bib", "ris"), ("ris", "bib"), ("bib", "json"), ("json", "bib"),
+            ("cbor", "json"), ("json", "cbor"), ("msgpack", "json"),
+            ("json", "bson"), ("cbor", "msgpack"),
+            ("pdb", "json"), ("json", "pdb"), ("sam", "csv"),
+            ("newick", "json"), ("json", "newick"),
+            ("crontab", "json"), ("json", "crontab"), ("fstab", "json"),
+            ("ldif", "json"), ("desktop", "json"), ("json", "desktop"),
+            ("adoc", "md"), ("md", "adoc"), ("mediawiki", "md"),
+            ("md", "mediawiki"), ("tex", "md"), ("md", "tex"),
+            ("prometheus", "json"), ("json", "prometheus"),
+            ("pcap", "json"), ("pcap", "csv"),
+            ("mt940", "json"), ("json", "mt940"), ("mt940", "qif"),
+            ("sdf", "json"), ("json", "sdf"), ("sdf", "csv"),
+            ("osm", "geojson"), ("geojson", "osm"), ("osm", "json"),
         ):
             with self.subTest(source=source, target=target):
                 self.assertTrue(find_route(source, target))

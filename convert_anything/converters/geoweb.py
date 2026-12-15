@@ -730,6 +730,414 @@ class DotenvConverter(Converter):
             _write_text(target, json.dumps(data, ensure_ascii=False, indent=2))
 
 
+# -- OpenStreetMap XML ---------------------------------------------------
+
+def _osm_tags(element: ET.Element) -> dict[str, str]:
+    tags: dict[str, str] = {}
+    for child in element:
+        if _local(child.tag) == "tag" and "k" in child.attrib:
+            tags[child.attrib["k"]] = child.attrib.get("v", "")
+    return tags
+
+
+def _parse_osm(text: str) -> list[dict[str, Any]]:
+    try:
+        root = ET.fromstring(text)
+    except ET.ParseError as exc:
+        raise ConversionFailed(f"invalid OSM XML: {exc}") from exc
+    if _local(root.tag) != "osm":
+        raise ConversionFailed("XML document is not an OSM <osm> root")
+    elements: list[dict[str, Any]] = []
+    for child in root:
+        kind = _local(child.tag)
+        if kind == "node":
+            try:
+                node_id = child.attrib.get("id", "")
+                lat = float(child.attrib["lat"])
+                lon = float(child.attrib["lon"])
+            except (KeyError, ValueError) as exc:
+                raise ConversionFailed("OSM node is missing valid id/lat/lon") from exc
+            elements.append({"type": "node", "id": node_id, "lat": lat, "lon": lon, "tags": _osm_tags(child)})
+        elif kind == "way":
+            way_id = child.attrib.get("id", "")
+            refs = [
+                nd.attrib.get("ref", "")
+                for nd in child
+                if _local(nd.tag) == "nd" and "ref" in nd.attrib
+            ]
+            elements.append({"type": "way", "id": way_id, "nodes": refs, "tags": _osm_tags(child)})
+        elif kind == "relation":
+            relation_id = child.attrib.get("id", "")
+            members = [
+                {
+                    "type": member.attrib.get("type", ""),
+                    "ref": member.attrib.get("ref", ""),
+                    "role": member.attrib.get("role", ""),
+                }
+                for member in child
+                if _local(member.tag) == "member"
+            ]
+            elements.append({
+                "type": "relation", "id": relation_id,
+                "members": members, "tags": _osm_tags(child),
+            })
+        if len(elements) > 200_000:
+            raise ConversionFailed("OSM element limit exceeded")
+    if not elements:
+        raise ConversionFailed("no OSM elements found")
+    return elements
+
+
+def _osm_node_index(elements: list[dict[str, Any]]) -> dict[str, tuple[float, float]]:
+    index: dict[str, tuple[float, float]] = {}
+    for element in elements:
+        if element.get("type") == "node":
+            try:
+                index[str(element.get("id", ""))] = (float(element["lat"]), float(element["lon"]))
+            except (KeyError, ValueError, TypeError):
+                continue
+    return index
+
+
+def _osm_to_geojson(elements: list[dict[str, Any]]) -> dict[str, Any]:
+    nodes = _osm_node_index(elements)
+    features: list[dict[str, Any]] = []
+    for element in elements:
+        kind = element.get("type")
+        properties = {str(key): _stringify(value) for key, value in element.get("tags", {}).items()}
+        properties["@id"] = _stringify(element.get("id", ""))
+        properties["@type"] = kind
+        if kind == "node":
+            try:
+                lon, lat = float(element["lon"]), float(element["lat"])
+            except (KeyError, ValueError, TypeError) as exc:
+                raise ConversionFailed("OSM node has invalid coordinates") from exc
+            geometry = {"type": "Point", "coordinates": [lon, lat]}
+        elif kind == "way":
+            coordinates = []
+            for ref in element.get("nodes", []):
+                point = nodes.get(str(ref))
+                if point is not None:
+                    coordinates.append([point[1], point[0]])
+            if len(coordinates) < 2:
+                continue
+            geometry = {"type": "LineString", "coordinates": coordinates}
+        else:
+            continue
+        features.append({"type": "Feature", "properties": properties, "geometry": geometry})
+    if not features:
+        raise ConversionFailed("OSM data has no point or way geometry")
+    return {"type": "FeatureCollection", "features": features}
+
+
+def _osm_rows(elements: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    for element in elements:
+        kind = element.get("type", "node")
+        tags = element.get("tags", {})
+        name = tags.get("name", "") if isinstance(tags, dict) else ""
+        row: dict[str, Any] = {
+            "type": kind,
+            "id": element.get("id", ""),
+            "name": name,
+            "lat": element.get("lat", "") if kind == "node" else "",
+            "lon": element.get("lon", "") if kind == "node" else "",
+            "nodes": element.get("nodes", []) if kind == "way" else "",
+            "members": element.get("members", []) if kind == "relation" else "",
+            "tags": tags if isinstance(tags, dict) else {},
+        }
+        rows.append(row)
+    return rows
+
+
+def _json_list(value: Any, label: str) -> list[Any]:
+    if isinstance(value, list):
+        return value
+    if value in (None, ""):
+        return []
+    text = str(value).strip()
+    if text.startswith("["):
+        try:
+            loaded = json.loads(text)
+        except json.JSONDecodeError as exc:
+            raise ConversionFailed(f"invalid {label} JSON: {exc}") from exc
+        if isinstance(loaded, list):
+            return loaded
+    return text.split()
+
+
+def _osm_elements_from_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    elements: list[dict[str, Any]] = []
+    for index, row in enumerate(rows):
+        kind = _stringify(row.get("type", "node")).strip().lower() or "node"
+        element_id = _stringify(row.get("id", "")).strip() or str(index + 1)
+        raw_tags = row.get("tags", "")
+        tags: dict[str, str] = {}
+        if isinstance(raw_tags, dict):
+            tags = {str(key): _stringify(value) for key, value in raw_tags.items()}
+        elif _stringify(raw_tags).strip().startswith("{"):
+            try:
+                loaded = json.loads(_stringify(raw_tags))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid OSM tags JSON: {exc}") from exc
+            if isinstance(loaded, dict):
+                tags = {str(key): _stringify(value) for key, value in loaded.items()}
+        if not tags and _stringify(row.get("name", "")).strip():
+            tags["name"] = _stringify(row.get("name", "")).strip()
+        if kind == "node":
+            try:
+                lat = float(row.get("lat", ""))
+                lon = float(row.get("lon", ""))
+            except (ValueError, TypeError) as exc:
+                raise ConversionFailed("OSM node row requires numeric lat and lon") from exc
+            elements.append({"type": "node", "id": element_id, "lat": lat, "lon": lon, "tags": tags})
+        elif kind == "way":
+            nodes = [str(ref) for ref in _json_list(row.get("nodes", []), "nodes")]
+            if not nodes:
+                raise ConversionFailed("OSM way row requires node references")
+            elements.append({"type": "way", "id": element_id, "nodes": nodes, "tags": tags})
+        elif kind == "relation":
+            members = []
+            for raw in _json_list(row.get("members", []), "members"):
+                if isinstance(raw, dict):
+                    members.append({
+                        "type": _stringify(raw.get("type", "")),
+                        "ref": _stringify(raw.get("ref", "")),
+                        "role": _stringify(raw.get("role", "")),
+                    })
+            elements.append({"type": "relation", "id": element_id, "members": members, "tags": tags})
+        else:
+            raise ConversionFailed(f"unsupported OSM element type: {kind!r}")
+    if not elements:
+        raise ConversionFailed("no OSM elements to write")
+    return elements
+
+
+def _osm_elements_from_json(value: Any) -> list[dict[str, Any]]:
+    if isinstance(value, dict):
+        for key in ("elements", "items", "rows", "records"):
+            if isinstance(value.get(key), list):
+                value = value[key]
+                break
+        else:
+            value = [value]
+    if not isinstance(value, list):
+        raise ConversionFailed("OSM JSON must be a list of elements")
+    rows: list[dict[str, Any]] = []
+    for index, item in enumerate(value):
+        if not isinstance(item, dict):
+            raise ConversionFailed("OSM element must be an object")
+        kind = _stringify(item.get("type", "node")).strip().lower()
+        if kind == "node":
+            try:
+                lat = float(item["lat"])
+                lon = float(item["lon"])
+            except (KeyError, ValueError, TypeError) as exc:
+                raise ConversionFailed("OSM node requires numeric lat and lon") from exc
+            raw_tags = item.get("tags", {})
+            tags = {str(key): _stringify(val) for key, val in raw_tags.items()} if isinstance(raw_tags, dict) else {}
+            rows.append({"type": "node", "id": _stringify(item.get("id", index + 1)), "lat": lat, "lon": lon, "tags": tags})
+        elif kind == "way":
+            nodes = [str(ref) for ref in item.get("nodes", [])] if isinstance(item.get("nodes", []), list) else []
+            if not nodes:
+                raise ConversionFailed("OSM way requires a nodes list")
+            raw_tags = item.get("tags", {})
+            tags = {str(key): _stringify(val) for key, val in raw_tags.items()} if isinstance(raw_tags, dict) else {}
+            rows.append({"type": "way", "id": _stringify(item.get("id", index + 1)), "nodes": nodes, "tags": tags})
+        elif kind == "relation":
+            members = item.get("members", [])
+            if not isinstance(members, list):
+                raise ConversionFailed("OSM relation members must be a list")
+            raw_tags = item.get("tags", {})
+            tags = {str(key): _stringify(val) for key, val in raw_tags.items()} if isinstance(raw_tags, dict) else {}
+            rows.append({"type": "relation", "id": _stringify(item.get("id", index + 1)), "members": members, "tags": tags})
+        else:
+            raise ConversionFailed(f"unsupported OSM element type: {kind!r}")
+    if not rows:
+        raise ConversionFailed("no OSM elements found")
+    return rows
+
+
+def _osm_from_geojson(value: Any) -> list[dict[str, Any]]:
+    if not isinstance(value, dict):
+        raise ConversionFailed("GeoJSON must be an object")
+    kind = str(value.get("type", ""))
+    if kind == "FeatureCollection":
+        features = value.get("features")
+        if not isinstance(features, list):
+            raise ConversionFailed("GeoJSON FeatureCollection requires features")
+    elif kind == "Feature":
+        features = [value]
+    else:
+        raise ConversionFailed("GeoJSON input must be a Feature or FeatureCollection")
+    elements: list[dict[str, Any]] = []
+    next_id = 1
+
+    def new_node(lon: float, lat: float, tags: dict[str, str]) -> str:
+        nonlocal next_id
+        node_id = str(next_id)
+        next_id += 1
+        elements.append({"type": "node", "id": node_id, "lat": lat, "lon": lon, "tags": tags})
+        return node_id
+
+    def coordinates(value: Any) -> list[tuple[float, float]]:
+        if not isinstance(value, list):
+            raise ConversionFailed("GeoJSON coordinates must be a list")
+        result: list[tuple[float, float]] = []
+        if len(value) >= 2 and all(isinstance(item, (int, float)) for item in value[:2]):
+            return [(float(value[0]), float(value[1]))]
+        for item in value:
+            result.extend(coordinates(item))
+        return result
+
+    for feature in features:
+        if not isinstance(feature, dict):
+            raise ConversionFailed("GeoJSON feature must be an object")
+        geometry = feature.get("geometry")
+        if not isinstance(geometry, dict):
+            continue
+        props = feature.get("properties", {})
+        tags = {
+            str(key): _stringify(val)
+            for key, val in (props.items() if isinstance(props, dict) else [])
+            if not str(key).startswith("@")
+        }
+        geom_type = str(geometry.get("type", ""))
+        raw_coords = geometry.get("coordinates")
+        if geom_type == "Point":
+            pairs = coordinates(raw_coords)
+            if not pairs:
+                raise ConversionFailed("GeoJSON Point has no coordinates")
+            lon, lat = pairs[0]
+            new_node(lon, lat, tags)
+        elif geom_type == "MultiPoint":
+            for lon, lat in coordinates(raw_coords):
+                new_node(lon, lat, tags)
+        elif geom_type in {"LineString", "Polygon"}:
+            lines = [coordinates(raw_coords)] if geom_type == "LineString" else [coordinates(ring) for ring in raw_coords]
+            for pairs in lines:
+                if len(pairs) < 2:
+                    raise ConversionFailed(f"GeoJSON {geom_type} requires at least two coordinates")
+                refs = [new_node(lon, lat, {}) for lon, lat in pairs]
+                elements.append({"type": "way", "id": str(next_id), "nodes": refs, "tags": tags})
+                next_id += 1
+        elif geom_type in {"MultiLineString", "MultiPolygon"}:
+            groups = raw_coords if isinstance(raw_coords, list) else []
+            for group in groups:
+                lines = [coordinates(group)] if geom_type == "MultiLineString" else [coordinates(ring) for ring in group]
+                for pairs in lines:
+                    if len(pairs) < 2:
+                        raise ConversionFailed(f"GeoJSON {geom_type} requires at least two coordinates")
+                    refs = [new_node(lon, lat, {}) for lon, lat in pairs]
+                    elements.append({"type": "way", "id": str(next_id), "nodes": refs, "tags": tags})
+                    next_id += 1
+        else:
+            raise ConversionFailed(f"unsupported GeoJSON geometry type: {geom_type!r}")
+    if not elements:
+        raise ConversionFailed("GeoJSON contains no convertible geometry")
+    return elements
+
+
+def _write_osm(elements: list[dict[str, Any]]) -> str:
+    root = ET.Element("osm", {"version": "0.6", "generator": "convert-anything"})
+    for element in elements:
+        kind = element.get("type")
+        tags = element.get("tags", {})
+        if not isinstance(tags, dict):
+            raise ConversionFailed("OSM tags must be an object")
+        if kind == "node":
+            try:
+                lat = float(element["lat"])
+                lon = float(element["lon"])
+            except (KeyError, ValueError, TypeError) as exc:
+                raise ConversionFailed("OSM node requires numeric lat and lon") from exc
+            node = ET.SubElement(root, "node", {
+                "id": _stringify(element.get("id", "")),
+                "lat": format(lat, ".7f"),
+                "lon": format(lon, ".7f"),
+                "version": "1",
+            })
+            for key, value in tags.items():
+                ET.SubElement(node, "tag", {"k": _stringify(key), "v": _stringify(value)})
+        elif kind == "way":
+            way = ET.SubElement(root, "way", {
+                "id": _stringify(element.get("id", "")),
+                "version": "1",
+            })
+            nodes = element.get("nodes", [])
+            if not isinstance(nodes, list) or not nodes:
+                raise ConversionFailed("OSM way requires node references")
+            for ref in nodes:
+                ET.SubElement(way, "nd", {"ref": _stringify(ref)})
+            for key, value in tags.items():
+                ET.SubElement(way, "tag", {"k": _stringify(key), "v": _stringify(value)})
+        elif kind == "relation":
+            relation = ET.SubElement(root, "relation", {
+                "id": _stringify(element.get("id", "")),
+                "version": "1",
+            })
+            members = element.get("members", [])
+            if isinstance(members, list):
+                for member in members:
+                    if not isinstance(member, dict):
+                        continue
+                    ET.SubElement(relation, "member", {
+                        "type": _stringify(member.get("type", "node")),
+                        "ref": _stringify(member.get("ref", "")),
+                        "role": _stringify(member.get("role", "")),
+                    })
+            for key, value in tags.items():
+                ET.SubElement(relation, "tag", {"k": _stringify(key), "v": _stringify(value)})
+        else:
+            raise ConversionFailed(f"unsupported OSM element type: {kind!r}")
+    try:
+        ET.indent(root, space="  ")
+    except AttributeError:
+        pass
+    return '<?xml version="1.0" encoding="UTF-8"?>\n' + ET.tostring(root, encoding="unicode") + "\n"
+
+
+class OsmConverter(Converter):
+    name = "osm-convert"
+    sources = frozenset({"osm", "geojson", "json", "csv", "tsv"})
+    targets = frozenset({"osm", "geojson", "json", "csv", "tsv"})
+    cost = 3
+    note = "Convert OpenStreetMap XML to/from GeoJSON, JSON, CSV and TSV"
+    pairs = frozenset(
+        pair
+        for other in ("geojson", "json", "csv", "tsv")
+        for pair in (("osm", other), (other, "osm"))
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "osm":
+            elements = _parse_osm(_read_text(source))
+        elif src == "geojson":
+            try:
+                value = json.loads(_read_text(source))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+            elements = _osm_from_geojson(value)
+        elif src == "json":
+            try:
+                value = json.loads(_read_text(source))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+            elements = _osm_elements_from_json(value)
+        else:
+            rows = _from_delimited(_read_text(source), "\t" if src == "tsv" else ",")
+            elements = _osm_elements_from_rows(rows)
+        if dst == "osm":
+            _write_text(target, _write_osm(elements))
+        elif dst == "geojson":
+            _write_text(target, json.dumps(_osm_to_geojson(elements), ensure_ascii=False, indent=2) + "\n")
+        elif dst == "json":
+            _write_text(target, json.dumps(elements, ensure_ascii=False, indent=2) + "\n")
+        else:
+            _write_text(target, _delimited(_osm_rows(elements), "\t" if dst == "tsv" else ","))
+
+
 for _converter in (
     KmlConverter(),
     GeoJsonConverter(),
@@ -740,5 +1148,6 @@ for _converter in (
     JUnitConverter(),
     DotConverter(),
     DotenvConverter(),
+    OsmConverter(),
 ):
     register(_converter)

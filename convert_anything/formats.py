@@ -52,16 +52,21 @@ GROUPS: dict[str, set[str]] = {
         "sqlite", "eml", "mbox", "ics", "vcf",
     },
     "subtitle": {"srt", "vtt", "ass", "ssa", "sbv", "lrc", "ttml", "sub", "smi"},
-    "geospatial": {"gpx", "kml", "geojson", "wkt"},
     "structured": {
         "rss", "atom", "sitemap", "har", "junit", "dot", "dotenv",
-        "mermaid", "qif", "ofx", "patch",
+        "mermaid", "qif", "ofx", "patch", "mt940",
     },
-    "bio": {"fasta", "fastq", "bed", "gff", "genbank"},
-    "markup": {"rst", "org"},
+    "bio": {"fasta", "fastq", "bed", "gff", "genbank", "pdb", "sam", "newick"},
+    "markup": {"rst", "org", "adoc", "mediawiki", "tex"},
     "ops": {"syslog", "accesslog", "hosts"},
     "ml": {"arff", "libsvm"},
     "mesh": {"obj", "stl", "ply", "off"},
+    "geospatial": {"gpx", "kml", "geojson", "wkt", "osm"},
+    "citation": {"bib", "ris"},
+    "serialization": {"cbor", "msgpack", "bson"},
+    "config": {"crontab", "fstab", "ldif", "desktop"},
+    "telemetry": {"prometheus", "pcap"},
+    "chemistry": {"sdf"},
 }
 
 ALL_FORMATS: frozenset[str] = frozenset(
@@ -91,6 +96,11 @@ ENGINE_BY_GROUP: dict[str, str] = {
     "ops": "Python standard library (log and host-file parsers)",
     "ml": "Python standard library (dataset format parsers)",
     "mesh": "Python standard library (plain-text 3D mesh parsers)",
+    "citation": "Python standard library (BibTeX and RIS parsers)",
+    "serialization": "Python standard library (CBOR, MessagePack and BSON codecs)",
+    "config": "Python standard library (configuration file parsers)",
+    "telemetry": "Python standard library (Prometheus and PCAP parsers)",
+    "chemistry": "Python standard library (MDL V2000 structure parser)",
 }
 
 _MAGIC: list[tuple[bytes, str]] = [
@@ -119,6 +129,10 @@ _MAGIC: list[tuple[bytes, str]] = [
     (b"icns", "icns"),
     (b"TTA1", "tta"),
     (b"\x30\x26\xb2\x75\x8e\x66\xcf\x11", "asf"),
+    (b"\xd4\xc3\xb2\xa1", "pcap"),
+    (b"\xa1\xb2\xc3\xd4", "pcap"),
+    (b"\x4d\x3c\xb2\xa1", "pcap"),
+    (b"\xa1\xb2\x3c\x4d", "pcap"),
 ]
 
 # ISO base media brands (bytes 8..12 of the ftyp box) mapped to a container.
@@ -237,10 +251,18 @@ def sniff(path: str | Path) -> str | None:
         return "vcf"
     if text_head.startswith(b"<?XML") and b"<!DOCTYPE PLIST" in head[:400].upper():
         return "plist"
+    if text_head.startswith(b"[DESKTOP ENTRY]"):
+        return "desktop"
+    if text_head.startswith(b"DN:") and b"\n" in head:
+        return "ldif"
+    if text_head.startswith(b":20:") and (b":25:" in head[:600] or b":60" in head[:600]):
+        return "mt940"
     # XML-based application formats. KML/RSS/Atom/Sitemap/JUnit all have a
     # distinctive root element, so they can be separated without a namespace
     # parser or an external dependency.
     xml_head = head[:400].upper()
+    if b"<OSM" in xml_head:
+        return "osm"
     if b"<KML" in xml_head:
         return "kml"
     if b"<RSS" in xml_head or b"<RDF:RDF" in xml_head:
@@ -292,10 +314,22 @@ def sniff(path: str | Path) -> str | None:
         lines = head.split(b"\n")
         if len(lines) >= 3 and lines[2].strip().startswith(b"+"):
             return "fastq"
+    if re.match(rb"^@[A-Z][A-Z0-9_-]*\s*[{(]", text_head):
+        return "bib"
+    if text_head.startswith(b"TY  - "):
+        return "ris"
     if text_head.startswith(b"##GFF-VERSION") or text_head.startswith(b"##FASTA"):
         return "gff"
     if text_head.startswith(b"LOCUS"):
         return "genbank"
+    if re.search(rb"^(?:ATOM  |HETATM)", head, re.MULTILINE):
+        return "pdb"
+    if first_line.startswith((b"@HD", b"@SQ", b"@RG", b"@PG", b"@CO")):
+        return "sam"
+    for sam_line in head.split(b"\n")[:3]:
+        sam_cols = sam_line.split(b"\t")
+        if len(sam_cols) >= 11 and sam_cols[1].strip().isdigit() and sam_cols[3].strip().isdigit():
+            return "sam"
     for bed_line in head.split(b"\n")[:5]:
         columns = bed_line.split(b"\t")
         if len(columns) >= 3 and columns[1].strip().isdigit() and columns[2].strip().isdigit():
@@ -341,6 +375,73 @@ def sniff(path: str | Path) -> str | None:
         head,
     ):
         return "accesslog"
+    # Chemistry structures (MDL V2000).
+    if b"M  END" in head[:2000].upper() or (
+        b"V2000" in head[:400].upper() and b"$$$$" in head[:4000]
+    ):
+        return "sdf"
+    # Writing and markup formats.
+    if b"\\DOCUMENTCLASS" in head[:400].upper() or b"\\BEGIN{DOCUMENT}" in head[:400].upper():
+        return "tex"
+    first_text_line = head.split(b"\n", 1)[0].strip()
+    if (
+        first_text_line.startswith(b"=")
+        and first_text_line.endswith(b"=")
+        and first_text_line.strip(b"= ")
+    ):
+        return "mediawiki"
+    if not head.lstrip().startswith((b"{", b"[", b"<")):
+        if b"'''" in head[:400] or re.search(rb"\[\[[^\]]+\]\]", head[:400]):
+            return "mediawiki"
+    if re.match(rb"^=+\s+\S", first_text_line):
+        return "adoc"
+    # Prometheus text exposition.
+    upper_head = head[:400].upper()
+    if b"# HELP " in upper_head or b"# TYPE " in upper_head:
+        return "prometheus"
+    if re.match(
+        rb"^[A-Za-z_:][A-Za-z0-9_:]*(?:\{[^}\n]*\})?\s+[+-]?(?:\d+(?:\.\d+)?|NaN|Inf)\b",
+        head.lstrip(),
+    ):
+        return "prometheus"
+    # Newick phylogenetic trees.
+    stripped_head = head.lstrip()
+    if (
+        stripped_head.startswith(b"(")
+        and b");" in head[:400]
+        and (b":" in head[:400] or b"," in head[:400])
+    ):
+        return "newick"
+    # crontab: every non-comment, non-env line has 5 schedule fields or an @macro.
+    cron_lines = [
+        line.strip()
+        for line in head.split(b"\n")
+        if line.strip()
+        and not line.strip().startswith(b"#")
+        and not re.match(rb"^[A-Za-z_][A-Za-z0-9_]*\s*=", line.strip())
+    ]
+    if cron_lines and all(
+        line.lower().startswith(
+            (b"@reboot", b"@yearly", b"@annually", b"@monthly", b"@weekly",
+             b"@daily", b"@midnight", b"@hourly")
+        )
+        or re.match(rb"^(?:[\d*/,\-?]+\s+){4}[\d*/,\-?]+\s+\S", line)
+        for line in cron_lines
+    ):
+        return "crontab"
+    # fstab: device mountpoint fstype options [dump] [pass].
+    fstab_lines = [
+        line.strip()
+        for line in head.split(b"\n")[:5]
+        if line.strip() and not line.strip().startswith(b"#")
+    ]
+    if fstab_lines and all(len(line.split()) >= 4 for line in fstab_lines):
+        first_fields = fstab_lines[0].split()
+        if (
+            first_fields[0].startswith((b"/", b"UUID=", b"LABEL="))
+            and first_fields[1].startswith((b"/", b"none", b"swap"))
+        ):
+            return "fstab"
     if (
         head[:1] == b"\x0a"
         and head[1:2] in {b"\x00", b"\x02", b"\x03", b"\x04", b"\x05"}
