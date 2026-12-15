@@ -384,14 +384,17 @@ def jsonl_to_json(text: str) -> str:
 
 
 def toml_to_obj(text: str) -> Any:
-    """Parse TOML via the standard library (tomllib, Python 3.11+)."""
+    """Parse TOML via tomllib (Python 3.11+) or the tomli backport."""
     try:
         import tomllib
-    except ImportError as exc:  # pragma: no cover - Python 3.10
-        raise ConversionFailed(
-            "TOML reading requires Python 3.11+ (tomllib); upgrade Python or "
-            "convert the file as plain text."
-        ) from exc
+    except ImportError:
+        try:
+            import tomli as tomllib  # type: ignore[no-redef]
+        except ImportError as exc:  # pragma: no cover - Python 3.10 without tomli
+            raise ConversionFailed(
+                "TOML reading requires Python 3.11+ (tomllib) or the 'tomli' "
+                "package; run: python -m pip install tomli"
+            ) from exc
     return tomllib.loads(text)
 
 

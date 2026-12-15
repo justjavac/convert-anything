@@ -334,4 +334,6 @@ by converters that do not use them.
   atoms, bonds and `> <FIELD>` data fields. OSM conversion handles nodes, ways
   and relations; ways become LineStrings in GeoJSON, and relation geometry is
   preserved only in JSON/OSM output.
+- Python 3.10 needs the `tomli` package for TOML reads; Python 3.11+ uses
+  the standard-library `tomllib`.
 - Cross-domain conversions can be lossy; the CLI reports the chain used.
