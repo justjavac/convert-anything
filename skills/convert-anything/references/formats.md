@@ -1,6 +1,6 @@
 # Supported formats and options
 
-The routing graph uses 206 canonical output formats and 124 registered converters.
+The routing graph uses 226 canonical output formats and 144 registered converters.
 Recognition accepts 1000+ input names: real extensions, codec names and ffmpeg
 container names from `alias_data.py`. Every alias is normalized to a canonical
 format before routing, and a canonical name always wins over an alias, so
@@ -18,20 +18,20 @@ format before routing, and a canonical name always wins over an alias, so
 | document | `docx` `docm` `dotx` `xlsx` `xlsm` `xltx` `pptx` `pptm` `potx` `odt` `ods` `odp` `epub` `rtf` `ipynb` `fb2` `sqlite` `eml` `mbox` `ics` `vcf` |
 | subtitle | `srt` `vtt` `ass` `ssa` `sbv` `lrc` `ttml` `sub` `smi` |
 | geospatial | `gpx` `kml` `geojson` `wkt` `osm` `tcx` `nmea` |
-| structured | `rss` `atom` `sitemap` `opml` `har` `junit` `dot` `dotenv` `mermaid` `qif` `ofx` `patch` `mt940` `ledger` `camt` `beancount` `fix` |
-| bio | `fasta` `fastq` `bed` `gff` `gtf` `genbank` `pdb` `sam` `newick` `clustal` `stockholm` |
-| markup | `rst` `org` `adoc` `mediawiki` `tex` `bbcode` `man` `textile` `creole` `pod` |
-| ops | `syslog` `accesslog` `hosts` |
-| ml | `arff` `libsvm` |
+| structured | `rss` `atom` `sitemap` `opml` `har` `junit` `dot` `dotenv` `mermaid` `qif` `ofx` `patch` `mt940` `ledger` `camt` `beancount` `fix` `po` `spdx` `gedcom` |
+| bio | `fasta` `fastq` `bed` `gff` `gtf` `genbank` `pdb` `sam` `newick` `clustal` `stockholm` `phylip` `wig` |
+| markup | `rst` `org` `adoc` `mediawiki` `tex` `bbcode` `man` `textile` `creole` `pod` `rdoc` |
+| ops | `syslog` `accesslog` `hosts` `errorlog` `w3clog` `netflow` `nmap` |
+| ml | `arff` `libsvm` `npy` |
 | mesh | `obj` `stl` `ply` `off` `gcode` |
 | citation | `bib` `ris` |
-| serialization | `cbor` `msgpack` `bson` `pbtxt` |
-| config | `crontab` `fstab` `ldif` `desktop` `systemd` `sshconfig` `dns` `reg` |
+| serialization | `cbor` `msgpack` `bson` `pbtxt` `sexp` `bencode` |
+| config | `crontab` `fstab` `ldif` `desktop` `systemd` `sshconfig` `dns` `reg` `xresources` `dockerfile` `pkgconfig` `wireguard` `robots` |
 | telemetry | `prometheus` `pcap` `logfmt` `influx` `statsd` `graphite` `cef` `ltsv` `pcapng` |
-| chemistry | `sdf` `xyz` `mol2` |
+| chemistry | `sdf` `xyz` `mol2` `cml` |
 | games | `pgn` `sgf` |
 | webarchive | `mhtml` `warc` |
-| crypto | `pem` `der` |
+| crypto | `pem` `der` `jwt` |
 | playlist | `m3u` `pls` `xspf` `cue` |
 
 Aliases: `jpeg → jpg`, `tif → tiff`, `htm → html`, `yml → yaml`, `tgz → tar.gz`,
@@ -42,7 +42,9 @@ Aliases: `jpeg → jpg`, `tif → tiff`, `htm → html`, `yml → yaml`, `tgz �
 `zone → dns`, `influxdb → influx`, `hledger → ledger`, `camt053 → camt`,
 `roff → man`, `mht → mhtml`, `g-code → gcode`, `nmea0183 → nmea`,
 `winreg → reg`, `pemfile → pem`, `aln → clustal`, `sto → stockholm`,
-`m3u8 → m3u`, `cuesheet → cue`. Office/ODF/EPUB names
+`m3u8 → m3u`, `cuesheet → cue`, `xrdb → xresources`, `pc → pkgconfig`,
+`pot → po`, `ged → gedcom`, `phy → phylip`, `torrent → bencode`, `jws → jwt`,
+`numpy → npy`. Office/ODF/EPUB names
 (`docx`, `xlsx`, `pptx`, `odt`, `ods`, `odp`, `epub`) are read as text/table
 containers, not rendered documents; macro-enabled and template variants
 (`docm`, `dotx`, `xlsm`, `xltx`, `pptm`, `potx`) use the same readers. RTF,
@@ -174,6 +176,26 @@ magic bytes second; an explicit `--from` always wins.
 | pls-convert | PLS playlists ↔ JSON/CSV/TSV | Python standard library |
 | xspf-convert | XSPF playlists ↔ JSON/CSV/TSV | xml.etree |
 | cue-convert | CUE sheets ↔ JSON/CSV/TSV | Python standard library |
+| errorlog-convert | Apache/Nginx error logs ↔ JSON/CSV/TSV | Python standard library |
+| w3clog-convert | W3C extended logs ↔ JSON/CSV/TSV | Python standard library |
+| netflow-convert | NetFlow v5 exports → JSON/CSV/TSV | Python standard library |
+| nmap-convert | nmap XML scans ↔ JSON | xml.etree |
+| dockerfile-convert | Dockerfiles ↔ JSON/CSV/TSV | Python standard library |
+| pkgconfig-convert | pkg-config files ↔ JSON/CSV/TSV | Python standard library |
+| po-convert | gettext PO catalogs ↔ JSON/CSV/TSV | Python standard library |
+| spdx-convert | SPDX tag-value documents ↔ JSON | Python standard library |
+| xresources-convert | X resources ↔ JSON/CSV/TSV | Python standard library |
+| wireguard-convert | WireGuard configs ↔ JSON/CSV/TSV | Python standard library |
+| robots-convert | robots.txt ↔ JSON | Python standard library |
+| npy-convert | NumPy `.npy` arrays ↔ JSON/CSV/TSV | Python standard library |
+| phylip-convert | PHYLIP alignments ↔ JSON/CSV/TSV | Python standard library |
+| wig-convert | WIG tracks ↔ JSON/CSV/TSV | Python standard library |
+| cml-convert | CML molecules ↔ JSON/CSV/TSV/XYZ | xml.etree |
+| rdoc-convert | RDoc → Markdown/text | Python standard library |
+| jwt-convert | JWT tokens ↔ JSON | Python standard library |
+| sexp-convert | S-expressions ↔ JSON | Python standard library |
+| bencode-convert | bencode ↔ JSON | Python standard library |
+| gedcom-convert | GEDCOM genealogies ↔ JSON/CSV/TSV | Python standard library |
 
 ## Common routes
 
@@ -242,6 +264,20 @@ magic bytes second; an explicit `--from` always wins.
 - `textile ↔ md`, `creole ↔ md`, `pod → md/txt`: additional lightweight markup.
 - `m3u ↔ json/csv`, `pls ↔ json/csv`, `m3u → json → pls`: playlists;
   `xspf ↔ json/csv`, `cue ↔ json/csv`: XSPF playlists and CUE sheets.
+- `errorlog ↔ json/csv`, `w3clog ↔ json/csv`, `netflow → json/csv`,
+  `nmap ↔ json`: Apache/Nginx error logs, W3C extended logs, NetFlow v5
+  exports and nmap scans.
+- `dockerfile ↔ json/csv`, `pkgconfig ↔ json/csv`, `xresources ↔ json/csv`,
+  `wireguard ↔ json/csv`, `robots ↔ json`: application and network
+  configuration.
+- `npy ↔ json/csv`, `json → npy`: NumPy arrays with dtype and shape preserved.
+- `wig ↔ json/csv`, `phylip ↔ json/csv`, `gedcom ↔ json/csv`: genomic tracks,
+  sequence alignments and genealogies.
+- `cml ↔ json/csv`, `cml ↔ xyz`: Chemical Markup Language molecules.
+- `po ↔ json/csv`, `spdx ↔ json`, `rdoc → md/txt`: gettext catalogs, SPDX
+  tag-value documents and RDoc markup.
+- `sexp ↔ json`, `bencode ↔ json`, `jwt ↔ json`: S-expressions, bencode data
+  and JSON Web Tokens (header/payload/signature).
 - `txt → zst / br` and back: modern single-file compression (optional deps).
 - `png → xbm`, `png → eps`: Pillow image encoders (EPS is output-only; reading
   arbitrary PostScript needs Ghostscript, so no `eps → ...` route is advertised).
@@ -485,6 +521,21 @@ by converters that do not use them.
   the playlist title); CUE keeps album metadata, file name/type and track
   number/title/performer/INDEX 00/01, while REM lines other than GENRE are
   dropped.
+- X resources, Dockerfiles, pkg-config files, WireGuard configs, error logs,
+  W3C extended logs, NetFlow v5 exports, nmap XML, NumPy `.npy`, WIG, PHYLIP,
+  CML, S-expressions, bencode, JWT, RDoc, SPDX, gettext PO and GEDCOM are
+  parsed structurally: Dockerfiles merge line continuations; pkg-config and
+  WireGuard reject duplicate keys; error logs recognize Apache/Nginx formats;
+  NetFlow accepts v5 only; `.npy` supports numeric and boolean dtypes (no
+  structured or object arrays); PHYLIP handles sequential and interleaved
+  blocks; CML keeps atoms and bonds (no spectra or properties); S-expressions
+  map `nil`/`#t`/`#f` and numbers; bencode requires sorted keys and maps
+  non-UTF-8 bytes through `{"$bytes": ...}`; JWT conversion is structural
+  (signatures are preserved but not verified); RDoc conversion covers common
+  headings, lists, inline codes and links; SPDX keeps tag-value stanzas with
+  `<text>` blocks; gettext PO keeps entries, plural forms and comments while
+  skipping obsolete `#~` entries; GEDCOM keeps the node tree and rejects
+  level jumps.
 - Python 3.10 needs the `tomli` package for TOML reads; Python 3.11+ uses
   the standard-library `tomllib`.
 - Cross-domain conversions can be lossy; the CLI reports the chain used.

@@ -18,7 +18,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/format-conversion-cover.zh-TW.dark.svg">
-    <img src="assets/format-conversion-cover.zh-TW.light.svg" alt="任意輸入到任意輸出：1000+ 種可辨識格式匯入本機 convert-anything Skill，再輸出為 206 種經驗證的格式；用 npx skills add justjavac/convert-anything 安裝">
+    <img src="assets/format-conversion-cover.zh-TW.light.svg" alt="任意輸入到任意輸出：1000+ 種可辨識格式匯入本機 convert-anything Skill，再輸出為 226 種經驗證的格式；用 npx skills add justjavac/convert-anything 安裝">
   </picture>
 </p>
 
@@ -41,7 +41,7 @@
 ## 它能做什麼
 
 - **任意格式互轉**：文字／資料、圖片、音訊、影片、壓縮檔之間互相轉換，必要時自動串接中間格式。
-- **辨識範圍**：1000+ 個真實副檔名、編碼器名稱與容器格式（含 ffmpeg demuxer 名稱）；路由層保留 206 種標準輸出格式，由 124 個轉換器執行。
+- **辨識範圍**：1000+ 個真實副檔名、編碼器名稱與容器格式（含 ffmpeg demuxer 名稱）；路由層保留 226 種標準輸出格式，由 144 個轉換器執行。
 - **跨類別橋接**：文字 → 圖片／SVG／PDF（拉丁文字可選取）；PDF → 圖片；圖片 → ASCII／選用 OCR；影片 → 音訊／單帧／GIF；音訊 → 波形圖；目錄 ↔ 壓縮檔。
 - **文件與文字**：用 pypdf 擷取 PDF 真實文字；擷取 DOCX/XLSX/PPTX（含啟用巨集與範本變體）、ODF（ODT/ODS/ODP）、EPUB、RTF、Jupyter Notebook 與 FB2 文字；工作表可匯出 CSV/TSV；SRT ↔ WebVTT、ASS/SSA、SBV、LRC 字幕互轉。
 - **應用程式格式**：SQLite 資料表、iCalendar 行程、vCard 聯絡人、GPX 軌跡與 eml/mbox 郵件可匯出 JSON/CSV；Apple plist 與 Java properties 可互轉；支援 TTML、SubViewer、SAMI 字幕。
@@ -51,6 +51,7 @@
 - **文獻、二進位與系統資料**：轉換 BibTeX/RIS 文獻條目、CBOR/MessagePack/BSON 二進位負載、PDB/SAM/Newick 生物記錄、crontab/fstab/LDIF/.desktop 設定、AsciiDoc/MediaWiki/LaTeX 標記、Prometheus 指標、PCAP 封包擷取、MT940 對帳單、MDL SDF 分子與 OpenStreetMap XML。
 - **設定、可觀測性與專業記錄**：轉換 JSONC/JSON5 與 Protocol Buffers 文字（pbtxt）、systemd 單元、SSH 設定與 DNS 區域檔、logfmt 與 InfluxDB 行協定、Ledger 帳本與 CAMT.053 對帳單、GTF 註記、XYZ 座標與 G-code、西洋棋 PGN 與圍棋 SGF 棋譜、TCX/NMEA GPS 軌跡、OPML 大綱、MHTML/WARC 網頁封存、BBCode 標記與 roff man 手冊。
 - **登錄檔、憑證與專業日誌**：轉換 Windows 登錄檔匯出（.reg）、PEM/DER 憑證與金鑰、StatsD 與 Graphite 指標、ArcSight CEF 與 LTSV 日誌、FIX 協定訊息、Beancount 帳本、Tripos MOL2 分子、Clustal/Stockholm 多序列比對、PCAPNG 擷取、Textile/Creole/POD 標記，以及 M3U/PLS/XSPF 播放清單與 CUE 光碟映像表。
+- **應用程式設定、網路與科學資料**：轉換 Dockerfile、pkg-config、X resources、WireGuard 設定與 robots.txt；解析 Apache/Nginx 錯誤日誌、W3C 擴充日誌、NetFlow v5 匯出與 nmap XML 掃描結果；轉換 NumPy `.npy` 陣列、WIG 軌跡、PHYLIP 比對、CML 分子、GEDCOM 家譜、gettext PO 目錄、SPDX 文件、RDoc 標記、S-表達式、bencode 資料與 JWT 權杖。
 - **跨平台可用**：Windows / macOS / Linux 行為一致；ffmpeg 與 Tesseract 可在 PATH 之外自動尋找，掃描系統字型（含中日韓），並強制 UTF-8 輸入輸出。
 - **失敗也說清楚**：明確區分「不支援」「缺少依賴」「編碼失敗」，並給出下一步建議。
 
@@ -117,21 +118,21 @@ Skill 採用漸進式載入：Agent 一開始只讀取 `SKILL.md` 中繼資料�
 | 文件 | `docx` `docm` `dotx` `xlsx` `xlsm` `xltx` `pptx` `pptm` `potx` `odt` `ods` `odp` `epub` `rtf` `ipynb` `fb2` `sqlite` `eml` `mbox` `ics` `vcf` |
 | 字幕 | `srt` `vtt` `ass` `ssa` `sbv` `lrc` `ttml` `sub` `smi` |
 | 地理空間 | `gpx` `kml` `geojson` `wkt` `osm` `tcx` `nmea` |
-| 結構化資料 | `rss` `atom` `sitemap` `opml` `har` `junit` `dot` `dotenv` `mermaid` `qif` `ofx` `patch` `mt940` |
-| 生物序列 | `fasta` `fastq` `bed` `gff` `gtf` `genbank` `pdb` `sam` `newick` `clustal` `stockholm` |
+| 結構化資料 | `rss` `atom` `sitemap` `opml` `har` `junit` `dot` `dotenv` `mermaid` `qif` `ofx` `patch` `mt940` `po` `spdx` `gedcom` |
+| 生物序列 | `fasta` `fastq` `bed` `gff` `gtf` `genbank` `pdb` `sam` `newick` `clustal` `stockholm` `phylip` `wig` |
 | 財務資料 | `qif` `ofx` `mt940` `ledger` `camt` `beancount` `fix` |
-| 標記 / 圖表 | `rst` `org` `adoc` `mediawiki` `tex` `bbcode` `man` `textile` `creole` `pod` |
-| 維運日誌 | `syslog` `accesslog` `hosts` |
-| 機器學習 | `arff` `libsvm` |
+| 標記 / 圖表 | `rst` `org` `adoc` `mediawiki` `tex` `bbcode` `man` `textile` `creole` `pod` `rdoc` |
+| 維運日誌 | `syslog` `accesslog` `hosts` `errorlog` `w3clog` `netflow` `nmap` |
+| 機器學習 | `arff` `libsvm` `npy` |
 | 3D 網格 | `obj` `stl` `ply` `off` `gcode` |
 | 文獻引用 | `bib` `ris` |
-| 二進位序列化 | `cbor` `msgpack` `bson` `pbtxt` |
-| 系統設定 | `crontab` `fstab` `ldif` `desktop` `systemd` `sshconfig` `dns` `reg` |
+| 二進位序列化 | `cbor` `msgpack` `bson` `pbtxt` `sexp` `bencode` |
+| 系統設定 | `crontab` `fstab` `ldif` `desktop` `systemd` `sshconfig` `dns` `reg` `xresources` `dockerfile` `pkgconfig` `wireguard` `robots` |
 | 遙測 / 封包擷取 | `prometheus` `pcap` `logfmt` `influx` `statsd` `graphite` `cef` `ltsv` `pcapng` |
-| 化學結構 | `sdf` `xyz` `mol2` |
+| 化學結構 | `sdf` `xyz` `mol2` `cml` |
 | 遊戲棋譜 | `pgn` `sgf` |
 | 網頁封存 | `mhtml` `warc` |
-| 憑證 / 金鑰 | `pem` `der` |
+| 憑證 / 金鑰 | `pem` `der` `jwt` |
 | 播放清單 | `m3u` `pls` `xspf` `cue` |
 
 1000+ 個輸入別名（例如 `jpeg`、`tif`、`mk3d`、`apng`、`flac`、`docx`、
@@ -206,7 +207,7 @@ register(MyConverter())
 python -m unittest discover -s tests -v
 ```
 
-41 個端到端測試涵蓋文字／資料互轉、Markdown/HTML、文字渲染、圖片轉換與現代圖片格式
+136 個端到端測試涵蓋文字／資料互轉、Markdown/HTML、文字渲染、圖片轉換與現代圖片格式
 （AVIF、JPEG 2000、QOI、PCX、SGI、DDS、ICNS、HEIC）、音訊／影片轉換（有 ffmpeg 時）、
 文件與 PDF 文字擷取、工作表匯出 CSV、PDF 頁面渲染、文字轉 PDF（拉丁文字可選取、中日韓柵格化）、
 字幕互轉、壓縮檔與單檔壓縮往返（含 7z、bz2、xz）、SVG 柵格化、路由守衛、自訂轉換器、
