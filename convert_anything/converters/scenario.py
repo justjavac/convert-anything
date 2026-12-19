@@ -685,6 +685,227 @@ class MboxConverter(Converter):
                 box.close()
 
 
+# -- GEDCOM genealogy ----------------------------------------------------
+
+_GEDCOM_LINE = re.compile(r"^(\d{1,2})\s+(?:(@[^@\s]+@)\s+)?([A-Za-z0-9_]+)(?:\s(.*))?$")
+_GEDCOM_TAG = re.compile(r"^[A-Za-z0-9_]+$")
+_GEDCOM_XREF = re.compile(r"^@[^@\s]+@$")
+_MAX_GEDCOM_LINES = 500_000
+
+
+def _parse_gedcom(text: str) -> list[dict[str, Any]]:
+    records: list[dict[str, Any]] = []
+    stack: list[tuple[int, dict[str, Any]]] = []
+    line_count = 0
+    for raw in text.splitlines():
+        line = raw.rstrip("\r").strip()
+        if not line:
+            continue
+        match = _GEDCOM_LINE.match(line)
+        if not match:
+            raise ConversionFailed(f"invalid GEDCOM line: {line[:80]!r}")
+        level = int(match.group(1))
+        xref = match.group(2) or ""
+        tag = match.group(3)
+        value = match.group(4) or ""
+        if not stack:
+            if level != 0:
+                raise ConversionFailed("GEDCOM file must start with a level-0 record")
+        elif level > stack[-1][0] + 1:
+            raise ConversionFailed(
+                f"GEDCOM level jumps from {stack[-1][0]} to {level}"
+            )
+        node = {"tag": tag, "xref": xref, "value": value, "children": []}
+        while stack and stack[-1][0] >= level:
+            stack.pop()
+        if level == 0:
+            records.append(node)
+        else:
+            if not stack:
+                raise ConversionFailed("GEDCOM child line without a parent record")
+            stack[-1][1]["children"].append(node)
+        stack.append((level, node))
+        line_count += 1
+        if line_count > _MAX_GEDCOM_LINES:
+            raise ConversionFailed("GEDCOM line limit exceeded")
+    if not records:
+        raise ConversionFailed("no GEDCOM records found")
+    return records
+
+
+def _gedcom_node(raw: Any, depth: int) -> dict[str, Any]:
+    if depth > 99:
+        raise ConversionFailed("GEDCOM nesting exceeds 99 levels")
+    if not isinstance(raw, dict):
+        raise ConversionFailed("GEDCOM node must be an object")
+    tag = _stringify(raw.get("tag", "")).strip()
+    if not _GEDCOM_TAG.fullmatch(tag):
+        raise ConversionFailed(f"invalid GEDCOM tag: {tag!r}")
+    xref = _stringify(raw.get("xref", "")).strip()
+    if xref and not _GEDCOM_XREF.fullmatch(xref):
+        raise ConversionFailed(f"invalid GEDCOM xref: {xref!r}")
+    value = _stringify(raw.get("value", ""))
+    if "\n" in value or "\r" in value:
+        raise ConversionFailed("GEDCOM values must be single-line")
+    raw_children = raw.get("children", [])
+    if not isinstance(raw_children, list):
+        raise ConversionFailed("GEDCOM children must be a list")
+    children = [_gedcom_node(child, depth + 1) for child in raw_children]
+    return {"tag": tag, "xref": xref, "value": value, "children": children}
+
+
+def _gedcom_document(value: object) -> list[dict[str, Any]]:
+    if isinstance(value, dict) and isinstance(value.get("records"), list):
+        raw_records = value["records"]
+    elif isinstance(value, list):
+        raw_records = value
+    else:
+        raise ConversionFailed("GEDCOM JSON must be a list of records")
+    records = [_gedcom_node(item, 0) for item in raw_records]
+    if not records:
+        raise ConversionFailed("no GEDCOM records to write")
+    return records
+
+
+def _gedcom_rows(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+
+    def walk(node: dict[str, Any], level: int) -> None:
+        rows.append(
+            {
+                "level": level,
+                "xref": node.get("xref", ""),
+                "tag": node.get("tag", ""),
+                "value": node.get("value", ""),
+            }
+        )
+        for child in node.get("children", []):
+            if isinstance(child, dict):
+                walk(child, level + 1)
+
+    for record in records:
+        walk(record, 0)
+    return rows
+
+
+def _gedcom_from_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    records: list[dict[str, Any]] = []
+    stack: list[tuple[int, dict[str, Any]]] = []
+    for row in rows:
+        if not any(_stringify(value).strip() for value in row.values()):
+            continue
+        raw_level = _stringify(row.get("level", "0")).strip() or "0"
+        try:
+            level = int(raw_level)
+        except ValueError as exc:
+            raise ConversionFailed("GEDCOM row level must be an integer") from exc
+        if level < 0 or level > 99:
+            raise ConversionFailed("GEDCOM level out of range")
+        tag = _stringify(row.get("tag", "")).strip()
+        if not _GEDCOM_TAG.fullmatch(tag):
+            raise ConversionFailed(f"invalid GEDCOM tag: {tag!r}")
+        xref = _stringify(row.get("xref", "")).strip()
+        if xref and not _GEDCOM_XREF.fullmatch(xref):
+            raise ConversionFailed(f"invalid GEDCOM xref: {xref!r}")
+        node = {
+            "tag": tag,
+            "xref": xref,
+            "value": _stringify(row.get("value", "")),
+            "children": [],
+        }
+        if level == 0:
+            records.append(node)
+            stack = [(0, node)]
+            continue
+        if not stack or level > stack[-1][0] + 1:
+            raise ConversionFailed("GEDCOM row level jumps without a parent")
+        while stack and stack[-1][0] >= level:
+            stack.pop()
+        if not stack:
+            raise ConversionFailed("GEDCOM row has no parent record")
+        stack[-1][1]["children"].append(node)
+        stack.append((level, node))
+    if not records:
+        raise ConversionFailed("no GEDCOM rows found")
+    return records
+
+
+def _write_gedcom(records: list[dict[str, Any]]) -> str:
+    lines: list[str] = []
+
+    def walk(node: dict[str, Any], level: int) -> None:
+        if level > 99:
+            raise ConversionFailed("GEDCOM nesting exceeds 99 levels")
+        head = f"{level} "
+        if node.get("xref"):
+            head += str(node["xref"]) + " "
+        head += str(node["tag"])
+        if node.get("value"):
+            head += " " + str(node["value"])
+        lines.append(head)
+        for child in node.get("children", []):
+            if isinstance(child, dict):
+                walk(child, level + 1)
+
+    for record in records:
+        walk(record, 0)
+    if not lines:
+        raise ConversionFailed("no GEDCOM records to write")
+    return "\n".join(lines) + "\n"
+
+
+def _gedcom_delimited(rows: list[dict[str, Any]], delimiter: str) -> str:
+    fields = ["level", "xref", "tag", "value"]
+    buffer = io.StringIO(newline="")
+    writer = csv.DictWriter(buffer, fieldnames=fields, delimiter=delimiter)
+    writer.writeheader()
+    for row in rows:
+        writer.writerow({field: _stringify(row.get(field, "")) for field in fields})
+    return buffer.getvalue().replace("\r\n", "\n")
+
+
+def _gedcom_from_delimited(text: str, delimiter: str) -> list[dict[str, str]]:
+    return list(csv.DictReader(io.StringIO(text), delimiter=delimiter))
+
+
+class GedcomConverter(Converter):
+    name = "gedcom-convert"
+    sources = frozenset({"gedcom", "json", "csv", "tsv"})
+    targets = frozenset({"gedcom", "json", "csv", "tsv"})
+    cost = 3
+    note = "Convert GEDCOM genealogy records to/from JSON, CSV and TSV"
+    pairs = frozenset(
+        (source, target)
+        for source in ("gedcom", "json", "csv", "tsv")
+        for target in ("gedcom", "json", "csv", "tsv")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "gedcom":
+            records = _parse_gedcom(_read_text(source))
+        elif src == "json":
+            try:
+                records = _gedcom_document(json.loads(_read_text(source)))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            rows = _gedcom_from_delimited(
+                _read_text(source), "\t" if src == "tsv" else ","
+            )
+            records = _gedcom_from_rows(rows)
+        if dst == "gedcom":
+            _write_text(target, _write_gedcom(records))
+        elif dst == "json":
+            _write_text(target, json.dumps(records, ensure_ascii=False, indent=2) + "\n")
+        else:
+            _write_text(
+                target,
+                _gedcom_delimited(_gedcom_rows(records), "\t" if dst == "tsv" else ","),
+            )
+
+
 for _converter in (
     PlistConverter(),
     PropertiesConverter(),
@@ -694,5 +915,6 @@ for _converter in (
     SqliteConverter(),
     EmailConverter(),
     MboxConverter(),
+    GedcomConverter(),
 ):
     register(_converter)

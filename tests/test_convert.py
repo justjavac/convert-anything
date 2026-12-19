@@ -3239,5 +3239,544 @@ class RegistryCryptoPlaylistTests(unittest.TestCase):
                 self.assertTrue(find_route(source, target))
 
 
+class SoftwareNetworkScienceTests(unittest.TestCase):
+    """Dockerfile, pkg-config, WireGuard, logs, NetFlow, Nmap, NumPy, WIG, PHYLIP, CML, S-expressions, bencode, JWT, RDoc, SPDX, PO and GEDCOM."""
+
+    def setUp(self) -> None:
+        self.temp = tempfile.TemporaryDirectory(prefix="ca-software-test-")
+        self.work = Path(self.temp.name)
+
+    def tearDown(self) -> None:
+        self.temp.cleanup()
+
+    def write(self, name: str, text: str | None = None, data: bytes | None = None) -> Path:
+        path = self.work / name
+        if data is not None:
+            path.write_bytes(data)
+        else:
+            path.write_text(text or "", encoding="utf-8")
+        return path
+
+    def test_xresources_dockerfile_and_pkgconfig(self) -> None:
+        xres = self.write(
+            "theme.Xresources",
+            "! palette\n#define COLOR #ffffff\n*background: #000000\n"
+            "URxvt.font: xft:Monospace:size=10\n",
+        )
+        self.assertEqual(detect(xres), "xresources")
+        data = json.loads(convert(xres, self.work / "theme.json").target.read_text(encoding="utf-8"))
+        self.assertEqual(data["defines"], {"COLOR": "#ffffff"})
+        self.assertEqual(data["resources"][0], {"key": "*background", "value": "#000000"})
+        back = convert(self.work / "theme.json", self.work / "back.xresources").target
+        self.assertEqual(
+            json.loads(convert(back, self.work / "back-x.json").target.read_text(encoding="utf-8")),
+            data,
+        )
+        csv_text = convert(xres, self.work / "theme.csv").target
+        csv_back = convert(csv_text, self.work / "from-csv.xresources").target
+        self.assertEqual(
+            json.loads(convert(csv_back, self.work / "from-csv-x.json").target.read_text(encoding="utf-8")),
+            data,
+        )
+
+        docker = self.write(
+            "Dockerfile",
+            "# syntax=docker/dockerfile:1\nFROM python:3.12-slim AS build\n"
+            "WORKDIR /app\nRUN pip install \\\n    requests\nCOPY . .\n"
+            'CMD ["python", "app.py"]\n',
+        )
+        self.assertEqual(detect(docker), "dockerfile")
+        doc = json.loads(convert(docker, self.work / "docker.json").target.read_text(encoding="utf-8"))
+        self.assertEqual(
+            [item["instruction"] for item in doc["instructions"]],
+            ["FROM", "WORKDIR", "RUN", "COPY", "CMD"],
+        )
+        self.assertIn("pip install requests", doc["instructions"][2]["arguments"])
+        back = convert(self.work / "docker.json", self.work / "back.dockerfile").target
+        self.assertEqual(
+            json.loads(convert(back, self.work / "back-d.json").target.read_text(encoding="utf-8")),
+            doc,
+        )
+
+        pc = self.write(
+            "demo.pc",
+            "prefix=/usr\nexec_prefix=${prefix}\nlibdir=${exec_prefix}/lib\n\n"
+            "Name: demo\nDescription: Demo library\nVersion: 1.2.3\n"
+            "Libs: -L${libdir} -ldemo\nCflags: -I${includedir}\n",
+        )
+        self.assertEqual(detect(pc), "pkgconfig")
+        pdoc = json.loads(convert(pc, self.work / "pc.json").target.read_text(encoding="utf-8"))
+        self.assertEqual(pdoc["fields"]["Name"], "demo")
+        self.assertEqual(pdoc["variables"]["prefix"], "/usr")
+        back = convert(self.work / "pc.json", self.work / "back.pkgconfig").target
+        self.assertEqual(
+            json.loads(convert(back, self.work / "back-p.json").target.read_text(encoding="utf-8")),
+            pdoc,
+        )
+        pcsv = convert(pc, self.work / "pc.csv").target
+        pcsv_back = convert(pcsv, self.work / "from-csv.pkgconfig").target
+        self.assertEqual(
+            json.loads(convert(pcsv_back, self.work / "from-csv-p.json").target.read_text(encoding="utf-8")),
+            pdoc,
+        )
+
+    def test_wireguard_and_robots(self) -> None:
+        wg = self.write(
+            "wg0.wireguard",
+            "[Interface]\nPrivateKey = secretkey\nAddress = 10.0.0.2/32\nListenPort = 51820\n\n"
+            "[Peer]\nPublicKey = peer1\nAllowedIPs = 0.0.0.0/0\nEndpoint = vpn.example.com:51820\n\n"
+            "[Peer]\nPublicKey = peer2\nAllowedIPs = 10.0.0.0/24\n",
+        )
+        self.assertEqual(detect(wg), "wireguard")
+        data = json.loads(convert(wg, self.work / "wg.json").target.read_text(encoding="utf-8"))
+        self.assertEqual(data["interface"]["ListenPort"], "51820")
+        self.assertEqual(len(data["peers"]), 2)
+        back = convert(self.work / "wg.json", self.work / "back.wireguard").target
+        self.assertEqual(
+            json.loads(convert(back, self.work / "back-w.json").target.read_text(encoding="utf-8")),
+            data,
+        )
+        csv_text = convert(wg, self.work / "wg.csv").target
+        csv_back = convert(csv_text, self.work / "from-csv.wireguard").target
+        self.assertEqual(
+            json.loads(convert(csv_back, self.work / "from-csv-w.json").target.read_text(encoding="utf-8")),
+            data,
+        )
+
+        robots = self.write(
+            "robots.robots",
+            "User-agent: *\nDisallow: /private/\nAllow: /public/\nCrawl-delay: 10\n\n"
+            "User-agent: BadBot\nDisallow: /\n\nSitemap: https://example.com/sitemap.xml\n",
+        )
+        self.assertEqual(detect(robots), "robots")
+        doc = json.loads(convert(robots, self.work / "robots.json").target.read_text(encoding="utf-8"))
+        self.assertEqual(len(doc["groups"]), 2)
+        self.assertEqual(doc["groups"][0]["user_agents"], ["*"])
+        self.assertEqual(doc["groups"][0]["rules"][2], {"directive": "Crawl-delay", "value": "10"})
+        self.assertEqual(doc["sitemaps"], ["https://example.com/sitemap.xml"])
+        back = convert(self.work / "robots.json", self.work / "back.robots").target
+        self.assertEqual(
+            json.loads(convert(back, self.work / "back-r.json").target.read_text(encoding="utf-8")),
+            doc,
+        )
+
+    def test_errorlog_and_w3clog(self) -> None:
+        err = self.write(
+            "error.errorlog",
+            "[Wed Oct 11 14:32:52 2000] [error] [client 127.0.0.1] client denied by server configuration\n"
+            "[Wed Oct 11 14:32:53 2000] [core:error] [pid 123:tid 456] [client 10.0.0.1] AH00128: File does not exist\n"
+            "2023/10/11 14:32:54 [error] 1234#0: *1 connect() failed\n",
+        )
+        self.assertEqual(detect(err), "errorlog")
+        rows = json.loads(convert(err, self.work / "err.json").target.read_text(encoding="utf-8"))
+        self.assertEqual(len(rows), 3)
+        self.assertEqual(rows[0]["client"], "127.0.0.1")
+        self.assertEqual(rows[1]["pid"], "123")
+        self.assertEqual(rows[2]["message"], "connect() failed")
+        back = convert(self.work / "err.json", self.work / "back.errorlog").target
+        self.assertEqual(
+            json.loads(convert(back, self.work / "back-e.json").target.read_text(encoding="utf-8")),
+            rows,
+        )
+        csv_text = convert(err, self.work / "err.csv").target
+        csv_back = convert(csv_text, self.work / "from-csv.errorlog").target
+        self.assertEqual(
+            json.loads(convert(csv_back, self.work / "from-csv-e.json").target.read_text(encoding="utf-8")),
+            rows,
+        )
+
+        w3c = self.write(
+            "iis.w3clog",
+            "#Software: Microsoft Internet Information Services 10.0\n#Version: 1.0\n"
+            "#Fields: date time c-ip cs-method cs-uri-stem sc-status\n"
+            "2023-10-11 00:00:01 10.0.0.1 GET /index.html 200\n"
+            "2023-10-11 00:00:02 10.0.0.2 POST /api 500\n",
+        )
+        self.assertEqual(detect(w3c), "w3clog")
+        doc = json.loads(convert(w3c, self.work / "w3c.json").target.read_text(encoding="utf-8"))
+        self.assertEqual(doc["headers"]["Version"], "1.0")
+        self.assertEqual(doc["records"][1]["sc-status"], "500")
+        back = convert(self.work / "w3c.json", self.work / "back.w3clog").target
+        self.assertEqual(
+            json.loads(convert(back, self.work / "back-w3.json").target.read_text(encoding="utf-8")),
+            doc,
+        )
+        csv_text = convert(w3c, self.work / "w3c.csv").target
+        csv_back = convert(csv_text, self.work / "from-csv.w3clog").target
+        csv_doc = json.loads(convert(csv_back, self.work / "from-csv-w3.json").target.read_text(encoding="utf-8"))
+        self.assertEqual(csv_doc["records"], doc["records"])
+
+    def test_netflow_and_nmap(self) -> None:
+        header = struct.pack(">HHIIIIBBH", 5, 1, 100000, 1700000000, 0, 42, 0, 0, 1)
+        record = struct.pack(
+            ">IIIHHIIIIHHBBBBHHBBH",
+            0x0A000001, 0x0A000002, 0x0A0000FE, 1, 2, 10, 1500, 99000, 99500,
+            12345, 80, 0, 0x18, 6, 0, 65001, 65002, 24, 24, 0,
+        )
+        flow = self.write("flow.netflow", data=header + record)
+        self.assertEqual(sniff(flow), "netflow")
+        rows = json.loads(convert(flow, self.work / "flow.json").target.read_text(encoding="utf-8"))
+        self.assertEqual(rows[0]["src_ip"], "10.0.0.1")
+        self.assertEqual(rows[0]["dst_port"], 80)
+        self.assertEqual(rows[0]["protocol"], 6)
+        self.assertEqual(rows[0]["start_time"], 1699999999.0)
+        csv_text = convert(flow, self.work / "flow.csv").target.read_text(encoding="utf-8")
+        self.assertIn("10.0.0.1", csv_text)
+
+        nmap = self.write(
+            "scan.nmap",
+            '<?xml version="1.0"?>\n'
+            '<nmaprun scanner="nmap" args="nmap -sV 10.0.0.1" xmloutputversion="1.05">\n'
+            "  <host>\n"
+            '    <status state="up" reason="syn-ack"/>\n'
+            '    <address addr="10.0.0.1" addrtype="ipv4"/>\n'
+            '    <hostnames><hostname name="example.local" type="PTR"/></hostnames>\n'
+            "    <ports>\n"
+            '      <port protocol="tcp" portid="80"><state state="open"/>'
+            '<service name="http" product="nginx" version="1.24"/></port>\n'
+            "    </ports>\n"
+            "  </host>\n"
+            "</nmaprun>\n",
+        )
+        self.assertEqual(detect(nmap), "nmap")
+        doc = json.loads(convert(nmap, self.work / "nmap.json").target.read_text(encoding="utf-8"))
+        host = doc["hosts"][0]
+        self.assertEqual(host["hostname"], "example.local")
+        self.assertEqual(host["ports"][0]["product"], "nginx")
+        back = convert(self.work / "nmap.json", self.work / "back.nmap").target
+        self.assertEqual(
+            json.loads(convert(back, self.work / "back-n.json").target.read_text(encoding="utf-8")),
+            doc,
+        )
+
+    def test_npy_arrays(self) -> None:
+        source = self.write(
+            "array.json",
+            json.dumps({"dtype": "<f8", "shape": [2, 2], "data": [[1.5, 2.0], [3.25, 4.0]]}),
+        )
+        npy = convert(source, self.work / "array.npy").target
+        self.assertEqual(sniff(npy), "npy")
+        data = json.loads(convert(npy, self.work / "back.json").target.read_text(encoding="utf-8"))
+        self.assertEqual(data["dtype"], "<f8")
+        self.assertEqual(data["shape"], [2, 2])
+        self.assertEqual(data["data"], [[1.5, 2.0], [3.25, 4.0]])
+        csv_text = convert(npy, self.work / "array.csv").target.read_text(encoding="utf-8")
+        self.assertIn("1.5", csv_text)
+
+        fortran = self.write(
+            "fortran.json",
+            json.dumps({"dtype": ">i4", "fortran_order": True, "shape": [2, 2], "data": [[1, 2], [3, 4]]}),
+        )
+        npy2 = convert(fortran, self.work / "fortran.npy").target
+        data2 = json.loads(convert(npy2, self.work / "fortran-back.json").target.read_text(encoding="utf-8"))
+        self.assertEqual(data2["data"], [[1, 2], [3, 4]])
+        self.assertTrue(data2["fortran_order"])
+        self.assertEqual(data2["dtype"], ">i4")
+
+    def test_wig_and_phylip(self) -> None:
+        wig = self.write(
+            "track.wig",
+            'track type=wiggle_0 name="demo track" description="demo"\n'
+            "variableStep chrom=chr1 span=5\n100 1.5\n105 2.5\n"
+            "fixedStep chrom=chr2 start=1 step=10\n0.5\n1.5\n",
+        )
+        self.assertEqual(detect(wig), "wig")
+        doc = json.loads(convert(wig, self.work / "wig.json").target.read_text(encoding="utf-8"))
+        self.assertEqual(doc["track"]["name"], "demo track")
+        self.assertEqual(len(doc["blocks"]), 2)
+        self.assertEqual(doc["blocks"][1]["points"][1], {"position": 11, "value": 1.5})
+        back = convert(self.work / "wig.json", self.work / "back.wig").target
+        self.assertEqual(
+            json.loads(convert(back, self.work / "back-wig.json").target.read_text(encoding="utf-8")),
+            doc,
+        )
+        csv_text = convert(wig, self.work / "wig.csv").target
+        csv_back = convert(csv_text, self.work / "from-csv.wig").target
+        csv_doc = json.loads(convert(csv_back, self.work / "from-csv-wig.json").target.read_text(encoding="utf-8"))
+        values = [point["value"] for block in csv_doc["blocks"] for point in block["points"]]
+        self.assertEqual(values, [1.5, 2.5, 0.5, 1.5])
+
+        phy = self.write(
+            "aln.phylip",
+            "4 10\nseq1 ACGTACGTAC\nseq2 ACGTACGTAC\nseq3 ACGTACGTAC\nseq4 ACGTACGTAC\n",
+        )
+        self.assertEqual(detect(phy), "phylip")
+        records = json.loads(convert(phy, self.work / "phy.json").target.read_text(encoding="utf-8"))
+        self.assertEqual(len(records), 4)
+        self.assertEqual(records[0], {"id": "seq1", "sequence": "ACGTACGTAC"})
+        back = convert(self.work / "phy.json", self.work / "back.phylip").target
+        self.assertEqual(
+            json.loads(convert(back, self.work / "back-phy.json").target.read_text(encoding="utf-8")),
+            records,
+        )
+        interleaved = self.write(
+            "inter.phylip",
+            "2 10\nseq1 ACGT\nseq2 TGCA\n\nACGT\nTGCA\nAC\nCA\n",
+        )
+        inter = json.loads(convert(interleaved, self.work / "inter.json").target.read_text(encoding="utf-8"))
+        self.assertEqual(inter[0]["sequence"], "ACGTACGTAC")
+        self.assertEqual(inter[1]["sequence"], "TGCATGCACA")
+
+    def test_cml_and_sexp(self) -> None:
+        cml = self.write(
+            "mol.cml",
+            '<?xml version="1.0"?>\n'
+            '<cml xmlns="http://www.xml-cml.org/schema">\n'
+            '  <molecule title="Methane">\n'
+            "    <atomArray>\n"
+            '      <atom id="a1" elementType="C" x3="0.0" y3="0.0" z3="0.0"/>\n'
+            '      <atom id="a2" elementType="H" x3="1.0" y3="0.0" z3="0.0"/>\n'
+            "    </atomArray>\n"
+            "    <bondArray>\n"
+            '      <bond atomRefs2="a1 a2" order="1"/>\n'
+            "    </bondArray>\n"
+            "  </molecule>\n"
+            "</cml>\n",
+        )
+        self.assertEqual(detect(cml), "cml")
+        molecules = json.loads(convert(cml, self.work / "cml.json").target.read_text(encoding="utf-8"))
+        self.assertEqual(molecules[0]["title"], "Methane")
+        self.assertEqual(len(molecules[0]["atoms"]), 2)
+        self.assertEqual(molecules[0]["bonds"], [{"a": 1, "b": 2, "order": 1}])
+        back = convert(self.work / "cml.json", self.work / "back.cml").target
+        self.assertEqual(
+            json.loads(convert(back, self.work / "back-c.json").target.read_text(encoding="utf-8")),
+            molecules,
+        )
+        xyz = convert(cml, self.work / "mol.xyz").target
+        self.assertIn("C", xyz.read_text(encoding="utf-8"))
+        from_xyz = convert(xyz, self.work / "from-xyz.cml").target
+        self.assertEqual(
+            len(json.loads(convert(from_xyz, self.work / "from-xyz.json").target.read_text(encoding="utf-8"))[0]["atoms"]),
+            2,
+        )
+
+        sexp = self.write(
+            "code.sexp",
+            "; comment\n(define (square x) (* x x))\n"
+            '(greeting "hello world" 42 nil #t)\n',
+        )
+        self.assertEqual(detect(sexp), "sexp")
+        forms = json.loads(convert(sexp, self.work / "sexp.json").target.read_text(encoding="utf-8"))
+        self.assertEqual(forms[0], ["define", ["square", "x"], ["*", "x", "x"]])
+        self.assertEqual(forms[1], ["greeting", "hello world", 42, None, True])
+        back = convert(self.work / "sexp.json", self.work / "back.sexp").target
+        self.assertEqual(
+            json.loads(convert(back, self.work / "back-s.json").target.read_text(encoding="utf-8")),
+            forms,
+        )
+
+    def test_bencode_and_jwt(self) -> None:
+        import base64
+
+        raw = b"d3:bar4:spam3:bin2:\xff\xfe3:fooi42e4:listli1ei2eee"
+        source = self.write("data.bencode", data=raw)
+        self.assertEqual(sniff(source), "bencode")
+        data = json.loads(convert(source, self.work / "bencode.json").target.read_text(encoding="utf-8"))
+        self.assertEqual(data["foo"], 42)
+        self.assertEqual(data["bar"], "spam")
+        self.assertEqual(data["list"], [1, 2])
+        self.assertIn("$bytes", data["bin"])
+        back = convert(self.work / "bencode.json", self.work / "back.bencode").target
+        self.assertEqual(back.read_bytes(), raw)
+
+        def b64url(value: bytes) -> str:
+            return base64.urlsafe_b64encode(value).decode("ascii").rstrip("=")
+
+        token = (
+            b64url(b'{"alg":"HS256","typ":"JWT"}')
+            + "."
+            + b64url(b'{"sub":"1234567890","name":"John Doe","admin":true}')
+            + "."
+            + b64url(b"signature")
+            + "\n"
+        )
+        jwt = self.write("token.jwt", token)
+        self.assertEqual(sniff(jwt), "jwt")
+        doc = json.loads(convert(jwt, self.work / "jwt.json").target.read_text(encoding="utf-8"))
+        self.assertEqual(doc["header"]["alg"], "HS256")
+        self.assertEqual(doc["payload"]["admin"], True)
+        self.assertEqual(doc["signature"], b64url(b"signature"))
+        back = convert(self.work / "jwt.json", self.work / "back.jwt").target
+        self.assertEqual(
+            json.loads(convert(back, self.work / "back-j.json").target.read_text(encoding="utf-8")),
+            doc,
+        )
+
+    def test_rdoc_and_spdx(self) -> None:
+        rdoc = self.write(
+            "doc.rdoc",
+            "= Demo API\n\nThis is *bold* and _italic_ and +code+ with <tt>tt</tt>.\n\n"
+            "== Usage\n\n* item one\n* item two\n# first\n# second\n\n"
+            '  puts "hello"\n\n:title: Demo\n',
+        )
+        self.assertEqual(detect(rdoc), "rdoc")
+        markdown = convert(rdoc, self.work / "doc.md").target.read_text(encoding="utf-8")
+        self.assertIn("# Demo API", markdown)
+        self.assertIn("**bold**", markdown)
+        self.assertIn("*italic*", markdown)
+        self.assertIn("`code`", markdown)
+        self.assertIn("- item one", markdown)
+        self.assertIn("```", markdown)
+        text = convert(rdoc, self.work / "doc.txt").target.read_text(encoding="utf-8")
+        self.assertIn("Demo API", text)
+
+        spdx = self.write(
+            "sbom.spdx",
+            "SPDXVersion: SPDX-2.3\nDataLicense: CC0-1.0\nSPDXID: SPDXRef-DOCUMENT\n"
+            "DocumentName: demo\nDocumentNamespace: https://example.com/demo\n"
+            "Creator: Tool: demo-tool\nCreator: Organization: Example\n\n"
+            "PackageName: demo-lib\nSPDXID: SPDXRef-Package-demo\n"
+            "PackageVersion: 1.0.0\nPackageLicenseConcluded: MIT\n",
+        )
+        self.assertEqual(detect(spdx), "spdx")
+        doc = json.loads(convert(spdx, self.work / "spdx.json").target.read_text(encoding="utf-8"))
+        self.assertEqual(len(doc["stanzas"]), 2)
+        self.assertEqual(
+            doc["stanzas"][0]["Creator"],
+            ["Tool: demo-tool", "Organization: Example"],
+        )
+        back = convert(self.work / "spdx.json", self.work / "back.spdx").target
+        self.assertEqual(
+            json.loads(convert(back, self.work / "back-spdx.json").target.read_text(encoding="utf-8")),
+            doc,
+        )
+
+    def test_po_and_gedcom(self) -> None:
+        po = self.write(
+            "messages.po",
+            'msgid ""\nmsgstr "Content-Type: text/plain; charset=UTF-8\\n"\n\n'
+            "# translator note\n#: app.py:10\nmsgid \"Hello\"\nmsgstr \"Bonjour\"\n\n"
+            'msgctxt "menu"\nmsgid "File"\nmsgstr "Fichier"\n\n'
+            'msgid "One file"\nmsgid_plural "%d files"\n'
+            'msgstr[0] "Un fichier"\nmsgstr[1] "%d fichiers"\n',
+        )
+        self.assertEqual(detect(po), "po")
+        entries = json.loads(convert(po, self.work / "po.json").target.read_text(encoding="utf-8"))
+        self.assertEqual(len(entries), 4)
+        self.assertEqual(entries[1]["msgstr"], "Bonjour")
+        self.assertEqual(entries[1]["comments"], ["translator note"])
+        self.assertEqual(entries[1]["references"], ["app.py:10"])
+        self.assertEqual(entries[2]["msgctxt"], "menu")
+        self.assertEqual(entries[3]["msgstr_plural"]["1"], "%d fichiers")
+        back = convert(self.work / "po.json", self.work / "back.po").target
+        self.assertEqual(
+            json.loads(convert(back, self.work / "back-po.json").target.read_text(encoding="utf-8")),
+            entries,
+        )
+        csv_text = convert(po, self.work / "po.csv").target
+        csv_back = convert(csv_text, self.work / "from-csv.po").target
+        csv_entries = json.loads(convert(csv_back, self.work / "from-csv-po.json").target.read_text(encoding="utf-8"))
+        self.assertEqual(csv_entries[1]["msgid"], "Hello")
+        self.assertEqual(csv_entries[1]["msgstr"], "Bonjour")
+
+        gedcom = self.write(
+            "family.gedcom",
+            "0 HEAD\n1 SOUR demo\n1 GEDC\n2 VERS 5.5.1\n"
+            "0 @I1@ INDI\n1 NAME John /Doe/\n1 BIRT\n2 DATE 1 JAN 1900\n2 PLAC London\n"
+            "0 @F1@ FAM\n1 HUSB @I1@\n0 TRLR\n",
+        )
+        self.assertEqual(detect(gedcom), "gedcom")
+        records = json.loads(convert(gedcom, self.work / "ged.json").target.read_text(encoding="utf-8"))
+        self.assertEqual(len(records), 4)
+        self.assertEqual(records[1]["xref"], "@I1@")
+        self.assertEqual(records[1]["children"][1]["children"][0]["tag"], "DATE")
+        back = convert(self.work / "ged.json", self.work / "back.gedcom").target
+        self.assertEqual(
+            json.loads(convert(back, self.work / "back-ged.json").target.read_text(encoding="utf-8")),
+            records,
+        )
+        csv_text = convert(gedcom, self.work / "ged.csv").target
+        csv_back = convert(csv_text, self.work / "from-csv.gedcom").target
+        self.assertEqual(
+            json.loads(convert(csv_back, self.work / "from-csv-ged.json").target.read_text(encoding="utf-8")),
+            records,
+        )
+
+    def test_new_formats_sniff_and_aliases(self) -> None:
+        samples = {
+            "xresources": "*background: #000000\nURxvt.font: xft:Monospace:size=10\n",
+            "dockerfile": "FROM alpine:3.19\nRUN echo hi\n",
+            "pkgconfig": "Name: demo\nDescription: Demo\nVersion: 1.0\nLibs: -ldemo\n",
+            "wireguard": "[Interface]\nPrivateKey = abc\nAddress = 10.0.0.1/32\n",
+            "robots": "User-agent: *\nDisallow: /admin/\n",
+            "errorlog": "[Wed Oct 11 14:32:52 2000] [error] something failed\n",
+            "w3clog": "#Fields: date time c-ip\n2023-10-11 00:00:01 10.0.0.1\n",
+            "nmap": '<?xml version="1.0"?><nmaprun scanner="nmap"><host/></nmaprun>',
+            "wig": "variableStep chrom=chr1\n100 1.5\n",
+            "phylip": "2 4\nseq1 ACGT\nseq2 TGCT\n",
+            "cml": '<molecule><atomArray><atom id="a1" elementType="C"/></atomArray></molecule>',
+            "sexp": "(define x 1)\n",
+            "jwt": (
+                "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9."
+                "eyJzdWIiOiIxMjM0NTY3ODkwIn0."
+                "c2lnbmF0dXJl"
+            ),
+            "rdoc": "= Title\n\nText *bold*.\n\n:title: Demo\n",
+            "spdx": "SPDXVersion: SPDX-2.3\nDataLicense: CC0-1.0\n",
+            "po": 'msgid "Hello"\nmsgstr "Bonjour"\n',
+            "gedcom": "0 HEAD\n1 SOUR demo\n0 TRLR\n",
+        }
+        for expected, text in samples.items():
+            with self.subTest(format=expected):
+                path = self.write(f"sniff-{expected}.txt", text)
+                self.assertEqual(sniff(path), expected)
+        netflow = self.write(
+            "sniff-netflow.bin",
+            data=struct.pack(">HHIIIIBBH", 5, 0, 0, 1700000000, 0, 0, 0, 0, 0),
+        )
+        self.assertEqual(sniff(netflow), "netflow")
+        npy = self.write(
+            "sniff-npy.bin",
+            data=b"\x93NUMPY\x01\x00" + b" " * 20,
+        )
+        self.assertEqual(sniff(npy), "npy")
+        bencode = self.write("sniff-bencode.bin", data=b"d3:foo3:bare")
+        self.assertEqual(sniff(bencode), "bencode")
+
+        for alias, canonical in (
+            ("xrdb", "xresources"), ("xdefaults", "xresources"),
+            ("containerfile", "dockerfile"), ("pc", "pkgconfig"),
+            ("pkg-config", "pkgconfig"), ("wgconf", "wireguard"),
+            ("wg", "wireguard"), ("robotstxt", "robots"),
+            ("apacherelog", "errorlog"), ("iislog", "w3clog"),
+            ("netflowv5", "netflow"), ("nmapxml", "nmap"),
+            ("numpy", "npy"), ("wiggle", "wig"), ("phy", "phylip"),
+            ("cmlxml", "cml"), ("s-expr", "sexp"), ("s-expression", "sexp"),
+            ("torrent", "bencode"), ("benc", "bencode"),
+            ("jws", "jwt"), ("rdoc", "rdoc"), ("spdxtv", "spdx"),
+            ("pot", "po"), ("gettext", "po"), ("ged", "gedcom"),
+        ):
+            with self.subTest(alias=alias):
+                self.assertEqual(normalize(alias), canonical)
+
+    def test_new_pairs_are_routable(self) -> None:
+        for source, target in (
+            ("xresources", "json"), ("json", "xresources"), ("xresources", "csv"),
+            ("dockerfile", "json"), ("json", "dockerfile"), ("dockerfile", "csv"),
+            ("pkgconfig", "json"), ("json", "pkgconfig"), ("pkgconfig", "csv"),
+            ("wireguard", "json"), ("json", "wireguard"), ("wireguard", "csv"),
+            ("robots", "json"), ("json", "robots"),
+            ("errorlog", "json"), ("json", "errorlog"), ("errorlog", "csv"),
+            ("w3clog", "json"), ("json", "w3clog"), ("w3clog", "csv"),
+            ("netflow", "json"), ("netflow", "csv"),
+            ("nmap", "json"), ("json", "nmap"),
+            ("npy", "json"), ("json", "npy"), ("npy", "csv"),
+            ("wig", "json"), ("json", "wig"), ("wig", "csv"),
+            ("phylip", "json"), ("json", "phylip"), ("phylip", "csv"),
+            ("cml", "json"), ("json", "cml"), ("cml", "csv"),
+            ("cml", "xyz"), ("xyz", "cml"),
+            ("sexp", "json"), ("json", "sexp"),
+            ("bencode", "json"), ("json", "bencode"),
+            ("jwt", "json"), ("json", "jwt"),
+            ("rdoc", "md"), ("rdoc", "txt"),
+            ("spdx", "json"), ("json", "spdx"),
+            ("po", "json"), ("json", "po"), ("po", "csv"),
+            ("gedcom", "json"), ("json", "gedcom"), ("gedcom", "csv"),
+        ):
+            with self.subTest(source=source, target=target):
+                self.assertTrue(find_route(source, target))
+
+
 if __name__ == "__main__":
     unittest.main()

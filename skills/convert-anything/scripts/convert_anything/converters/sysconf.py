@@ -1482,8 +1482,484 @@ class RegConverter(Converter):
             _write_text(target, _delimited(_reg_rows(sections), "\t" if dst == "tsv" else ","))
 
 
+# -- Xresources ----------------------------------------------------------
+
+_XRES_DEFINE = re.compile(r"^#define\s+([A-Za-z_][A-Za-z0-9_]*)(?:\s+(.*))?$")
+_XRES_RESOURCE = re.compile(r"^([A-Za-z0-9_.*-]+)\s*:\s*(.*)$")
+_XRES_KEY = re.compile(r"^[A-Za-z0-9_.*-]+$")
+
+
+def _parse_xresources(text: str) -> dict[str, object]:
+    defines: dict[str, str] = {}
+    resources: list[dict[str, str]] = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("!"):
+            continue
+        if line.startswith("#"):
+            if line.startswith("#include"):
+                raise ConversionFailed("Xresources #include directives are not supported")
+            match = _XRES_DEFINE.match(line)
+            if not match:
+                raise ConversionFailed(f"invalid Xresources directive: {line[:80]!r}")
+            defines[match.group(1)] = (match.group(2) or "").strip()
+            continue
+        match = _XRES_RESOURCE.match(line)
+        if not match:
+            raise ConversionFailed(f"invalid Xresources line: {line[:80]!r}")
+        resources.append({"key": match.group(1), "value": match.group(2).strip()})
+        if len(resources) > _MAX_ROWS:
+            raise ConversionFailed("Xresources entry limit exceeded")
+    if not defines and not resources:
+        raise ConversionFailed("no Xresources entries found")
+    return {"defines": defines, "resources": resources}
+
+
+def _xresources_document(value: object) -> dict[str, object]:
+    if isinstance(value, dict) and ("resources" in value or "defines" in value):
+        raw_defines = value.get("defines", {}) or {}
+        raw_resources = value.get("resources", []) or []
+        if not isinstance(raw_defines, dict) or not isinstance(raw_resources, list):
+            raise ConversionFailed("Xresources defines must be an object and resources a list")
+        defines = {str(key): _stringify(val) for key, val in raw_defines.items()}
+        resources: list[dict[str, str]] = []
+        for item in raw_resources:
+            if isinstance(item, dict):
+                key = _stringify(item.get("key", item.get("name", ""))).strip()
+                val = _stringify(item.get("value", ""))
+            elif isinstance(item, str) and ":" in item:
+                key, _, val = item.partition(":")
+                key, val = key.strip(), val.strip()
+            else:
+                raise ConversionFailed("Xresources resource must be an object or 'key: value'")
+            resources.append({"key": key, "value": val})
+    elif isinstance(value, list):
+        defines = {}
+        resources = []
+        for row in value:
+            if not isinstance(row, dict):
+                raise ConversionFailed("Xresources rows must be objects")
+            kind = _stringify(row.get("kind", "resource")).strip().lower() or "resource"
+            key = _stringify(row.get("key", row.get("name", ""))).strip()
+            val = _stringify(row.get("value", ""))
+            if not key:
+                raise ConversionFailed("Xresources row needs a key")
+            if kind == "define":
+                defines[key] = val
+            elif kind == "resource":
+                resources.append({"key": key, "value": val})
+            else:
+                raise ConversionFailed(f"unknown Xresources row kind: {kind!r}")
+    else:
+        raise ConversionFailed("Xresources JSON must be an object or a list of rows")
+    for name in defines:
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name):
+            raise ConversionFailed(f"invalid Xresources define name: {name!r}")
+    for item in resources:
+        if not _XRES_KEY.fullmatch(item["key"]):
+            raise ConversionFailed(f"invalid Xresources resource key: {item['key']!r}")
+    if not defines and not resources:
+        raise ConversionFailed("no Xresources entries to write")
+    return {"defines": defines, "resources": resources}
+
+
+def _xresources_rows(doc: dict[str, object]) -> list[dict[str, object]]:
+    rows: list[dict[str, object]] = []
+    defines = doc.get("defines", {})
+    if isinstance(defines, dict):
+        rows.extend(
+            {"kind": "define", "key": name, "value": value}
+            for name, value in defines.items()
+        )
+    resources = doc.get("resources", [])
+    if isinstance(resources, list):
+        rows.extend(
+            {
+                "kind": "resource",
+                "key": item.get("key", ""),
+                "value": item.get("value", ""),
+            }
+            for item in resources
+            if isinstance(item, dict)
+        )
+    return rows
+
+
+def _write_xresources(doc: dict[str, object]) -> str:
+    lines = [
+        f"#define {name} {value}".rstrip()
+        for name, value in doc.get("defines", {}).items()
+    ]
+    lines.extend(
+        f"{item['key']}: {item['value']}".rstrip()
+        for item in doc.get("resources", [])
+        if isinstance(item, dict)
+    )
+    if not lines:
+        raise ConversionFailed("no Xresources entries to write")
+    return "\n".join(lines) + "\n"
+
+
+class XresourcesConverter(Converter):
+    name = "xresources-convert"
+    sources = frozenset({"xresources", "json", "csv", "tsv"})
+    targets = frozenset({"xresources", "json", "csv", "tsv"})
+    cost = 3
+    note = "Convert X11 Xresources files to/from JSON, CSV and TSV"
+    pairs = frozenset(
+        (source, target)
+        for source in ("xresources", "json", "csv", "tsv")
+        for target in ("xresources", "json", "csv", "tsv")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "xresources":
+            doc = _parse_xresources(_read_text(source))
+        elif src == "json":
+            try:
+                doc = _xresources_document(json.loads(_read_text(source)))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            rows = _from_delimited(_read_text(source), "\t" if src == "tsv" else ",")
+            doc = _xresources_document(rows)
+        if dst == "xresources":
+            _write_text(target, _write_xresources(doc))
+        elif dst == "json":
+            _write_text(target, json.dumps(doc, ensure_ascii=False, indent=2) + "\n")
+        else:
+            _write_text(
+                target,
+                _delimited(_xresources_rows(doc), "\t" if dst == "tsv" else ","),
+            )
+
+
+# -- WireGuard -----------------------------------------------------------
+
+_WG_KEY = re.compile(r"^[A-Za-z][A-Za-z0-9]*$")
+
+
+def _parse_wireguard(text: str) -> dict[str, object]:
+    interface: dict[str, str] = {}
+    peers: list[dict[str, str]] = []
+    current: dict[str, str] | None = None
+    seen_interface = False
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("[") and line.endswith("]"):
+            section = line[1:-1].strip().lower()
+            if section == "interface":
+                if seen_interface:
+                    raise ConversionFailed("multiple WireGuard [Interface] sections")
+                seen_interface = True
+                current = interface
+            elif section == "peer":
+                peer: dict[str, str] = {}
+                peers.append(peer)
+                current = peer
+            else:
+                raise ConversionFailed(f"unknown WireGuard section: {line!r}")
+            continue
+        if current is None:
+            raise ConversionFailed("WireGuard key/value line outside a section")
+        if "=" not in line:
+            raise ConversionFailed(f"invalid WireGuard line: {line[:80]!r}")
+        key, _, value = line.partition("=")
+        key, value = key.strip(), value.strip()
+        if not _WG_KEY.fullmatch(key):
+            raise ConversionFailed(f"invalid WireGuard key: {key!r}")
+        if key in current:
+            raise ConversionFailed(f"duplicate WireGuard key: {key}")
+        current[key] = value
+    if not interface:
+        raise ConversionFailed("WireGuard config is missing an [Interface] section")
+    return {"interface": interface, "peers": peers}
+
+
+def _wireguard_section(raw: object, label: str) -> dict[str, str]:
+    if not isinstance(raw, dict):
+        raise ConversionFailed(f"WireGuard {label} must be an object")
+    section: dict[str, str] = {}
+    for key, value in raw.items():
+        key_text = str(key).strip()
+        if not _WG_KEY.fullmatch(key_text):
+            raise ConversionFailed(f"invalid WireGuard key: {key_text!r}")
+        text = _stringify(value)
+        if "\n" in text or "\r" in text:
+            raise ConversionFailed("WireGuard values must be single-line")
+        section[key_text] = text
+    return section
+
+
+def _wireguard_document(value: object) -> dict[str, object]:
+    if isinstance(value, list):
+        interface: dict[str, str] = {}
+        peers_by_index: dict[str, dict[str, str]] = {}
+        peer_order: list[str] = []
+        for row in value:
+            if not isinstance(row, dict):
+                raise ConversionFailed("WireGuard rows must be objects")
+            section = _stringify(row.get("section", "interface")).strip().lower() or "interface"
+            key = _stringify(row.get("key", "")).strip()
+            val = _stringify(row.get("value", ""))
+            if not key or not _WG_KEY.fullmatch(key):
+                raise ConversionFailed(f"invalid WireGuard key: {key!r}")
+            if section == "interface":
+                if key in interface:
+                    raise ConversionFailed(f"duplicate WireGuard key: {key}")
+                interface[key] = val
+            elif section == "peer":
+                index = _stringify(row.get("index", row.get("peer", "1"))).strip() or "1"
+                if index not in peers_by_index:
+                    peers_by_index[index] = {}
+                    peer_order.append(index)
+                if key in peers_by_index[index]:
+                    raise ConversionFailed(f"duplicate WireGuard key: {key}")
+                peers_by_index[index][key] = val
+            else:
+                raise ConversionFailed(f"unknown WireGuard row section: {section!r}")
+        peers = [peers_by_index[index] for index in peer_order]
+    elif isinstance(value, dict):
+        interface = _wireguard_section(value.get("interface", {}), "interface")
+        raw_peers = value.get("peers", [])
+        if not isinstance(raw_peers, list):
+            raise ConversionFailed("WireGuard peers must be a list")
+        peers = [_wireguard_section(peer, "peer") for peer in raw_peers]
+    else:
+        raise ConversionFailed("WireGuard JSON must be an object or a list of rows")
+    if not interface:
+        raise ConversionFailed("WireGuard document needs an interface object")
+    return {"interface": interface, "peers": peers}
+
+
+def _wireguard_rows(doc: dict[str, object]) -> list[dict[str, object]]:
+    rows: list[dict[str, object]] = []
+    interface = doc.get("interface", {})
+    if isinstance(interface, dict):
+        rows.extend(
+            {"section": "interface", "index": 0, "key": key, "value": value}
+            for key, value in interface.items()
+        )
+    peers = doc.get("peers", [])
+    if isinstance(peers, list):
+        for index, peer in enumerate(peers, start=1):
+            if isinstance(peer, dict):
+                rows.extend(
+                    {"section": "peer", "index": index, "key": key, "value": value}
+                    for key, value in peer.items()
+                )
+    return rows
+
+
+def _write_wireguard(doc: dict[str, object]) -> str:
+    interface = doc.get("interface", {})
+    peers = doc.get("peers", [])
+    if not isinstance(interface, dict) or not interface:
+        raise ConversionFailed("WireGuard document needs an interface object")
+    if not isinstance(peers, list):
+        raise ConversionFailed("WireGuard peers must be a list")
+    lines = ["[Interface]"]
+    lines.extend(f"{key} = {value}" for key, value in interface.items())
+    for peer in peers:
+        if not isinstance(peer, dict):
+            raise ConversionFailed("WireGuard peer must be an object")
+        lines.append("")
+        lines.append("[Peer]")
+        lines.extend(f"{key} = {value}" for key, value in peer.items())
+    return "\n".join(lines) + "\n"
+
+
+class WireguardConverter(Converter):
+    name = "wireguard-convert"
+    sources = frozenset({"wireguard", "json", "csv", "tsv"})
+    targets = frozenset({"wireguard", "json", "csv", "tsv"})
+    cost = 3
+    note = "Convert WireGuard interface/peer configs to/from JSON, CSV and TSV"
+    pairs = frozenset(
+        (source, target)
+        for source in ("wireguard", "json", "csv", "tsv")
+        for target in ("wireguard", "json", "csv", "tsv")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "wireguard":
+            doc = _parse_wireguard(_read_text(source))
+        elif src == "json":
+            try:
+                doc = _wireguard_document(json.loads(_read_text(source)))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            rows = _from_delimited(_read_text(source), "\t" if src == "tsv" else ",")
+            doc = _wireguard_document(rows)
+        if dst == "wireguard":
+            _write_text(target, _write_wireguard(doc))
+        elif dst == "json":
+            _write_text(target, json.dumps(doc, ensure_ascii=False, indent=2) + "\n")
+        else:
+            _write_text(
+                target,
+                _delimited(_wireguard_rows(doc), "\t" if dst == "tsv" else ","),
+            )
+
+
+# -- robots.txt ----------------------------------------------------------
+
+_ROBOTS_DIRECTIVES = {
+    "disallow": "Disallow",
+    "allow": "Allow",
+    "crawl-delay": "Crawl-delay",
+    "clean-param": "Clean-param",
+    "request-rate": "Request-rate",
+    "visit-time": "Visit-time",
+    "noindex": "Noindex",
+    "host": "Host",
+}
+_ROBOTS_VALUES = frozenset(_ROBOTS_DIRECTIVES.values())
+
+
+def _parse_robots(text: str) -> dict[str, object]:
+    sitemaps: list[str] = []
+    groups: list[dict[str, object]] = []
+    current: dict[str, object] | None = None
+    for raw in text.splitlines():
+        line = raw.split("#", 1)[0].strip()
+        if not line:
+            continue
+        if ":" not in line:
+            raise ConversionFailed(f"invalid robots.txt line: {line[:80]!r}")
+        directive, _, value = line.partition(":")
+        directive, value = directive.strip().lower(), value.strip()
+        if directive == "sitemap":
+            if not value:
+                raise ConversionFailed("robots.txt Sitemap needs a URL")
+            sitemaps.append(value)
+            continue
+        if directive == "user-agent":
+            if not value:
+                raise ConversionFailed("robots.txt User-agent needs a value")
+            if current is None or current["rules"]:
+                current = {"user_agents": [], "rules": []}
+                groups.append(current)
+            agents = current["user_agents"]
+            if isinstance(agents, list):
+                agents.append(value)
+            continue
+        canonical = _ROBOTS_DIRECTIVES.get(directive)
+        if canonical is None:
+            raise ConversionFailed(f"unknown robots.txt directive: {directive!r}")
+        if current is None:
+            raise ConversionFailed("robots.txt rule appears before any User-agent")
+        rules = current["rules"]
+        if isinstance(rules, list):
+            rules.append({"directive": canonical, "value": value})
+    if not groups and not sitemaps:
+        raise ConversionFailed("no robots.txt rules found")
+    return {"sitemaps": sitemaps, "groups": groups}
+
+
+def _robots_document(value: object) -> dict[str, object]:
+    if isinstance(value, list):
+        sitemaps_raw, groups_raw = [], value
+    elif isinstance(value, dict):
+        sitemaps_raw = value.get("sitemaps", []) or []
+        groups_raw = value.get("groups", []) or []
+    else:
+        raise ConversionFailed("robots.txt JSON must be an object or a list of groups")
+    if not isinstance(sitemaps_raw, list) or not isinstance(groups_raw, list):
+        raise ConversionFailed("robots.txt sitemaps and groups must be lists")
+    sitemaps: list[str] = []
+    for item in sitemaps_raw:
+        text = _stringify(item).strip()
+        if not text:
+            raise ConversionFailed("robots.txt sitemap URL must not be empty")
+        sitemaps.append(text)
+    groups: list[dict[str, object]] = []
+    for raw_group in groups_raw:
+        if not isinstance(raw_group, dict):
+            raise ConversionFailed("robots.txt group must be an object")
+        agents_raw = raw_group.get("user_agents", [])
+        rules_raw = raw_group.get("rules", [])
+        if not isinstance(agents_raw, list) or not isinstance(rules_raw, list):
+            raise ConversionFailed("robots.txt user_agents and rules must be lists")
+        agents = [_stringify(agent).strip() for agent in agents_raw]
+        agents = [agent for agent in agents if agent]
+        if not agents:
+            raise ConversionFailed("robots.txt group needs at least one user agent")
+        rules: list[dict[str, str]] = []
+        for raw_rule in rules_raw:
+            if not isinstance(raw_rule, dict):
+                raise ConversionFailed("robots.txt rule must be an object")
+            directive = _stringify(raw_rule.get("directive", "")).strip()
+            if directive not in _ROBOTS_VALUES:
+                raise ConversionFailed(f"invalid robots.txt directive: {directive!r}")
+            rules.append({"directive": directive, "value": _stringify(raw_rule.get("value", ""))})
+        groups.append({"user_agents": agents, "rules": rules})
+    if not groups and not sitemaps:
+        raise ConversionFailed("no robots.txt rules to write")
+    return {"sitemaps": sitemaps, "groups": groups}
+
+
+def _write_robots(doc: dict[str, object]) -> str:
+    sitemaps = doc.get("sitemaps", [])
+    groups = doc.get("groups", [])
+    if not isinstance(sitemaps, list) or not isinstance(groups, list):
+        raise ConversionFailed("invalid robots.txt document")
+    lines: list[str] = [f"Sitemap: {sitemap}" for sitemap in sitemaps]
+    if sitemaps and groups:
+        lines.append("")
+    for index, group in enumerate(groups):
+        if index:
+            lines.append("")
+        if not isinstance(group, dict):
+            raise ConversionFailed("robots.txt group must be an object")
+        for agent in group.get("user_agents", []):
+            lines.append(f"User-agent: {agent}")
+        for rule in group.get("rules", []):
+            if not isinstance(rule, dict):
+                raise ConversionFailed("robots.txt rule must be an object")
+            lines.append(f"{rule['directive']}: {rule['value']}")
+    if not lines:
+        raise ConversionFailed("no robots.txt rules to write")
+    return "\n".join(lines) + "\n"
+
+
+class RobotsConverter(Converter):
+    name = "robots-convert"
+    sources = frozenset({"robots", "json"})
+    targets = frozenset({"robots", "json"})
+    cost = 3
+    note = "Convert robots.txt crawler rules to/from JSON"
+    pairs = frozenset({("robots", "json"), ("json", "robots")})
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "robots":
+            doc = _parse_robots(_read_text(source))
+        elif src == "json":
+            try:
+                doc = _robots_document(json.loads(_read_text(source)))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            raise ConversionFailed(f"unsupported source format: {src}")
+        if dst == "json":
+            _write_text(target, json.dumps(doc, ensure_ascii=False, indent=2) + "\n")
+        elif dst == "robots":
+            _write_text(target, _write_robots(doc))
+        else:
+            raise ConversionFailed(f"unsupported target format: {dst}")
+
+
 for _converter in (
     CrontabConverter(), FstabConverter(), LdifConverter(), DesktopConverter(),
     SystemdConverter(), SshConfigConverter(), DnsConverter(), RegConverter(),
+    XresourcesConverter(), WireguardConverter(), RobotsConverter(),
 ):
     register(_converter)

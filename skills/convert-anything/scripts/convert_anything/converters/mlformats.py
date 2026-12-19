@@ -8,8 +8,11 @@ explicitly via ``pairs``. Standard library only.
 
 from __future__ import annotations
 
+import ast
 import json
 import re
+import struct
+import sys
 from pathlib import Path
 
 from ..errors import ConversionFailed
@@ -311,5 +314,289 @@ def _emit(dataset: dict[str, object], dst: str, target: Path) -> None:
         raise ConversionFailed(f"unsupported target format: {dst}")
 
 
-for _converter in (ArffConverter(), LibsvmConverter()):
+# -- NumPy .npy arrays ---------------------------------------------------
+
+_NPY_MAGIC = b"\x93NUMPY"
+_NPY_DTYPE = re.compile(r"^([<>=|])([fiub])(\d+)$")
+_NPY_STRUCT = {
+    ("b", 1): "?",
+    ("i", 1): "b", ("i", 2): "h", ("i", 4): "i", ("i", 8): "q",
+    ("u", 1): "B", ("u", 2): "H", ("u", 4): "I", ("u", 8): "Q",
+    ("f", 2): "e", ("f", 4): "f", ("f", 8): "d",
+}
+
+
+def _npy_dtype(descr: str) -> tuple[str, str, int, str]:
+    match = _NPY_DTYPE.match(descr)
+    if not match:
+        raise ConversionFailed(f"unsupported NumPy dtype: {descr!r}")
+    endian, kind, size_text = match.group(1), match.group(2), match.group(3)
+    size = int(size_text)
+    code = _NPY_STRUCT.get((kind, size))
+    if code is None:
+        raise ConversionFailed(f"unsupported NumPy dtype: {descr!r}")
+    if endian == ">":
+        prefix = ">"
+    elif endian == "<":
+        prefix = "<"
+    elif endian == "=":
+        prefix = "<" if sys.byteorder == "little" else ">"
+    else:
+        if size > 1:
+            raise ConversionFailed(f"invalid byte order for multi-byte NumPy dtype: {descr!r}")
+        prefix = "<"
+    return descr, prefix + code, size, kind
+
+
+def _npy_reshape(values: list[object], shape: list[int]) -> object:
+    if not shape:
+        return values[0] if values else None
+    if len(shape) == 1:
+        return list(values)
+    stride = 1
+    for dim in shape[1:]:
+        stride *= dim
+    return [
+        _npy_reshape(values[index * stride:(index + 1) * stride], shape[1:])
+        for index in range(shape[0])
+    ]
+
+
+def _npy_flat(data: object, shape: list[int]) -> list[object]:
+    if not shape:
+        if isinstance(data, list):
+            raise ConversionFailed("NumPy data has more dimensions than shape")
+        return [data]
+    if not isinstance(data, list):
+        raise ConversionFailed("NumPy data has fewer dimensions than shape")
+    if len(data) != shape[0]:
+        raise ConversionFailed("NumPy data does not match shape")
+    result: list[object] = []
+    for item in data:
+        result.extend(_npy_flat(item, shape[1:]))
+    return result
+
+
+def _npy_infer_shape(data: object) -> list[int]:
+    if not isinstance(data, list):
+        return []
+    child: list[int] | None = None
+    for item in data:
+        shape = _npy_infer_shape(item)
+        if child is None:
+            child = shape
+        elif shape != child:
+            raise ConversionFailed("NumPy data is not rectangular")
+    return [len(data)] + (child or [])
+
+
+def _parse_npy(data: bytes) -> dict[str, object]:
+    if not data.startswith(_NPY_MAGIC) or len(data) < 10:
+        raise ConversionFailed("not a NumPy .npy file")
+    major, minor = data[6], data[7]
+    if major == 1:
+        header_len = struct.unpack_from("<H", data, 8)[0]
+        offset = 10
+    elif major in (2, 3):
+        if len(data) < 12:
+            raise ConversionFailed("truncated .npy header")
+        header_len = struct.unpack_from("<I", data, 8)[0]
+        offset = 12
+    else:
+        raise ConversionFailed(f"unsupported .npy version: {major}.{minor}")
+    end = offset + header_len
+    if end > len(data):
+        raise ConversionFailed("truncated .npy header")
+    encoding = "utf-8" if major < 3 else "latin-1"
+    header_text = data[offset:end].decode(encoding, errors="replace")
+    try:
+        header = ast.literal_eval(header_text.strip())
+    except (ValueError, SyntaxError) as exc:
+        raise ConversionFailed("invalid .npy header") from exc
+    if not isinstance(header, dict) or "descr" not in header or "shape" not in header:
+        raise ConversionFailed("invalid .npy header fields")
+    descr = str(header["descr"])
+    fortran = bool(header.get("fortran_order", False))
+    shape_raw = header["shape"]
+    if not isinstance(shape_raw, tuple) or not all(
+        isinstance(dim, int) and dim >= 0 for dim in shape_raw
+    ):
+        raise ConversionFailed("invalid .npy shape")
+    shape = list(shape_raw)
+    normalized, fmt, itemsize, _kind = _npy_dtype(descr)
+    count = 1
+    for dim in shape:
+        count *= dim
+    payload = data[end:]
+    expected = count * itemsize
+    if len(payload) != expected:
+        raise ConversionFailed(
+            f".npy payload size mismatch: expected {expected} bytes, got {len(payload)}"
+        )
+    values = list(struct.unpack(f"{fmt[0]}{count}{fmt[1]}", payload)) if count else []
+    if fortran and len(shape) > 1 and count:
+        strides = [1] * len(shape)
+        for index in range(len(shape) - 2, -1, -1):
+            strides[index] = strides[index + 1] * shape[index + 1]
+        reordered: list[object] = []
+        for flat_index in range(count):
+            remainder = flat_index
+            indices = [0] * len(shape)
+            for axis in range(len(shape) - 1, -1, -1):
+                indices[axis] = remainder % shape[axis]
+                remainder //= shape[axis]
+            fortran_index = sum(indices[axis] * strides[axis] for axis in range(len(shape)))
+            reordered.append(values[fortran_index])
+        values = reordered
+    return {
+        "dtype": normalized,
+        "fortran_order": fortran,
+        "shape": shape,
+        "data": _npy_reshape(values, shape),
+    }
+
+
+def _npy_document(value: object) -> dict[str, object]:
+    if not isinstance(value, dict) or "data" not in value:
+        raise ConversionFailed("NumPy JSON needs a data field")
+    descr = str(value.get("dtype", value.get("descr", "<f8")) or "<f8")
+    normalized, fmt, _itemsize, kind = _npy_dtype(descr)
+    fortran = bool(value.get("fortran_order", False))
+    data = value["data"]
+    raw_shape = value.get("shape")
+    if raw_shape is None:
+        shape = _npy_infer_shape(data)
+    else:
+        if not isinstance(raw_shape, list) or not all(
+            isinstance(dim, int) and dim >= 0 for dim in raw_shape
+        ):
+            raise ConversionFailed("NumPy shape must be a list of non-negative integers")
+        shape = list(raw_shape)
+    expected = 1
+    for dim in shape:
+        expected *= dim
+    flat = _npy_flat(data, shape)
+    if len(flat) != expected:
+        raise ConversionFailed("NumPy data does not match shape")
+    for item in flat:
+        if kind == "b":
+            if not isinstance(item, (bool, int)):
+                raise ConversionFailed("boolean NumPy arrays require boolean values")
+        elif kind in {"i", "u"}:
+            if isinstance(item, bool) or not isinstance(item, int):
+                raise ConversionFailed("integer NumPy arrays require integer values")
+        else:
+            if isinstance(item, bool) or not isinstance(item, (int, float)):
+                raise ConversionFailed("floating NumPy arrays require numeric values")
+    return {
+        "dtype": normalized,
+        "fortran_order": fortran,
+        "shape": shape,
+        "data": data,
+    }
+
+
+def _npy_rows(doc: dict[str, object]) -> list[dict[str, object]]:
+    shape = doc.get("shape", [])
+    if not isinstance(shape, list):
+        raise ConversionFailed("invalid NumPy shape")
+    flat = _npy_flat(doc.get("data"), shape)
+    return [{"index": index, "value": value} for index, value in enumerate(flat)]
+
+
+class NpyConverter(Converter):
+    name = "npy-convert"
+    sources = frozenset({"npy", "json"})
+    targets = frozenset({"npy", "json", "csv", "tsv"})
+    cost = 4
+    note = "Convert NumPy .npy arrays to/from JSON, CSV and TSV (dtype and shape preserved)"
+    pairs = frozenset(
+        {
+            ("npy", "json"),
+            ("npy", "csv"),
+            ("npy", "tsv"),
+            ("json", "npy"),
+        }
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "npy":
+            doc = _parse_npy(source.read_bytes())
+        elif src == "json":
+            try:
+                doc = _npy_document(json.loads(_read_text(source)))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            raise ConversionFailed(f"unsupported source format: {src}")
+        if dst == "npy":
+            target.write_bytes(_write_npy(doc))
+        elif dst == "json":
+            _write_text(target, json.dumps(doc, ensure_ascii=False, indent=2) + "\n")
+        elif dst in {"csv", "tsv"}:
+            _write_text(target, _delimited(_npy_rows(doc), "\t" if dst == "tsv" else ","))
+        else:
+            raise ConversionFailed(f"unsupported target format: {dst}")
+
+
+def _write_npy(doc: dict[str, object]) -> bytes:
+    # Re-validate through the document normalizer so writer callers get the
+    # same guarantees as the converter entry point.
+    normalized = _npy_document(doc)
+    descr = str(normalized["dtype"])
+    _normalized, fmt, _itemsize, kind = _npy_dtype(descr)
+    shape = normalized["shape"]
+    assert isinstance(shape, list)
+    flat = _npy_flat(normalized["data"], shape)
+    packed: list[object] = []
+    for item in flat:
+        if kind == "b":
+            packed.append(bool(item))
+        elif kind in {"i", "u"}:
+            packed.append(item)
+        else:
+            packed.append(float(item))
+    if normalized["fortran_order"] and len(shape) > 1 and packed:
+        strides = [1] * len(shape)
+        for index in range(len(shape) - 2, -1, -1):
+            strides[index] = strides[index + 1] * shape[index + 1]
+        fortran_flat: list[object] = [0] * len(packed)
+        for flat_index in range(len(packed)):
+            remainder = flat_index
+            indices = [0] * len(shape)
+            for axis in range(len(shape) - 1, -1, -1):
+                indices[axis] = remainder % shape[axis]
+                remainder //= shape[axis]
+            fortran_index = sum(indices[axis] * strides[axis] for axis in range(len(shape)))
+            fortran_flat[fortran_index] = packed[flat_index]
+        packed = fortran_flat
+    try:
+        payload = (
+            struct.pack(f"{fmt[0]}{len(packed)}{fmt[1]}", *packed)
+            if packed
+            else b""
+        )
+    except struct.error as exc:
+        raise ConversionFailed("NumPy value out of range for dtype") from exc
+    header = (
+        "{'descr': " + repr(descr)
+        + ", 'fortran_order': " + repr(bool(normalized["fortran_order"]))
+        + ", 'shape': " + repr(tuple(shape)) + ", }"
+    )
+    header_bytes = header.encode("latin-1")
+    version = 1
+    pad = (-(10 + len(header_bytes) + 1)) % 16
+    if len(header_bytes) + pad + 1 > 0xFFFF:
+        version = 2
+        pad = (-(12 + len(header_bytes) + 1)) % 16
+    header_bytes += b" " * pad + b"\n"
+    if version == 1:
+        prefix = _NPY_MAGIC + bytes([1, 0]) + struct.pack("<H", len(header_bytes))
+    else:
+        prefix = _NPY_MAGIC + bytes([2, 0]) + struct.pack("<I", len(header_bytes))
+    return prefix + header_bytes + payload
+
+
+for _converter in (ArffConverter(), LibsvmConverter(), NpyConverter()):
     register(_converter)

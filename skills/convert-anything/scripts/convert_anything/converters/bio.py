@@ -1506,6 +1506,490 @@ class StockholmConverter(Converter):
             _write_text(target, _delimited(rows, "\t" if dst == "tsv" else ","))
 
 
+# -- PHYLIP alignments ---------------------------------------------------
+
+_PHYLIP_SEQUENCE = re.compile(r"^[A-Za-z*?.\-]+$")
+
+
+def _phylip_sequence(text: str) -> str:
+    sequence = "".join(text.split()).upper()
+    if not sequence or not _PHYLIP_SEQUENCE.fullmatch(sequence):
+        raise ConversionFailed(f"invalid PHYLIP sequence characters: {text[:40]!r}")
+    return sequence
+
+
+def _parse_phylip(text: str) -> list[dict[str, object]]:
+    lines = [line.rstrip("\r") for line in text.splitlines()]
+    index = 0
+    while index < len(lines) and not lines[index].strip():
+        index += 1
+    if index >= len(lines):
+        raise ConversionFailed("empty PHYLIP alignment")
+    header = lines[index].split()
+    if len(header) != 2 or not all(part.isdigit() for part in header):
+        raise ConversionFailed("PHYLIP first line must contain taxon and site counts")
+    ntaxa, nchar = int(header[0]), int(header[1])
+    if ntaxa <= 0 or nchar <= 0:
+        raise ConversionFailed("PHYLIP taxon and site counts must be positive")
+    if ntaxa > _MAX_RECORDS:
+        raise ConversionFailed("PHYLIP taxon limit exceeded")
+    index += 1
+    names: list[str] = []
+    sequences: list[str] = []
+    first_block: list[str] = []
+    while index < len(lines) and len(first_block) < ntaxa:
+        line = lines[index]
+        index += 1
+        if not line.strip():
+            continue
+        first_block.append(line)
+    if len(first_block) < ntaxa:
+        raise ConversionFailed("PHYLIP alignment is missing taxa")
+    for line in first_block:
+        stripped = line.strip()
+        parts = stripped.split(None, 1)
+        if len(parts) == 2:
+            name, rest = parts[0], parts[1]
+        else:
+            if len(line) <= 10:
+                raise ConversionFailed(f"invalid PHYLIP taxon line: {line!r}")
+            name, rest = line[:10].strip(), line[10:]
+            if not name:
+                raise ConversionFailed(f"invalid PHYLIP taxon line: {line!r}")
+        if name in names:
+            raise ConversionFailed(f"duplicate PHYLIP taxon name: {name!r}")
+        names.append(name)
+        sequences.append(_phylip_sequence(rest))
+    remaining = [line for line in lines[index:] if line.strip()]
+    position = 0
+    while position < len(remaining):
+        block = remaining[position:position + ntaxa]
+        if len(block) < ntaxa:
+            raise ConversionFailed("truncated PHYLIP interleaved block")
+        for taxon_index, line in enumerate(block):
+            stripped = line.strip()
+            parts = stripped.split(None, 1)
+            if len(parts) == 2 and parts[0] == names[taxon_index]:
+                chunk = parts[1]
+            else:
+                chunk = stripped
+            sequences[taxon_index] += _phylip_sequence(chunk)
+        position += ntaxa
+    for name, sequence in zip(names, sequences):
+        if len(sequence) != nchar:
+            raise ConversionFailed(
+                f"PHYLIP sequence {name!r} has {len(sequence)} sites, expected {nchar}"
+            )
+    return [
+        {"id": name, "sequence": sequence}
+        for name, sequence in zip(names, sequences)
+    ]
+
+
+def _phylip_records(value: object) -> list[dict[str, object]]:
+    rows = _as_rows(value)
+    records: list[dict[str, object]] = []
+    seen: set[str] = set()
+    for row in rows:
+        name = _stringify(row.get("id", row.get("name", ""))).strip()
+        if not name or any(ch.isspace() for ch in name):
+            raise ConversionFailed(f"invalid PHYLIP taxon name: {name!r}")
+        if name in seen:
+            raise ConversionFailed(f"duplicate PHYLIP taxon name: {name!r}")
+        seen.add(name)
+        records.append(
+            {"id": name, "sequence": _phylip_sequence(_stringify(row.get("sequence", "")))}
+        )
+    if not records:
+        raise ConversionFailed("no PHYLIP records found")
+    lengths = {len(str(record["sequence"])) for record in records}
+    if len(lengths) != 1:
+        raise ConversionFailed("PHYLIP sequences must have equal length")
+    return records
+
+
+def _write_phylip(records: list[dict[str, object]]) -> str:
+    if not records:
+        raise ConversionFailed("no PHYLIP records to write")
+    length = len(str(records[0]["sequence"]))
+    lines = [f"{len(records)} {length}"]
+    lines.extend(f"{record['id']} {record['sequence']}" for record in records)
+    return "\n".join(lines) + "\n"
+
+
+class PhylipConverter(Converter):
+    name = "phylip-convert"
+    sources = frozenset({"phylip", "json", "csv", "tsv"})
+    targets = frozenset({"phylip", "json", "csv", "tsv"})
+    cost = 3
+    note = "Convert PHYLIP alignments to/from JSON, CSV and TSV"
+    pairs = frozenset(
+        (source, target)
+        for source in ("phylip", "json", "csv", "tsv")
+        for target in ("phylip", "json", "csv", "tsv")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "phylip":
+            records = _parse_phylip(_read_text(source))
+        elif src == "json":
+            try:
+                records = _phylip_records(json.loads(_read_text(source)))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            rows = _from_delimited(_read_text(source), "\t" if src == "tsv" else ",")
+            records = _phylip_records(rows)
+        if dst == "phylip":
+            _write_text(target, _write_phylip(records))
+        elif dst == "json":
+            _write_text(target, json.dumps(records, ensure_ascii=False, indent=2) + "\n")
+        else:
+            _write_text(target, _delimited(records, "\t" if dst == "tsv" else ","))
+
+
+# -- Wiggle genome tracks ------------------------------------------------
+
+def _wig_attrs(text: str) -> dict[str, str]:
+    import shlex
+
+    attrs: dict[str, str] = {}
+    try:
+        tokens = shlex.split(text)
+    except ValueError as exc:
+        raise ConversionFailed(f"invalid WIG header: {text!r}") from exc
+    for token in tokens:
+        if "=" not in token:
+            raise ConversionFailed(f"invalid WIG header token: {token!r}")
+        key, _, value = token.partition("=")
+        attrs[key.strip()] = value.strip()
+    return attrs
+
+
+def _wig_number(value: object) -> str:
+    if isinstance(value, int) and not isinstance(value, bool):
+        return str(value)
+    return format(float(value), ".15g")
+
+
+def _wig_quote(value: object) -> str:
+    text = _stringify(value)
+    if not text or any(ch.isspace() for ch in text) or any(ch in text for ch in '"\\='):
+        return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
+    return text
+
+
+def _parse_wig(text: str) -> dict[str, object]:
+    track: dict[str, str] = {}
+    blocks: list[dict[str, object]] = []
+    current: dict[str, object] | None = None
+    saw_track = False
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line == "track" or line.startswith("track "):
+            if saw_track:
+                raise ConversionFailed("multiple WIG track lines are not supported")
+            saw_track = True
+            track = _wig_attrs(line[5:].strip())
+            continue
+        if line == "variableStep" or line.startswith("variableStep "):
+            attrs = _wig_attrs(line[12:].strip())
+            chrom = attrs.get("chrom", "").strip()
+            if not chrom:
+                raise ConversionFailed("WIG variableStep declaration needs chrom")
+            block: dict[str, object] = {"mode": "variableStep", "chrom": chrom, "points": []}
+            if "span" in attrs:
+                try:
+                    span = int(attrs["span"])
+                except ValueError as exc:
+                    raise ConversionFailed("WIG span must be an integer") from exc
+                if span <= 0:
+                    raise ConversionFailed("WIG span must be positive")
+                block["span"] = span
+            blocks.append(block)
+            current = block
+            continue
+        if line == "fixedStep" or line.startswith("fixedStep "):
+            attrs = _wig_attrs(line[9:].strip())
+            chrom = attrs.get("chrom", "").strip()
+            if not chrom:
+                raise ConversionFailed("WIG fixedStep declaration needs chrom")
+            try:
+                start = int(attrs.get("start", ""))
+                step = int(attrs.get("step", ""))
+            except ValueError as exc:
+                raise ConversionFailed("WIG fixedStep needs integer start and step") from exc
+            if start < 0 or step <= 0:
+                raise ConversionFailed("WIG fixedStep start/step out of range")
+            block = {
+                "mode": "fixedStep",
+                "chrom": chrom,
+                "start": start,
+                "step": step,
+                "points": [],
+            }
+            if "span" in attrs:
+                try:
+                    span = int(attrs["span"])
+                except ValueError as exc:
+                    raise ConversionFailed("WIG span must be an integer") from exc
+                if span <= 0:
+                    raise ConversionFailed("WIG span must be positive")
+                block["span"] = span
+            blocks.append(block)
+            current = block
+            continue
+        if current is None:
+            raise ConversionFailed("WIG data line appears before a step declaration")
+        parts = line.split()
+        points = current["points"]
+        if not isinstance(points, list):
+            raise ConversionFailed("invalid WIG block state")
+        if current["mode"] == "variableStep":
+            if len(parts) != 2:
+                raise ConversionFailed(f"invalid WIG variableStep data line: {line[:80]!r}")
+            try:
+                position = int(parts[0])
+                value = float(parts[1])
+            except ValueError as exc:
+                raise ConversionFailed(f"invalid WIG data value: {line[:80]!r}") from exc
+        else:
+            if len(parts) != 1:
+                raise ConversionFailed(f"invalid WIG fixedStep data line: {line[:80]!r}")
+            try:
+                value = float(parts[0])
+            except ValueError as exc:
+                raise ConversionFailed(f"invalid WIG data value: {line[:80]!r}") from exc
+            position = int(current["start"]) + len(points) * int(current["step"])
+        points.append({"position": position, "value": value})
+        if len(points) > _MAX_RECORDS:
+            raise ConversionFailed("WIG point limit exceeded")
+    if not blocks:
+        raise ConversionFailed("no WIG data blocks found")
+    for block in blocks:
+        if not block["points"]:
+            raise ConversionFailed("WIG block has no data points")
+    return {"track": track, "blocks": blocks}
+
+
+def _wig_document(value: object) -> dict[str, object]:
+    if isinstance(value, dict) and "blocks" in value:
+        raw_track = value.get("track", {}) or {}
+        raw_blocks = value.get("blocks")
+        if not isinstance(raw_track, dict):
+            raise ConversionFailed("WIG track must be an object")
+        track: dict[str, str] = {}
+        for key, val in raw_track.items():
+            key_text = str(key).strip()
+            if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key_text):
+                raise ConversionFailed(f"invalid WIG track attribute: {key_text!r}")
+            text = _stringify(val)
+            if "\n" in text or "\r" in text:
+                raise ConversionFailed("WIG track values must be single-line")
+            track[key_text] = text
+        if not isinstance(raw_blocks, list) or not raw_blocks:
+            raise ConversionFailed("WIG JSON needs a non-empty blocks list")
+        blocks: list[dict[str, object]] = []
+        for raw_block in raw_blocks:
+            if not isinstance(raw_block, dict):
+                raise ConversionFailed("WIG block must be an object")
+            mode = _stringify(raw_block.get("mode", "variableStep")).strip()
+            if mode not in {"variableStep", "fixedStep"}:
+                raise ConversionFailed(f"invalid WIG block mode: {mode!r}")
+            chrom = _stringify(raw_block.get("chrom", "")).strip()
+            if not chrom or any(ch.isspace() for ch in chrom):
+                raise ConversionFailed(f"invalid WIG chromosome: {chrom!r}")
+            block: dict[str, object] = {"mode": mode, "chrom": chrom, "points": []}
+            if raw_block.get("span") is not None:
+                try:
+                    span = int(raw_block["span"])
+                except (ValueError, TypeError) as exc:
+                    raise ConversionFailed("WIG span must be an integer") from exc
+                if span <= 0:
+                    raise ConversionFailed("WIG span must be positive")
+                block["span"] = span
+            if mode == "fixedStep":
+                try:
+                    start = int(raw_block.get("start", 0))
+                    step = int(raw_block.get("step", 1))
+                except (ValueError, TypeError) as exc:
+                    raise ConversionFailed("WIG fixedStep needs integer start and step") from exc
+                if start < 0 or step <= 0:
+                    raise ConversionFailed("WIG fixedStep start/step out of range")
+                block["start"] = start
+                block["step"] = step
+            raw_points = raw_block.get("points")
+            if not isinstance(raw_points, list) or not raw_points:
+                raise ConversionFailed("WIG block needs at least one point")
+            points: list[dict[str, object]] = []
+            for point_index, raw_point in enumerate(raw_points):
+                if not isinstance(raw_point, dict):
+                    raise ConversionFailed("WIG point must be an object")
+                raw_value = raw_point.get("value")
+                if isinstance(raw_value, bool) or not isinstance(raw_value, (int, float)):
+                    raise ConversionFailed("WIG point value must be numeric")
+                if mode == "variableStep":
+                    try:
+                        position = int(raw_point.get("position"))
+                    except (TypeError, ValueError) as exc:
+                        raise ConversionFailed(
+                            "WIG variableStep point needs an integer position"
+                        ) from exc
+                else:
+                    position = start + point_index * step
+                points.append({"position": position, "value": float(raw_value)})
+            block["points"] = points
+            blocks.append(block)
+        return {"track": track, "blocks": blocks}
+    if isinstance(value, list):
+        by_chrom: dict[str, dict[str, object]] = {}
+        order: list[str] = []
+        for row in value:
+            if not isinstance(row, dict):
+                raise ConversionFailed("WIG rows must be objects")
+            chrom = _stringify(row.get("chrom", "")).strip()
+            if not chrom or any(ch.isspace() for ch in chrom):
+                raise ConversionFailed(f"invalid WIG chromosome: {chrom!r}")
+            raw_position = _stringify(row.get("position", "")).strip()
+            try:
+                position = int(raw_position)
+            except ValueError as exc:
+                raise ConversionFailed("WIG row position must be an integer") from exc
+            raw_value = row.get("value", "")
+            try:
+                value = float(raw_value)
+            except (TypeError, ValueError) as exc:
+                raise ConversionFailed("WIG row value must be numeric") from exc
+            block = by_chrom.get(chrom)
+            if block is None:
+                block = {"mode": "variableStep", "chrom": chrom, "points": []}
+                span_text = _stringify(row.get("span", "")).strip()
+                if span_text and span_text != "1":
+                    try:
+                        span = int(span_text)
+                    except ValueError as exc:
+                        raise ConversionFailed("WIG span must be an integer") from exc
+                    if span <= 0:
+                        raise ConversionFailed("WIG span must be positive")
+                    block["span"] = span
+                by_chrom[chrom] = block
+                order.append(chrom)
+            points = block["points"]
+            if isinstance(points, list):
+                points.append({"position": position, "value": value})
+        blocks = [by_chrom[chrom] for chrom in order]
+        if not blocks:
+            raise ConversionFailed("no WIG rows found")
+        return {"track": {}, "blocks": blocks}
+    raise ConversionFailed("WIG JSON must be an object with blocks or a list of rows")
+
+
+def _write_wig(doc: dict[str, object]) -> str:
+    track = doc.get("track", {})
+    blocks = doc.get("blocks", [])
+    if not isinstance(track, dict) or not isinstance(blocks, list) or not blocks:
+        raise ConversionFailed("WIG document needs blocks")
+    lines: list[str] = []
+    if track:
+        attrs = " ".join(
+            f"{key}={_wig_quote(value)}" for key, value in track.items()
+        )
+        lines.append("track " + attrs)
+    for block in blocks:
+        if not isinstance(block, dict):
+            raise ConversionFailed("WIG block must be an object")
+        mode = block.get("mode", "variableStep")
+        points = block.get("points", [])
+        if not isinstance(points, list) or not points:
+            raise ConversionFailed("WIG block needs points")
+        if mode == "variableStep":
+            parts = [f"chrom={_wig_quote(block['chrom'])}"]
+            if "span" in block:
+                parts.append(f"span={int(block['span'])}")
+            lines.append("variableStep " + " ".join(parts))
+            for point in points:
+                lines.append(
+                    f"{int(point['position'])} {_wig_number(point['value'])}"
+                )
+        elif mode == "fixedStep":
+            parts = [
+                f"chrom={_wig_quote(block['chrom'])}",
+                f"start={int(block['start'])}",
+                f"step={int(block['step'])}",
+            ]
+            if "span" in block:
+                parts.append(f"span={int(block['span'])}")
+            lines.append("fixedStep " + " ".join(parts))
+            for point in points:
+                lines.append(_wig_number(point["value"]))
+        else:
+            raise ConversionFailed(f"invalid WIG block mode: {mode!r}")
+    return "\n".join(lines) + "\n"
+
+
+def _wig_rows(doc: dict[str, object]) -> list[dict[str, object]]:
+    rows: list[dict[str, object]] = []
+    blocks = doc.get("blocks", [])
+    if not isinstance(blocks, list):
+        raise ConversionFailed("WIG document needs blocks")
+    for block in blocks:
+        if not isinstance(block, dict):
+            raise ConversionFailed("WIG block must be an object")
+        span = block.get("span", 1)
+        points = block.get("points", [])
+        if not isinstance(points, list):
+            raise ConversionFailed("WIG block needs points")
+        for point in points:
+            if not isinstance(point, dict):
+                continue
+            rows.append(
+                {
+                    "chrom": block.get("chrom", ""),
+                    "position": point.get("position", 0),
+                    "value": point.get("value", 0),
+                    "span": span,
+                }
+            )
+    return rows
+
+
+class WigConverter(Converter):
+    name = "wig-convert"
+    sources = frozenset({"wig", "json", "csv", "tsv"})
+    targets = frozenset({"wig", "json", "csv", "tsv"})
+    cost = 3
+    note = "Convert UCSC Wiggle genome tracks to/from JSON, CSV and TSV"
+    pairs = frozenset(
+        (source, target)
+        for source in ("wig", "json", "csv", "tsv")
+        for target in ("wig", "json", "csv", "tsv")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "wig":
+            doc = _parse_wig(_read_text(source))
+        elif src == "json":
+            try:
+                doc = _wig_document(json.loads(_read_text(source)))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            rows = _from_delimited(_read_text(source), "\t" if src == "tsv" else ",")
+            doc = _wig_document(rows)
+        if dst == "wig":
+            _write_text(target, _write_wig(doc))
+        elif dst == "json":
+            _write_text(target, json.dumps(doc, ensure_ascii=False, indent=2) + "\n")
+        else:
+            _write_text(target, _delimited(_wig_rows(doc), "\t" if dst == "tsv" else ","))
+
+
 for _converter in (
     FastaConverter(),
     FastqConverter(),
@@ -1518,5 +2002,7 @@ for _converter in (
     NewickConverter(),
     ClustalConverter(),
     StockholmConverter(),
+    PhylipConverter(),
+    WigConverter(),
 ):
     register(_converter)

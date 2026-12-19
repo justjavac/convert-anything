@@ -1223,8 +1223,366 @@ class PbtxtConverter(Converter):
             raise ConversionFailed(f"unsupported target format: {dst}")
 
 
+# -- S-expressions -------------------------------------------------------
+
+_SEXP_SYMBOL = re.compile(r"^[^\s()\";]+$")
+_SEXP_INT = re.compile(r"^[+-]?\d+$")
+_SEXP_FLOAT = re.compile(
+    r"^[+-]?(?:\d+\.\d*|\.\d+)(?:[eE][+-]?\d+)?$|^[+-]?\d+[eE][+-]?\d+$"
+)
+_SEXP_ESCAPES = {
+    "n": "\n", "t": "\t", "r": "\r", '"': '"', "\\": "\\",
+    "a": "\a", "b": "\b", "f": "\f", "v": "\v",
+}
+
+
+def _sexp_tokenize(text: str) -> list[object]:
+    tokens: list[object] = []
+    index = 0
+    length = len(text)
+    while index < length:
+        char = text[index]
+        if char.isspace():
+            index += 1
+            continue
+        if char == ";":
+            while index < length and text[index] not in "\r\n":
+                index += 1
+            continue
+        if char in "()":
+            tokens.append(char)
+            index += 1
+            continue
+        if char == "'":
+            tokens.append("'")
+            index += 1
+            continue
+        if char == '"':
+            index += 1
+            chars: list[str] = []
+            while index < length and text[index] != '"':
+                if text[index] == "\\":
+                    index += 1
+                    if index >= length:
+                        raise ConversionFailed("unterminated escape in S-expression string")
+                    chars.append(_SEXP_ESCAPES.get(text[index], text[index]))
+                    index += 1
+                else:
+                    chars.append(text[index])
+                    index += 1
+            if index >= length:
+                raise ConversionFailed("unterminated string in S-expression")
+            index += 1
+            tokens.append(("string", "".join(chars)))
+            continue
+        start = index
+        while (
+            index < length
+            and not text[index].isspace()
+            and text[index] not in '()";'
+        ):
+            index += 1
+        tokens.append(("atom", text[start:index]))
+    return tokens
+
+
+def _parse_sexp(text: str) -> list[Any]:
+    tokens = _sexp_tokenize(text)
+    position = 0
+
+    def parse_expr(depth: int) -> Any:
+        nonlocal position
+        if depth > _MAX_DEPTH:
+            raise ConversionFailed("S-expression nesting too deep")
+        if position >= len(tokens):
+            raise ConversionFailed("unexpected end of S-expression")
+        token = tokens[position]
+        if token == "(":
+            position += 1
+            items: list[Any] = []
+            while True:
+                if position >= len(tokens):
+                    raise ConversionFailed("unclosed S-expression list")
+                if tokens[position] == ")":
+                    position += 1
+                    return items
+                items.append(parse_expr(depth + 1))
+        if token == ")":
+            raise ConversionFailed("unexpected ')' in S-expression")
+        if token == "'":
+            position += 1
+            return ["quote", parse_expr(depth + 1)]
+        position += 1
+        kind, value = token  # type: ignore[misc]
+        if kind == "string":
+            return value
+        if value == "nil":
+            return None
+        if value == "#t":
+            return True
+        if value == "#f":
+            return False
+        if _SEXP_INT.fullmatch(value):
+            return int(value)
+        if _SEXP_FLOAT.fullmatch(value):
+            return float(value)
+        return value
+
+    forms: list[Any] = []
+    while position < len(tokens):
+        forms.append(parse_expr(0))
+    if not forms:
+        raise ConversionFailed("no S-expression forms found")
+    return forms
+
+
+def _sexp_document(value: object) -> list[Any]:
+    if isinstance(value, dict) and "forms" in value:
+        value = value["forms"]
+    if not isinstance(value, list):
+        raise ConversionFailed("S-expression JSON must be a list of forms")
+    if not value:
+        raise ConversionFailed("no S-expression forms to write")
+    return value
+
+
+def _sexp_atom(value: object) -> str:
+    if value is None:
+        return "nil"
+    if value is True:
+        return "#t"
+    if value is False:
+        return "#f"
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, float):
+        if math.isnan(value) or math.isinf(value):
+            raise ConversionFailed("S-expression cannot represent NaN or Infinity")
+        return repr(value)
+    if isinstance(value, str):
+        if (
+            value
+            and _SEXP_SYMBOL.fullmatch(value)
+            and not value.startswith("'")
+            and value not in {"nil", "#t", "#f"}
+            and not _SEXP_INT.fullmatch(value)
+            and not _SEXP_FLOAT.fullmatch(value)
+        ):
+            return value
+        escaped = (
+            value.replace("\\", "\\\\")
+            .replace('"', '\\"')
+            .replace("\n", "\\n")
+            .replace("\t", "\\t")
+            .replace("\r", "\\r")
+        )
+        return f'"{escaped}"'
+    raise ConversionFailed(
+        f"S-expression cannot represent value type: {type(value).__name__}"
+    )
+
+
+def _sexp_write(value: object, depth: int = 0) -> str:
+    if depth > _MAX_DEPTH:
+        raise ConversionFailed("S-expression nesting too deep")
+    if isinstance(value, list):
+        return "(" + " ".join(_sexp_write(item, depth + 1) for item in value) + ")"
+    return _sexp_atom(value)
+
+
+class SexpConverter(Converter):
+    name = "sexp-convert"
+    sources = frozenset({"sexp", "json"})
+    targets = frozenset({"sexp", "json"})
+    cost = 3
+    note = "Convert Lisp S-expressions to/from JSON form lists"
+    pairs = frozenset({("sexp", "json"), ("json", "sexp")})
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "sexp":
+            forms = _parse_sexp(source.read_text(encoding="utf-8-sig", errors="replace"))
+        elif src == "json":
+            try:
+                forms = _sexp_document(json.loads(source.read_text(encoding="utf-8-sig")))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON input: {exc}") from exc
+        else:
+            raise ConversionFailed(f"unsupported source format: {src}")
+        if dst == "json":
+            target.write_text(
+                json.dumps(forms, ensure_ascii=False, indent=2) + "\n",
+                encoding="utf-8",
+            )
+        elif dst == "sexp":
+            target.write_text(
+                "\n".join(_sexp_write(form) for form in forms) + "\n",
+                encoding="utf-8",
+            )
+        else:
+            raise ConversionFailed(f"unsupported target format: {dst}")
+
+
+# -- Bencode -------------------------------------------------------------
+
+def _bdecode_at(data: bytes, position: int, depth: int) -> tuple[Any, int]:
+    if depth > _MAX_DEPTH:
+        raise ConversionFailed("bencode nesting too deep")
+    if position >= len(data):
+        raise ConversionFailed("unexpected end of bencode data")
+    byte = data[position:position + 1]
+    if byte == b"i":
+        end = data.find(b"e", position + 1)
+        if end < 0:
+            raise ConversionFailed("unterminated bencode integer")
+        raw = data[position + 1:end]
+        if not re.fullmatch(rb"-?(?:0|[1-9][0-9]*)", raw):
+            raise ConversionFailed(f"invalid bencode integer: {raw[:40]!r}")
+        return int(raw), end + 1
+    if byte == b"l":
+        position += 1
+        items: list[Any] = []
+        while True:
+            if position >= len(data):
+                raise ConversionFailed("unterminated bencode list")
+            if data[position:position + 1] == b"e":
+                return items, position + 1
+            item, position = _bdecode_at(data, position, depth + 1)
+            items.append(item)
+    if byte == b"d":
+        position += 1
+        result: dict[bytes, Any] = {}
+        previous_key: bytes | None = None
+        while True:
+            if position >= len(data):
+                raise ConversionFailed("unterminated bencode dictionary")
+            if data[position:position + 1] == b"e":
+                return result, position + 1
+            key, position = _bdecode_at(data, position, depth + 1)
+            if not isinstance(key, bytes):
+                raise ConversionFailed("bencode dictionary keys must be byte strings")
+            if previous_key is not None and key <= previous_key:
+                raise ConversionFailed("bencode dictionary keys must be unique and sorted")
+            previous_key = key
+            item, position = _bdecode_at(data, position, depth + 1)
+            result[key] = item
+    if byte.isdigit():
+        colon = data.find(b":", position)
+        if colon < 0:
+            raise ConversionFailed("invalid bencode string length")
+        raw_length = data[position:colon]
+        if not re.fullmatch(rb"(?:0|[1-9][0-9]*)", raw_length):
+            raise ConversionFailed("invalid bencode string length")
+        length = int(raw_length)
+        start = colon + 1
+        end = start + length
+        if end > len(data):
+            raise ConversionFailed("truncated bencode string")
+        return data[start:end], end
+    raise ConversionFailed(f"invalid bencode token at byte {position}")
+
+
+def _bencode_to_jsonable(value: Any) -> Any:
+    if isinstance(value, bytes):
+        try:
+            return value.decode("utf-8")
+        except UnicodeDecodeError:
+            return {"$bytes": base64.b64encode(value).decode("ascii")}
+    if isinstance(value, list):
+        return [_bencode_to_jsonable(item) for item in value]
+    if isinstance(value, dict):
+        result: dict[str, Any] = {}
+        for key, item in value.items():
+            try:
+                name = key.decode("utf-8")
+            except UnicodeDecodeError as exc:
+                raise ConversionFailed("bencode dictionary key is not valid UTF-8") from exc
+            result[name] = _bencode_to_jsonable(item)
+        return result
+    return value
+
+
+def _bencode(value: Any, depth: int = 0) -> bytes:
+    if depth > _MAX_DEPTH:
+        raise ConversionFailed("bencode nesting too deep")
+    if isinstance(value, bool):
+        raise ConversionFailed("bencode does not support booleans")
+    if isinstance(value, int):
+        return b"i" + str(value).encode("ascii") + b"e"
+    if isinstance(value, bytes):
+        return str(len(value)).encode("ascii") + b":" + value
+    if isinstance(value, str):
+        encoded = value.encode("utf-8")
+        return str(len(encoded)).encode("ascii") + b":" + encoded
+    if isinstance(value, list):
+        return b"l" + b"".join(_bencode(item, depth + 1) for item in value) + b"e"
+    if isinstance(value, dict):
+        items: list[tuple[bytes, Any]] = []
+        seen: set[bytes] = set()
+        for key, item in value.items():
+            if isinstance(key, bytes):
+                key_bytes = key
+            elif isinstance(key, str):
+                key_bytes = key.encode("utf-8")
+            else:
+                raise ConversionFailed("bencode dictionary keys must be strings")
+            if key_bytes in seen:
+                raise ConversionFailed("duplicate bencode dictionary key")
+            seen.add(key_bytes)
+            items.append((key_bytes, item))
+        items.sort(key=lambda pair: pair[0])
+        return (
+            b"d"
+            + b"".join(
+                _bencode(key, depth + 1) + _bencode(item, depth + 1)
+                for key, item in items
+            )
+            + b"e"
+        )
+    raise ConversionFailed(
+        f"bencode does not support value type: {type(value).__name__}"
+    )
+
+
+class BencodeConverter(Converter):
+    name = "bencode-convert"
+    sources = frozenset({"bencode", "json"})
+    targets = frozenset({"bencode", "json"})
+    cost = 3
+    note = "Convert bencode data (including .torrent files) to/from JSON"
+    pairs = frozenset({("bencode", "json"), ("json", "bencode")})
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "bencode":
+            data = source.read_bytes()
+            value, position = _bdecode_at(data, 0, 0)
+            if position != len(data):
+                raise ConversionFailed("trailing data after bencode value")
+            result = _bencode_to_jsonable(value)
+        elif src == "json":
+            try:
+                value = _from_jsonable(
+                    json.loads(source.read_text(encoding="utf-8-sig"))
+                )
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON input: {exc}") from exc
+            result = _bencode(value)
+        else:
+            raise ConversionFailed(f"unsupported source format: {src}")
+        if dst == "json":
+            target.write_text(
+                json.dumps(result, ensure_ascii=False, indent=2) + "\n",
+                encoding="utf-8",
+            )
+        elif dst == "bencode":
+            target.write_bytes(result)
+        else:
+            raise ConversionFailed(f"unsupported target format: {dst}")
+
+
 for _converter in (
     CborConverter(), MsgpackConverter(), BsonConverter(),
-    JsoncConverter(), PbtxtConverter(),
+    JsoncConverter(), PbtxtConverter(), SexpConverter(), BencodeConverter(),
 ):
     register(_converter)
