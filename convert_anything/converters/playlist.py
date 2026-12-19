@@ -1,0 +1,663 @@
+"""Playlist and cue-sheet formats: M3U, PLS, XSPF and CUE.
+
+M3U and PLS are line-oriented playlists, XSPF is an XML playlist and CUE is a
+CD-image cue sheet. All convert to/from JSON, CSV and TSV; M3U and PLS share
+an entry model (``duration``, ``title``, ``path``) so they exchange data
+through JSON. Standard library only; malformed input raises ConversionFailed.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import xml.etree.ElementTree as ET
+from pathlib import Path
+from typing import Any
+
+from ..errors import ConversionFailed
+from .base import Converter, ConvertContext, register
+
+_MAX_ENTRIES = 200_000
+
+
+def _read_text(path: Path) -> str:
+    return path.read_text(encoding="utf-8-sig", errors="replace")
+
+
+def _write_text(path: Path, text: str) -> None:
+    path.write_text(text, encoding="utf-8")
+
+
+def _stringify(value: object) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, (dict, list)):
+        return json.dumps(value, ensure_ascii=False)
+    return str(value)
+
+
+def _delimited(rows: list[dict[str, object]], delimiter: str = ",") -> str:
+    import csv
+    import io
+
+    fields: list[str] = []
+    for row in rows:
+        for key in row:
+            if key not in fields:
+                fields.append(key)
+    fields = fields or ["value"]
+    buffer = io.StringIO(newline="")
+    writer = csv.DictWriter(buffer, fieldnames=fields, delimiter=delimiter)
+    writer.writeheader()
+    for row in rows:
+        writer.writerow({key: _stringify(row.get(key, "")) for key in fields})
+    return buffer.getvalue().replace("\r\n", "\n")
+
+
+def _from_delimited(text: str, delimiter: str = ",") -> list[dict[str, str]]:
+    import csv
+    import io
+
+    return list(csv.DictReader(io.StringIO(text), delimiter=delimiter))
+
+
+def _number(value: object) -> str:
+    try:
+        numeric = float(value)  # type: ignore[arg-type]
+    except (ValueError, TypeError) as exc:
+        raise ConversionFailed(f"invalid numeric value: {value!r}") from exc
+    if numeric.is_integer():
+        return str(int(numeric))
+    return f"{numeric:.6g}"
+
+
+def _duration(value: object) -> int | float | None:
+    if value in (None, ""):
+        return None
+    try:
+        numeric = float(str(value))
+    except ValueError as exc:
+        raise ConversionFailed(f"invalid playlist duration: {value!r}") from exc
+    return int(numeric) if numeric.is_integer() else numeric
+
+
+def _entries_from_value(value: object) -> list[dict[str, object]]:
+    if isinstance(value, dict):
+        for key in ("entries", "tracks", "items", "rows"):
+            nested = value.get(key)
+            if isinstance(nested, list):
+                value = nested
+                break
+        else:
+            if "path" in value or "file" in value or "location" in value:
+                value = [value]
+            else:
+                raise ConversionFailed("playlist JSON needs an entry list")
+    if not isinstance(value, list):
+        raise ConversionFailed("playlist JSON must be a list of entries")
+    entries: list[dict[str, object]] = []
+    for item in value:
+        if not isinstance(item, dict):
+            raise ConversionFailed("playlist entry must be an object")
+        path = _stringify(
+            item.get("path", item.get("file", item.get("location", "")))
+        ).strip()
+        if not path:
+            raise ConversionFailed("playlist entry requires a path")
+        raw_duration = item.get("duration", item.get("length"))
+        entries.append(
+            {
+                "duration": _duration(raw_duration),
+                "title": _stringify(item.get("title", "")).strip(),
+                "path": path,
+            }
+        )
+        if len(entries) > _MAX_ENTRIES:
+            raise ConversionFailed("playlist entry limit exceeded")
+    if not entries:
+        raise ConversionFailed("no playlist entries to write")
+    return entries
+
+
+# -- M3U / M3U8 ----------------------------------------------------------
+
+def _parse_m3u(text: str) -> list[dict[str, object]]:
+    entries: list[dict[str, object]] = []
+    pending: dict[str, object] | None = None
+    for raw in text.splitlines():
+        line = raw.strip().lstrip("\ufeff")
+        if not line:
+            continue
+        if line.startswith("#EXTINF:"):
+            payload = line[len("#EXTINF:"):]
+            duration_text, _, title = payload.partition(",")
+            pending = {
+                "duration": _duration(duration_text.strip()),
+                "title": title.strip(),
+            }
+            continue
+        if line.startswith("#"):
+            continue
+        entry: dict[str, object] = {"duration": None, "title": "", "path": line}
+        if pending is not None:
+            entry.update(pending)
+            pending = None
+        entries.append(entry)
+        if len(entries) > _MAX_ENTRIES:
+            raise ConversionFailed("playlist entry limit exceeded")
+    if pending is not None:
+        raise ConversionFailed("M3U EXTINF header is not followed by a path")
+    if not entries:
+        raise ConversionFailed("no playlist entries found")
+    return entries
+
+
+def _write_m3u(entries: list[dict[str, object]]) -> str:
+    lines = ["#EXTM3U"]
+    for entry in entries:
+        path = str(entry["path"])
+        duration = entry.get("duration")
+        title = str(entry.get("title", "") or "")
+        if duration is not None or title:
+            rendered = "-1" if duration is None else _number(duration)
+            lines.append(f"#EXTINF:{rendered},{title}")
+        lines.append(path)
+    return "\n".join(lines) + "\n"
+
+
+class M3uConverter(Converter):
+    name = "m3u-convert"
+    sources = frozenset({"m3u", "json", "csv", "tsv"})
+    targets = frozenset({"m3u", "json", "csv", "tsv"})
+    cost = 3
+    note = "Convert M3U/M3U8 playlists to/from JSON, CSV and TSV"
+    pairs = frozenset(
+        (source, target)
+        for source in ("m3u", "json", "csv", "tsv")
+        for target in ("m3u", "json", "csv", "tsv")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "m3u":
+            entries = _parse_m3u(_read_text(source))
+        elif src == "json":
+            try:
+                entries = _entries_from_value(json.loads(_read_text(source)))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            entries = _entries_from_value(
+                _from_delimited(_read_text(source), "\t" if src == "tsv" else ",")
+            )
+        if dst == "m3u":
+            _write_text(target, _write_m3u(entries))
+        elif dst == "json":
+            _write_text(target, json.dumps(entries, ensure_ascii=False, indent=2) + "\n")
+        else:
+            _write_text(target, _delimited(entries, "\t" if dst == "tsv" else ","))
+
+
+# -- PLS -----------------------------------------------------------------
+
+def _parse_pls(text: str) -> list[dict[str, object]]:
+    values: dict[str, str] = {}
+    in_playlist = False
+    for raw in text.splitlines():
+        line = raw.strip().lstrip("\ufeff")
+        if not line or line.startswith(";"):
+            continue
+        if line.startswith("[") and line.endswith("]"):
+            in_playlist = line[1:-1].strip().lower() == "playlist"
+            continue
+        if not in_playlist or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        values[key.strip().lower()] = value.strip()
+    indices: set[int] = set()
+    for key in values:
+        match = re.fullmatch(r"(?:file|title|length)(\d+)", key)
+        if match:
+            indices.add(int(match.group(1)))
+    if not indices:
+        raise ConversionFailed("PLS playlist has no entries")
+    entries: list[dict[str, object]] = []
+    for index in sorted(indices):
+        path = values.get(f"file{index}", "").strip()
+        if not path:
+            raise ConversionFailed(f"PLS entry {index} has no File{index}")
+        entries.append(
+            {
+                "duration": _duration(values.get(f"length{index}", "").strip()),
+                "title": values.get(f"title{index}", "").strip(),
+                "path": path,
+            }
+        )
+        if len(entries) > _MAX_ENTRIES:
+            raise ConversionFailed("playlist entry limit exceeded")
+    return entries
+
+
+def _write_pls(entries: list[dict[str, object]]) -> str:
+    lines = ["[playlist]", f"NumberOfEntries={len(entries)}"]
+    for index, entry in enumerate(entries, start=1):
+        lines.append(f"File{index}={entry['path']}")
+        if entry.get("title"):
+            lines.append(f"Title{index}={entry['title']}")
+        if entry.get("duration") is not None:
+            lines.append(f"Length{index}={_number(entry['duration'])}")
+    lines.append("Version=2")
+    return "\n".join(lines) + "\n"
+
+
+class PlsConverter(Converter):
+    name = "pls-convert"
+    sources = frozenset({"pls", "json", "csv", "tsv"})
+    targets = frozenset({"pls", "json", "csv", "tsv"})
+    cost = 3
+    note = "Convert PLS playlists to/from JSON, CSV and TSV"
+    pairs = frozenset(
+        (source, target)
+        for source in ("pls", "json", "csv", "tsv")
+        for target in ("pls", "json", "csv", "tsv")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "pls":
+            entries = _parse_pls(_read_text(source))
+        elif src == "json":
+            try:
+                entries = _entries_from_value(json.loads(_read_text(source)))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            entries = _entries_from_value(
+                _from_delimited(_read_text(source), "\t" if src == "tsv" else ",")
+            )
+        if dst == "pls":
+            _write_text(target, _write_pls(entries))
+        elif dst == "json":
+            _write_text(target, json.dumps(entries, ensure_ascii=False, indent=2) + "\n")
+        else:
+            _write_text(target, _delimited(entries, "\t" if dst == "tsv" else ","))
+
+
+# -- XSPF ----------------------------------------------------------------
+
+_XSPF_NS = "http://xspf.org/ns/0/"
+
+
+def _xspf_local(tag: str) -> str:
+    return tag.rsplit("}", 1)[-1].lower()
+
+
+def _parse_xspf(text: str) -> dict[str, Any]:
+    try:
+        root = ET.fromstring(text)
+    except ET.ParseError as exc:
+        raise ConversionFailed(f"invalid XSPF XML: {exc}") from exc
+    if _xspf_local(root.tag) != "playlist":
+        raise ConversionFailed("XSPF root element must be <playlist>")
+    title = ""
+    tracks: list[dict[str, Any]] = []
+    for element in root:
+        tag = _xspf_local(element.tag)
+        if tag == "title":
+            title = (element.text or "").strip()
+        elif tag == "tracklist":
+            for track in element:
+                if _xspf_local(track.tag) != "track":
+                    continue
+                item: dict[str, Any] = {"location": "", "title": "", "duration": ""}
+                for child in track:
+                    child_tag = _xspf_local(child.tag)
+                    text_value = (child.text or "").strip()
+                    if child_tag == "location":
+                        item["location"] = text_value
+                    elif child_tag == "title":
+                        item["title"] = text_value
+                    elif child_tag == "creator":
+                        item["creator"] = text_value
+                    elif child_tag == "duration":
+                        try:
+                            item["duration"] = int(text_value)
+                        except ValueError as exc:
+                            raise ConversionFailed(
+                                f"invalid XSPF duration: {text_value!r}"
+                            ) from exc
+                if not item["location"]:
+                    raise ConversionFailed("XSPF track requires a location")
+                tracks.append(item)
+                if len(tracks) > _MAX_ENTRIES:
+                    raise ConversionFailed("playlist entry limit exceeded")
+    if not tracks:
+        raise ConversionFailed("XSPF playlist has no tracks")
+    return {"title": title, "tracks": tracks}
+
+
+def _xspf_document(value: object) -> dict[str, Any]:
+    if isinstance(value, dict) and isinstance(value.get("tracks"), list):
+        title = _stringify(value.get("title", "")).strip()
+        raw_tracks = value["tracks"]
+    elif isinstance(value, list):
+        title = ""
+        raw_tracks = value
+    elif isinstance(value, dict) and ("location" in value or "path" in value):
+        title = ""
+        raw_tracks = [value]
+    else:
+        raise ConversionFailed("XSPF JSON needs a document with tracks or a track list")
+    if not isinstance(raw_tracks, list) or not raw_tracks:
+        raise ConversionFailed("XSPF playlist has no tracks")
+    tracks: list[dict[str, Any]] = []
+    for item in raw_tracks:
+        if not isinstance(item, dict):
+            raise ConversionFailed("XSPF track must be an object")
+        location = _stringify(item.get("location", item.get("path", ""))).strip()
+        if not location:
+            raise ConversionFailed("XSPF track requires a location")
+        raw_duration = item.get("duration")
+        duration: int | str = ""
+        if raw_duration not in (None, ""):
+            try:
+                duration = int(float(str(raw_duration)))
+            except ValueError as exc:
+                raise ConversionFailed(f"invalid XSPF duration: {raw_duration!r}") from exc
+        track: dict[str, Any] = {
+            "location": location,
+            "title": _stringify(item.get("title", "")).strip(),
+            "duration": duration,
+        }
+        creator = _stringify(item.get("creator", "")).strip()
+        if creator:
+            track["creator"] = creator
+        tracks.append(track)
+    return {"title": title, "tracks": tracks}
+
+
+def _write_xspf(document: dict[str, Any]) -> str:
+    ET.register_namespace("", _XSPF_NS)
+    ns = "{" + _XSPF_NS + "}"
+    root = ET.Element(ns + "playlist", {"version": "1"})
+    if document.get("title"):
+        ET.SubElement(root, ns + "title").text = str(document["title"])
+    track_list = ET.SubElement(root, ns + "trackList")
+    for track in document["tracks"]:
+        element = ET.SubElement(track_list, ns + "track")
+        ET.SubElement(element, ns + "location").text = str(track["location"])
+        if track.get("title"):
+            ET.SubElement(element, ns + "title").text = str(track["title"])
+        if track.get("creator"):
+            ET.SubElement(element, ns + "creator").text = str(track["creator"])
+        if track.get("duration") not in (None, ""):
+            ET.SubElement(element, ns + "duration").text = str(track["duration"])
+    try:
+        ET.indent(root, space="  ")
+    except AttributeError:
+        pass
+    return '<?xml version="1.0" encoding="UTF-8"?>\n' + ET.tostring(root, encoding="unicode") + "\n"
+
+
+class XspfConverter(Converter):
+    name = "xspf-convert"
+    sources = frozenset({"xspf", "json", "csv", "tsv"})
+    targets = frozenset({"xspf", "json", "csv", "tsv"})
+    cost = 3
+    note = "Convert XSPF playlists to/from JSON, CSV and TSV"
+    pairs = frozenset(
+        (source, target)
+        for source in ("xspf", "json", "csv", "tsv")
+        for target in ("xspf", "json", "csv", "tsv")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "xspf":
+            document = _parse_xspf(_read_text(source))
+        elif src == "json":
+            try:
+                document = _xspf_document(json.loads(_read_text(source)))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            rows = _from_delimited(_read_text(source), "\t" if src == "tsv" else ",")
+            document = _xspf_document(rows)
+        if dst == "xspf":
+            _write_text(target, _write_xspf(document))
+        elif dst == "json":
+            _write_text(target, json.dumps(document, ensure_ascii=False, indent=2) + "\n")
+        else:
+            _write_text(
+                target,
+                _delimited(document["tracks"], "\t" if dst == "tsv" else ","),
+            )
+
+
+# -- CUE -----------------------------------------------------------------
+
+_CUE_INDEX = re.compile(r"^\d{1,3}:\d{2}:\d{2}$")
+
+
+def _cue_quoted(value: str) -> str:
+    value = value.strip()
+    if len(value) >= 2 and value[0] == value[-1] == '"':
+        return value[1:-1].replace('\\"', '"')
+    return value
+
+
+def _parse_cue(text: str) -> dict[str, Any]:
+    document: dict[str, Any] = {"title": "", "performer": "", "genre": "", "file": "", "file_type": "WAVE", "tracks": []}
+    current: dict[str, Any] | None = None
+    for raw in text.splitlines():
+        line = raw.strip().lstrip("\ufeff")
+        if not line:
+            continue
+        upper = line.upper()
+        if upper.startswith("REM "):
+            rest = line[4:].strip()
+            if rest.upper().startswith("GENRE "):
+                document["genre"] = rest[6:].strip()
+            continue
+        if upper.startswith("TRACK "):
+            parts = line.split()
+            if len(parts) < 3:
+                raise ConversionFailed(f"invalid CUE TRACK line: {line!r}")
+            try:
+                number = int(parts[1])
+            except ValueError as exc:
+                raise ConversionFailed(f"invalid CUE track number: {parts[1]!r}") from exc
+            current = {
+                "number": number,
+                "type": parts[2].upper(),
+                "title": "",
+                "performer": "",
+                "index01": "",
+            }
+            tracks = document["tracks"]
+            if isinstance(tracks, list):
+                tracks.append(current)
+            if len(tracks) > _MAX_ENTRIES:
+                raise ConversionFailed("playlist entry limit exceeded")
+            continue
+        if upper.startswith("TITLE "):
+            value = _cue_quoted(line[6:])
+            if current is None:
+                document["title"] = value
+            else:
+                current["title"] = value
+            continue
+        if upper.startswith("PERFORMER "):
+            value = _cue_quoted(line[10:])
+            if current is None:
+                document["performer"] = value
+            else:
+                current["performer"] = value
+            continue
+        if upper.startswith("FILE "):
+            match = re.match(r'^FILE\s+(?:"([^"]*)"|(\S+))(?:\s+(\S+))?\s*$', line, re.IGNORECASE)
+            if not match:
+                raise ConversionFailed(f"invalid CUE FILE line: {line!r}")
+            document["file"] = match.group(1) if match.group(1) is not None else match.group(2)
+            if match.group(3):
+                document["file_type"] = match.group(3).upper()
+            continue
+        if upper.startswith("INDEX "):
+            if current is None:
+                raise ConversionFailed("CUE INDEX before any TRACK")
+            parts = line.split()
+            if len(parts) < 3:
+                raise ConversionFailed(f"invalid CUE INDEX line: {line!r}")
+            index_number, time_value = parts[1], parts[2]
+            if not _CUE_INDEX.fullmatch(time_value):
+                raise ConversionFailed(f"invalid CUE index time: {time_value!r}")
+            if index_number == "01":
+                current["index01"] = time_value
+            elif index_number == "00":
+                current["index00"] = time_value
+            continue
+    tracks = document["tracks"]
+    if not tracks:
+        raise ConversionFailed("CUE sheet has no tracks")
+    return document
+
+
+def _cue_document(value: object) -> dict[str, Any]:
+    if isinstance(value, dict) and isinstance(value.get("tracks"), list):
+        title = _stringify(value.get("title", "")).strip()
+        performer = _stringify(value.get("performer", "")).strip()
+        genre = _stringify(value.get("genre", "")).strip()
+        file_name = _stringify(value.get("file", "")).strip()
+        file_type = _stringify(value.get("file_type", "")).strip().upper() or "WAVE"
+        raw_tracks = value["tracks"]
+    elif isinstance(value, list):
+        title = performer = genre = file_name = ""
+        file_type = "WAVE"
+        raw_tracks = value
+    else:
+        raise ConversionFailed("CUE JSON needs a document with tracks or a track list")
+    if not isinstance(raw_tracks, list) or not raw_tracks:
+        raise ConversionFailed("CUE sheet has no tracks")
+    tracks: list[dict[str, Any]] = []
+    for item in raw_tracks:
+        if not isinstance(item, dict):
+            raise ConversionFailed("CUE track must be an object")
+        try:
+            number = int(str(item.get("number", len(tracks) + 1)))
+        except ValueError as exc:
+            raise ConversionFailed(f"invalid CUE track number: {item.get('number')!r}") from exc
+        index01 = _stringify(item.get("index01", item.get("index", ""))).strip()
+        if index01 and not _CUE_INDEX.fullmatch(index01):
+            raise ConversionFailed(f"invalid CUE index time: {index01!r}")
+        track: dict[str, Any] = {
+            "number": number,
+            "type": _stringify(item.get("type", "")).strip().upper() or "AUDIO",
+            "title": _stringify(item.get("title", "")).strip(),
+            "performer": _stringify(item.get("performer", "")).strip(),
+            "index01": index01,
+        }
+        index00 = _stringify(item.get("index00", "")).strip()
+        if index00:
+            if not _CUE_INDEX.fullmatch(index00):
+                raise ConversionFailed(f"invalid CUE index time: {index00!r}")
+            track["index00"] = index00
+        if not file_name:
+            file_name = _stringify(item.get("file", "")).strip()
+        if not title:
+            title = _stringify(item.get("album_title", "")).strip()
+        if not performer:
+            performer = _stringify(item.get("album_performer", "")).strip()
+        if not genre:
+            genre = _stringify(item.get("genre", "")).strip()
+        tracks.append(track)
+    return {
+        "title": title,
+        "performer": performer,
+        "genre": genre,
+        "file": file_name,
+        "file_type": file_type,
+        "tracks": tracks,
+    }
+
+
+def _write_cue(document: dict[str, Any]) -> str:
+    lines: list[str] = []
+    if document.get("genre"):
+        lines.append(f"REM GENRE {document['genre']}")
+    if document.get("performer"):
+        lines.append(f'PERFORMER "{document["performer"]}"')
+    if document.get("title"):
+        lines.append(f'TITLE "{document["title"]}"')
+    if document.get("file"):
+        lines.append(f'FILE "{document["file"]}" {document.get("file_type") or "WAVE"}')
+    for track in document["tracks"]:
+        lines.append(f"  TRACK {int(track['number']):02d} {track.get('type', 'AUDIO')}")
+        if track.get("title"):
+            lines.append(f'    TITLE "{track["title"]}"')
+        if track.get("performer"):
+            lines.append(f'    PERFORMER "{track["performer"]}"')
+        if track.get("index00"):
+            lines.append(f"    INDEX 00 {track['index00']}")
+        if track.get("index01"):
+            lines.append(f"    INDEX 01 {track['index01']}")
+    return "\n".join(lines) + "\n"
+
+
+def _cue_rows(document: dict[str, Any]) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    for track in document["tracks"]:
+        rows.append(
+            {
+                "number": track["number"],
+                "type": track.get("type", "AUDIO"),
+                "title": track.get("title", ""),
+                "performer": track.get("performer", ""),
+                "index01": track.get("index01", ""),
+                "file": document.get("file", ""),
+                "file_type": document.get("file_type", "WAVE"),
+                "album_title": document.get("title", ""),
+                "album_performer": document.get("performer", ""),
+                "genre": document.get("genre", ""),
+            }
+        )
+    return rows
+
+
+class CueConverter(Converter):
+    name = "cue-convert"
+    sources = frozenset({"cue", "json", "csv", "tsv"})
+    targets = frozenset({"cue", "json", "csv", "tsv"})
+    cost = 3
+    note = "Convert CUE sheet documents to/from JSON, CSV and TSV"
+    pairs = frozenset(
+        (source, target)
+        for source in ("cue", "json", "csv", "tsv")
+        for target in ("cue", "json", "csv", "tsv")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "cue":
+            document = _parse_cue(_read_text(source))
+        elif src == "json":
+            try:
+                document = _cue_document(json.loads(_read_text(source)))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            rows = _from_delimited(_read_text(source), "\t" if src == "tsv" else ",")
+            document = _cue_document(rows)
+        if dst == "cue":
+            _write_text(target, _write_cue(document))
+        elif dst == "json":
+            _write_text(target, json.dumps(document, ensure_ascii=False, indent=2) + "\n")
+        else:
+            _write_text(target, _delimited(_cue_rows(document), "\t" if dst == "tsv" else ","))
+
+
+for _converter in (M3uConverter(), PlsConverter(), XspfConverter(), CueConverter()):
+    register(_converter)

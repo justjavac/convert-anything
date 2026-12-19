@@ -2562,5 +2562,682 @@ class ExtendedFormatTests(unittest.TestCase):
                 self.assertTrue(find_route(source, target))
 
 
+class RegistryCryptoPlaylistTests(unittest.TestCase):
+    """Registry, crypto, telemetry, finance, chemistry, alignment, markup and playlist formats."""
+
+    def setUp(self) -> None:
+        self.temp = tempfile.TemporaryDirectory(prefix="ca-registry-test-")
+        self.work = Path(self.temp.name)
+
+    def tearDown(self) -> None:
+        self.temp.cleanup()
+
+    def write(self, name: str, text: str | None = None, data: bytes | None = None) -> Path:
+        path = self.work / name
+        if data is not None:
+            path.write_bytes(data)
+        else:
+            path.write_text(text or "", encoding="utf-8")
+        return path
+
+    def test_reg_and_beancount(self) -> None:
+        reg = self.write(
+            "demo.reg",
+            "Windows Registry Editor Version 5.00\n"
+            "\n"
+            "; comment\n"
+            "[HKEY_CURRENT_USER\\Software\\Demo]\n"
+            '"Name"="Value"\n'
+            '"Number"=dword:0000002a\n'
+            '"Binary"=hex:01,02,03\n'
+            '"Multi"=hex(7):61,00,00,00,62,00,00,00,00,00\n'
+            '"Expand"=hex(2):25,00,50,00,41,00,54,00,48,00,25,00,00,00\n'
+            '"Qword"=hex(b):2a,00,00,00,00,00,00,00\n'
+            '@="Default value"\n'
+            "\n"
+            "[HKEY_CURRENT_USER\\Software\\Demo\\Sub]\n"
+            '"Enabled"=dword:00000001\n',
+        )
+        data = json.loads(convert(reg, self.work / "reg.json").target.read_text(encoding="utf-8"))
+        section = data["HKEY_CURRENT_USER\\Software\\Demo"]
+        self.assertEqual(section["Name"], {"type": "sz", "data": "Value"})
+        self.assertEqual(section["Number"], {"type": "dword", "data": 42})
+        self.assertEqual(section["Binary"], {"type": "hex", "data": "01,02,03"})
+        self.assertEqual(section["Multi"], {"type": "multi_sz", "data": ["a", "b"]})
+        self.assertEqual(section["Expand"], {"type": "expand_sz", "data": "%PATH%"})
+        self.assertEqual(section["Qword"], {"type": "qword", "data": 42})
+        self.assertEqual(section["@"], {"type": "sz", "data": "Default value"})
+        self.assertEqual(data["HKEY_CURRENT_USER\\Software\\Demo\\Sub"]["Enabled"]["data"], 1)
+        back = convert(self.work / "reg.json", self.work / "back.reg").target
+        self.assertEqual(
+            json.loads(convert(back, self.work / "back-reg.json").target.read_text(encoding="utf-8")),
+            data,
+        )
+        csv_text = convert(reg, self.work / "reg.csv").target
+        csv_back = convert(csv_text, self.work / "from-csv.reg").target
+        self.assertEqual(
+            json.loads(convert(csv_back, self.work / "from-csv-reg.json").target.read_text(encoding="utf-8")),
+            data,
+        )
+
+        beancount = self.write(
+            "journal.beancount",
+            'option "title" "Demo"\n'
+            "\n"
+            "2024-01-01 open Assets:Checking USD\n"
+            "\n"
+            '2024-01-05 * "Store" "Groceries"\n'
+            "  Expenses:Food  19.99 USD\n"
+            "  Assets:Checking  -19.99 USD\n"
+            "\n"
+            '2024-01-06 ! "Employer"\n'
+            "  Assets:Checking  1000.00 USD\n"
+            "  Income:Salary\n",
+        )
+        transactions = json.loads(
+            convert(beancount, self.work / "beancount.json").target.read_text(encoding="utf-8")
+        )
+        self.assertEqual(len(transactions), 2)
+        self.assertEqual(transactions[0]["payee"], "Store")
+        self.assertEqual(transactions[0]["narration"], "Groceries")
+        self.assertEqual(
+            transactions[0]["postings"][0],
+            {"account": "Expenses:Food", "amount": 19.99, "currency": "USD"},
+        )
+        self.assertEqual(transactions[1]["flag"], "!")
+        self.assertEqual(transactions[1]["payee"], "")
+        self.assertEqual(transactions[1]["narration"], "Employer")
+        self.assertEqual(
+            transactions[1]["postings"][1],
+            {"account": "Income:Salary", "amount": None, "currency": ""},
+        )
+        back = convert(self.work / "beancount.json", self.work / "back.beancount").target
+        self.assertEqual(
+            json.loads(convert(back, self.work / "back-beancount.json").target.read_text(encoding="utf-8")),
+            transactions,
+        )
+        csv_text = convert(beancount, self.work / "beancount.csv").target
+        csv_back = convert(csv_text, self.work / "from-csv.beancount").target
+        self.assertEqual(
+            json.loads(convert(csv_back, self.work / "from-csv-beancount.json").target.read_text(encoding="utf-8")),
+            transactions,
+        )
+
+    def test_pem_and_der(self) -> None:
+        pem = self.write(
+            "bundle.pem",
+            "-----BEGIN CERTIFICATE-----\n"
+            "Y2VydGRhdGE=\n"
+            "-----END CERTIFICATE-----\n"
+            "-----BEGIN PRIVATE KEY-----\n"
+            "a2V5ZGF0YQ==\n"
+            "-----END PRIVATE KEY-----\n",
+        )
+        blocks = json.loads(convert(pem, self.work / "pem.json").target.read_text(encoding="utf-8"))
+        self.assertEqual([block["label"] for block in blocks], ["CERTIFICATE", "PRIVATE KEY"])
+        self.assertEqual(blocks[0]["der_base64"], "Y2VydGRhdGE=")
+        back = convert(self.work / "pem.json", self.work / "back.pem").target
+        self.assertEqual(
+            json.loads(convert(back, self.work / "back-pem.json").target.read_text(encoding="utf-8")),
+            blocks,
+        )
+        single = self.write(
+            "cert.pem",
+            "-----BEGIN CERTIFICATE-----\nY2VydGRhdGE=\n-----END CERTIFICATE-----\n",
+        )
+        der = convert(single, self.work / "cert.der").target
+        self.assertEqual(der.read_bytes(), b"certdata")
+        with self.assertRaises(ConversionFailed):
+            convert(pem, self.work / "bundle.der")
+        wrapped = convert(der, self.work / "wrapped.pem").target.read_text(encoding="utf-8")
+        self.assertIn("-----BEGIN CERTIFICATE-----", wrapped)
+        key_pem = convert(der, self.work / "key.pem", options={"label": "PRIVATE KEY"}).target
+        self.assertIn("-----BEGIN PRIVATE KEY-----", key_pem.read_text(encoding="utf-8"))
+        key_data = json.loads(convert(key_pem, self.work / "key.json").target.read_text(encoding="utf-8"))
+        self.assertEqual(key_data[0]["label"], "PRIVATE KEY")
+
+    def test_statsd_graphite_cef_and_ltsv(self) -> None:
+        statsd = self.write(
+            "metrics.statsd",
+            "requests:1|c\n"
+            "requests:+5|g|@0.5|#env:prod,region:us\n"
+            "response.time:120|ms\n"
+            "users:alice|s\n"
+            "temperature:-3.5|g\n",
+        )
+        points = json.loads(convert(statsd, self.work / "statsd.json").target.read_text(encoding="utf-8"))
+        self.assertEqual(
+            points[0],
+            {"metric": "requests", "value": 1, "type": "c", "sample_rate": None, "tags": {}, "relative": False},
+        )
+        self.assertEqual(points[1]["value"], 5)
+        self.assertEqual(points[1]["sample_rate"], 0.5)
+        self.assertEqual(points[1]["tags"], {"env": "prod", "region": "us"})
+        self.assertTrue(points[1]["relative"])
+        self.assertEqual(points[2]["type"], "ms")
+        self.assertEqual(points[3]["value"], "alice")
+        self.assertEqual(points[3]["type"], "s")
+        self.assertEqual(points[4]["value"], -3.5)
+        self.assertTrue(points[4]["relative"])
+        back = convert(self.work / "statsd.json", self.work / "back.statsd").target
+        self.assertEqual(
+            json.loads(convert(back, self.work / "back-statsd.json").target.read_text(encoding="utf-8")),
+            points,
+        )
+        csv_text = convert(statsd, self.work / "statsd.csv").target
+        csv_back = convert(csv_text, self.work / "from-csv.statsd").target
+        self.assertEqual(
+            json.loads(convert(csv_back, self.work / "from-csv-statsd.json").target.read_text(encoding="utf-8")),
+            points,
+        )
+
+        graphite = self.write(
+            "metrics.graphite",
+            "servers.web01.cpu 0.64 1700000000\n"
+            "servers.web01.mem 512\n",
+        )
+        gpoints = json.loads(convert(graphite, self.work / "graphite.json").target.read_text(encoding="utf-8"))
+        self.assertEqual(gpoints[0], {"metric": "servers.web01.cpu", "value": 0.64, "timestamp": 1700000000})
+        self.assertIsNone(gpoints[1]["timestamp"])
+        self.assertEqual(gpoints[1]["value"], 512.0)
+        back = convert(self.work / "graphite.json", self.work / "back.graphite").target
+        self.assertEqual(
+            json.loads(convert(back, self.work / "back-graphite.json").target.read_text(encoding="utf-8")),
+            gpoints,
+        )
+        converted = convert(graphite, self.work / "from-graphite.statsd").target.read_text(encoding="utf-8")
+        self.assertIn("servers.web01.cpu:0.64|g", converted)
+
+        cef = self.write(
+            "events.cef",
+            "CEF:0|Security|threatmanager|1.0|100|detected a \\| attack|10|"
+            "src=10.0.0.1 dst=2.1.2.2 spt=1234 dpt=80 msg=hello world\n",
+        )
+        events = json.loads(convert(cef, self.work / "cef.json").target.read_text(encoding="utf-8"))
+        self.assertEqual(events[0]["vendor"], "Security")
+        self.assertEqual(events[0]["name"], "detected a | attack")
+        self.assertEqual(
+            events[0]["extension"],
+            {"src": "10.0.0.1", "dst": "2.1.2.2", "spt": "1234", "dpt": "80", "msg": "hello world"},
+        )
+        back = convert(self.work / "cef.json", self.work / "back.cef").target
+        self.assertEqual(
+            json.loads(convert(back, self.work / "back-cef.json").target.read_text(encoding="utf-8")),
+            events,
+        )
+        csv_text = convert(cef, self.work / "cef.csv").target
+        csv_back = convert(csv_text, self.work / "from-csv.cef").target
+        self.assertEqual(
+            json.loads(convert(csv_back, self.work / "from-csv-cef.json").target.read_text(encoding="utf-8")),
+            events,
+        )
+
+        ltsv = self.write(
+            "access.ltsv",
+            "host:127.0.0.1\tuser:alice\ttime:[10/Oct/2000:13:55:36 -0700]\trequest:GET / HTTP/1.0\tstatus:200\n"
+            "host:127.0.0.1\tuser:bob\tstatus:404\n",
+        )
+        rows = json.loads(convert(ltsv, self.work / "ltsv.json").target.read_text(encoding="utf-8"))
+        self.assertEqual(rows[0]["host"], "127.0.0.1")
+        self.assertEqual(rows[0]["request"], "GET / HTTP/1.0")
+        self.assertEqual(rows[1]["status"], "404")
+        back = convert(self.work / "ltsv.json", self.work / "back.ltsv").target
+        self.assertEqual(
+            json.loads(convert(back, self.work / "back-ltsv.json").target.read_text(encoding="utf-8")),
+            rows,
+        )
+        csv_text = convert(ltsv, self.work / "ltsv.csv").target
+        csv_back = convert(csv_text, self.work / "from-csv.ltsv").target
+        self.assertEqual(
+            json.loads(convert(csv_back, self.work / "from-csv-ltsv.json").target.read_text(encoding="utf-8")),
+            rows,
+        )
+
+    def test_fix_protocol(self) -> None:
+        def make_fix(fields: list[tuple[str, str]]) -> str:
+            body = "".join(f"{tag}={value}\x01" for tag, value in fields)
+            head = "8=FIX.4.4\x01" + f"9={len(body.encode('utf-8'))}\x01" + body
+            checksum = sum(head.encode("utf-8")) % 256
+            return head + f"10={checksum:03d}\x01"
+
+        message = make_fix(
+            [
+                ("35", "D"),
+                ("49", "CLIENT"),
+                ("56", "BROKER"),
+                ("34", "1"),
+                ("52", "20240105-12:00:00"),
+                ("11", "ORD-1"),
+                ("55", "AAPL"),
+                ("54", "1"),
+                ("38", "100"),
+                ("40", "1"),
+            ]
+        )
+        fix = self.write("order.fix", message + "\n")
+        messages = json.loads(convert(fix, self.work / "fix.json").target.read_text(encoding="utf-8"))
+        self.assertEqual(messages[0]["msg_type"], "D")
+        self.assertTrue(messages[0]["checksum_ok"])
+        self.assertTrue(messages[0]["length_ok"])
+        self.assertEqual(messages[0]["fields"]["55"], "AAPL")
+        back = convert(self.work / "fix.json", self.work / "back.fix").target
+        self.assertEqual(
+            json.loads(convert(back, self.work / "back-fix.json").target.read_text(encoding="utf-8")),
+            messages,
+        )
+        pipe = self.write("order.pipe.fix", message.replace("\x01", "|"))
+        pipe_messages = json.loads(convert(pipe, self.work / "pipe.json").target.read_text(encoding="utf-8"))
+        self.assertTrue(pipe_messages[0]["checksum_ok"])
+        self.assertEqual(pipe_messages[0]["fields"]["35"], "D")
+
+    def test_mol2_and_alignments(self) -> None:
+        mol2 = self.write(
+            "methane.mol2",
+            "@<TRIPOS>MOLECULE\n"
+            "methane\n"
+            " 2 1 0 0 0\n"
+            "SMALL\n"
+            "NO_CHARGES\n"
+            "\n"
+            "@<TRIPOS>ATOM\n"
+            "      1 C1          0.0000    0.0000    0.0000 C.3       1  MOL1      0.0000\n"
+            "      2 H1          1.0890    0.0000    0.0000 H         1  MOL1      0.0000\n"
+            "@<TRIPOS>BOND\n"
+            "     1    1    2 1\n"
+            "@<TRIPOS>SUBSTRUCTURE\n"
+            "     1 MOL1 1 TEMP 0 ****  ****    0 ROOT\n",
+        )
+        molecules = json.loads(convert(mol2, self.work / "mol2.json").target.read_text(encoding="utf-8"))
+        self.assertEqual(molecules[0]["title"], "methane")
+        self.assertEqual(len(molecules[0]["atoms"]), 2)
+        self.assertEqual(molecules[0]["atoms"][0]["element"], "C")
+        self.assertEqual(molecules[0]["atoms"][0]["type"], "C.3")
+        self.assertEqual(molecules[0]["atoms"][0]["subst_name"], "MOL1")
+        self.assertEqual(molecules[0]["atoms"][0]["charge"], 0.0)
+        self.assertEqual(molecules[0]["bonds"], [{"id": 1, "a": 1, "b": 2, "order": 1}])
+        back = convert(self.work / "mol2.json", self.work / "back.mol2").target
+        self.assertEqual(
+            json.loads(convert(back, self.work / "back-mol2.json").target.read_text(encoding="utf-8")),
+            molecules,
+        )
+        csv_text = convert(mol2, self.work / "mol2.csv").target
+        csv_back = convert(csv_text, self.work / "from-csv.mol2").target
+        self.assertEqual(
+            json.loads(convert(csv_back, self.work / "from-csv-mol2.json").target.read_text(encoding="utf-8")),
+            molecules,
+        )
+        sdf = convert(mol2, self.work / "methane.sdf").target.read_text(encoding="utf-8")
+        self.assertIn("V2000", sdf)
+        self.assertIn("M  END", sdf)
+
+        clustal = self.write(
+            "alignment.aln",
+            "CLUSTAL W (1.83) multiple sequence alignment\n"
+            "\n"
+            "seq1      ACGTACGT--ACGT\n"
+            "seq2      ACGTACGT--ACGT\n"
+            "seq3      ACG-ACGT--ACGT\n"
+            "\n"
+            "seq1      TTAA\n"
+            "seq2      TTAA\n"
+            "seq3      TTAA\n",
+        )
+        rows = json.loads(convert(clustal, self.work / "clustal.json").target.read_text(encoding="utf-8"))
+        self.assertEqual([row["id"] for row in rows], ["seq1", "seq2", "seq3"])
+        self.assertEqual(rows[0]["sequence"], "ACGTACGT--ACGTTTAA")
+        self.assertEqual(rows[2]["sequence"], "ACG-ACGT--ACGTTTAA")
+        back = convert(self.work / "clustal.json", self.work / "back.aln").target
+        self.assertEqual(
+            json.loads(convert(back, self.work / "back-clustal.json").target.read_text(encoding="utf-8")),
+            rows,
+        )
+        csv_text = convert(clustal, self.work / "clustal.csv").target
+        csv_back = convert(csv_text, self.work / "from-csv.aln").target
+        self.assertEqual(
+            json.loads(convert(csv_back, self.work / "from-csv-clustal.json").target.read_text(encoding="utf-8")),
+            rows,
+        )
+
+        stockholm = self.write(
+            "alignment.sto",
+            "# STOCKHOLM 1.0\n"
+            "#=GF ID PF00001\n"
+            "#=GF DE Demo alignment\n"
+            "#=GS seq1 AC DE\n"
+            "seq1 ACGTACGT\n"
+            "seq2 ACGT-CGT\n"
+            "#=GC SS_cons <<<<>>>>\n"
+            "//\n",
+        )
+        records = json.loads(convert(stockholm, self.work / "stockholm.json").target.read_text(encoding="utf-8"))
+        self.assertEqual(records[0]["gf"], {"ID": "PF00001", "DE": "Demo alignment"})
+        self.assertEqual(records[0]["gs"], {"seq1": {"AC": "DE"}})
+        self.assertEqual(records[0]["gc"], {"SS_cons": "<<<<>>>>"})
+        self.assertEqual(
+            records[0]["sequences"],
+            [{"id": "seq1", "sequence": "ACGTACGT"}, {"id": "seq2", "sequence": "ACGT-CGT"}],
+        )
+        back = convert(self.work / "stockholm.json", self.work / "back.sto").target
+        self.assertEqual(
+            json.loads(convert(back, self.work / "back-stockholm.json").target.read_text(encoding="utf-8")),
+            records,
+        )
+        csv_text = convert(stockholm, self.work / "stockholm.csv").target
+        csv_back = convert(csv_text, self.work / "from-csv.sto").target
+        csv_records = json.loads(
+            convert(csv_back, self.work / "from-csv-stockholm.json").target.read_text(encoding="utf-8")
+        )
+        self.assertEqual(csv_records[0]["sequences"], records[0]["sequences"])
+
+    def test_pcapng(self) -> None:
+        ethernet = bytes.fromhex("00112233445566778899aabb0800")
+        ipv4 = bytes.fromhex("4500001c0001000040110000c0a80001c0a80002")
+        udp = struct.pack(">HHHH", 1234, 53, 8, 0)
+        packet = ethernet + ipv4 + udp
+        shb = struct.pack("<IIIHHqI", 0x0A0D0D0A, 28, 0x1A2B3C4D, 1, 0, -1, 28)
+        idb = struct.pack("<IIHHII", 1, 20, 1, 0, 65535, 20)
+        ticks = 1700000000 * 1_000_000 + 123456
+        padded = packet + b"\x00" * ((4 - len(packet) % 4) % 4)
+        epb_body = (
+            struct.pack("<IIIII", 0, ticks >> 32, ticks & 0xFFFFFFFF, len(packet), len(packet))
+            + padded
+        )
+        epb_len = 8 + len(epb_body) + 4
+        epb = struct.pack("<II", 6, epb_len) + epb_body + struct.pack("<I", epb_len)
+        capture = self.write("capture.pcapng", data=shb + idb + epb)
+        rows = json.loads(convert(capture, self.work / "pcapng.json").target.read_text(encoding="utf-8"))
+        self.assertEqual(rows[0]["protocol"], "UDP")
+        self.assertEqual(rows[0]["src"], "192.168.0.1")
+        self.assertEqual(rows[0]["dst_port"], 53)
+        self.assertAlmostEqual(rows[0]["timestamp"], 1700000000.123456, places=3)
+        csv_text = convert(capture, self.work / "pcapng.csv").target.read_text(encoding="utf-8")
+        self.assertIn("UDP", csv_text)
+
+    def test_textile_creole_and_pod(self) -> None:
+        textile = self.write(
+            "post.textile",
+            "h1. Title\n"
+            "\n"
+            'A *bold* and _italic_ word with a "link":https://example.com and @code@.\n'
+            "\n"
+            "* First item\n"
+            "* Second item\n"
+            "\n"
+            "bq. Quoted text\n"
+            "\n"
+            'bc. print("hi")\n',
+        )
+        markdown = convert(textile, self.work / "post.md").target.read_text(encoding="utf-8")
+        self.assertIn("# Title", markdown)
+        self.assertIn("**bold**", markdown)
+        self.assertIn("*italic*", markdown)
+        self.assertIn("[link](https://example.com)", markdown)
+        self.assertIn("`code`", markdown)
+        self.assertIn("- First item", markdown)
+        self.assertIn("> Quoted text", markdown)
+        self.assertIn("```", markdown)
+        back = convert(self.work / "post.md", self.work / "back.textile").target.read_text(encoding="utf-8")
+        self.assertIn("h1. Title", back)
+        self.assertIn("*bold*", back)
+        self.assertIn("_italic_", back)
+        self.assertIn('"link":https://example.com', back)
+        self.assertIn("@code@", back)
+        self.assertIn("bq. Quoted text", back)
+
+        creole = self.write(
+            "page.creole",
+            "= Title =\n"
+            "\n"
+            "Some **bold** and //italic// text with [[Page|Label]] and [[https://example.com|Link]].\n"
+            "\n"
+            "* Item one\n"
+            "* Item two\n"
+            "\n"
+            "{{{\n"
+            'print("hi")\n'
+            "}}}\n",
+        )
+        markdown = convert(creole, self.work / "creole.md").target.read_text(encoding="utf-8")
+        self.assertIn("# Title", markdown)
+        self.assertIn("**bold**", markdown)
+        self.assertIn("*italic*", markdown)
+        self.assertIn("[Label](Page)", markdown)
+        self.assertIn("[Link](https://example.com)", markdown)
+        self.assertIn("- Item one", markdown)
+        self.assertIn("```", markdown)
+        back = convert(self.work / "creole.md", self.work / "back.creole").target.read_text(encoding="utf-8")
+        self.assertIn("= Title =", back)
+        self.assertIn("**bold**", back)
+        self.assertIn("//italic//", back)
+        self.assertIn("[[Page|Label]]", back)
+        self.assertIn("[[https://example.com|Link]]", back)
+        self.assertIn("* Item one", back)
+        self.assertIn("{{{", back)
+
+        pod = self.write(
+            "Module.pod",
+            "=pod\n"
+            "\n"
+            "=head1 NAME\n"
+            "\n"
+            "My::Module - demo module\n"
+            "\n"
+            "=head1 DESCRIPTION\n"
+            "\n"
+            "This is a B<bold> and I<italic> word with C<code> and L<link|https://example.com>.\n"
+            "\n"
+            "=over 4\n"
+            "\n"
+            "=item * First item\n"
+            "\n"
+            "=item * Second item\n"
+            "\n"
+            "=back\n"
+            "\n"
+            "=head1 SYNOPSIS\n"
+            "\n"
+            "    my $x = 1;\n"
+            "    print $x;\n"
+            "\n"
+            "=cut\n",
+        )
+        pod_md = convert(pod, self.work / "pod.md").target.read_text(encoding="utf-8")
+        self.assertIn("# NAME", pod_md)
+        self.assertIn("# DESCRIPTION", pod_md)
+        self.assertIn("**bold**", pod_md)
+        self.assertIn("*italic*", pod_md)
+        self.assertIn("`code`", pod_md)
+        self.assertIn("[link](https://example.com)", pod_md)
+        self.assertIn("- First item", pod_md)
+        self.assertIn("```", pod_md)
+        self.assertIn("my $x = 1;", pod_md)
+        pod_txt = convert(pod, self.work / "pod.txt").target.read_text(encoding="utf-8")
+        self.assertIn("demo module", pod_txt)
+
+    def test_playlists(self) -> None:
+        m3u = self.write(
+            "list.m3u",
+            "#EXTM3U\n"
+            "#EXTINF:180,Artist - Track One\n"
+            "track1.mp3\n"
+            "#EXTINF:-1,Live Stream\n"
+            "http://example.com/stream\n",
+        )
+        entries = json.loads(convert(m3u, self.work / "m3u.json").target.read_text(encoding="utf-8"))
+        self.assertEqual(entries[0], {"duration": 180, "title": "Artist - Track One", "path": "track1.mp3"})
+        self.assertEqual(entries[1]["duration"], -1)
+        self.assertEqual(entries[1]["path"], "http://example.com/stream")
+        back = convert(self.work / "m3u.json", self.work / "back.m3u").target
+        self.assertEqual(
+            json.loads(convert(back, self.work / "back-m3u.json").target.read_text(encoding="utf-8")),
+            entries,
+        )
+        csv_text = convert(m3u, self.work / "m3u.csv").target
+        csv_back = convert(csv_text, self.work / "from-csv.m3u").target
+        self.assertEqual(
+            json.loads(convert(csv_back, self.work / "from-csv-m3u.json").target.read_text(encoding="utf-8")),
+            entries,
+        )
+        pls_out = convert(m3u, self.work / "from-m3u.pls").target.read_text(encoding="utf-8")
+        self.assertIn("[playlist]", pls_out)
+        self.assertIn("File1=track1.mp3", pls_out)
+
+        pls = self.write(
+            "list.pls",
+            "[playlist]\n"
+            "NumberOfEntries=2\n"
+            "File1=track1.mp3\n"
+            "Title1=Artist - Track One\n"
+            "Length1=180\n"
+            "File2=http://example.com/stream\n"
+            "Title2=Live Stream\n"
+            "Length2=-1\n"
+            "Version=2\n",
+        )
+        pls_entries = json.loads(convert(pls, self.work / "pls.json").target.read_text(encoding="utf-8"))
+        self.assertEqual(pls_entries, entries)
+        back = convert(self.work / "pls.json", self.work / "back.pls").target
+        self.assertEqual(
+            json.loads(convert(back, self.work / "back-pls.json").target.read_text(encoding="utf-8")),
+            pls_entries,
+        )
+
+        xspf = self.write(
+            "list.xspf",
+            '<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<playlist version="1" xmlns="http://xspf.org/ns/0/">\n'
+            "  <title>Demo Playlist</title>\n"
+            "  <trackList>\n"
+            "    <track><location>file:///music/track1.mp3</location><title>Track One</title><duration>180000</duration><creator>Artist</creator></track>\n"
+            "    <track><location>https://example.com/stream</location><title>Live Stream</title></track>\n"
+            "  </trackList>\n"
+            "</playlist>\n",
+        )
+        document = json.loads(convert(xspf, self.work / "xspf.json").target.read_text(encoding="utf-8"))
+        self.assertEqual(document["title"], "Demo Playlist")
+        self.assertEqual(len(document["tracks"]), 2)
+        self.assertEqual(document["tracks"][0]["duration"], 180000)
+        self.assertEqual(document["tracks"][0]["creator"], "Artist")
+        self.assertEqual(document["tracks"][1]["duration"], "")
+        back = convert(self.work / "xspf.json", self.work / "back.xspf").target
+        self.assertEqual(
+            json.loads(convert(back, self.work / "back-xspf.json").target.read_text(encoding="utf-8")),
+            document,
+        )
+        csv_text = convert(xspf, self.work / "xspf.csv").target
+        csv_back = convert(csv_text, self.work / "from-csv.xspf").target
+        csv_doc = json.loads(convert(csv_back, self.work / "from-csv-xspf.json").target.read_text(encoding="utf-8"))
+        self.assertEqual(csv_doc["tracks"], document["tracks"])
+
+        cue = self.write(
+            "album.cue",
+            "REM GENRE Rock\n"
+            'PERFORMER "Artist"\n'
+            'TITLE "Album"\n'
+            'FILE "album.flac" WAVE\n'
+            "  TRACK 01 AUDIO\n"
+            '    TITLE "Track One"\n'
+            '    PERFORMER "Artist"\n'
+            "    INDEX 01 00:00:00\n"
+            "  TRACK 02 AUDIO\n"
+            '    TITLE "Track Two"\n'
+            "    INDEX 01 03:45:00\n",
+        )
+        cue_doc = json.loads(convert(cue, self.work / "cue.json").target.read_text(encoding="utf-8"))
+        self.assertEqual(cue_doc["title"], "Album")
+        self.assertEqual(cue_doc["performer"], "Artist")
+        self.assertEqual(cue_doc["genre"], "Rock")
+        self.assertEqual(cue_doc["file"], "album.flac")
+        self.assertEqual(cue_doc["file_type"], "WAVE")
+        self.assertEqual(
+            cue_doc["tracks"][0],
+            {
+                "number": 1,
+                "type": "AUDIO",
+                "title": "Track One",
+                "performer": "Artist",
+                "index01": "00:00:00",
+            },
+        )
+        self.assertEqual(cue_doc["tracks"][1]["number"], 2)
+        self.assertEqual(cue_doc["tracks"][1]["index01"], "03:45:00")
+        back = convert(self.work / "cue.json", self.work / "back.cue").target
+        self.assertEqual(
+            json.loads(convert(back, self.work / "back-cue.json").target.read_text(encoding="utf-8")),
+            cue_doc,
+        )
+        csv_text = convert(cue, self.work / "cue.csv").target
+        csv_back = convert(csv_text, self.work / "from-csv.cue").target
+        self.assertEqual(
+            json.loads(convert(csv_back, self.work / "from-csv-cue.json").target.read_text(encoding="utf-8")),
+            cue_doc,
+        )
+
+    def test_new_formats_sniff_and_aliases(self) -> None:
+        samples = {
+            "reg": "Windows Registry Editor Version 5.00\n\n[HKEY_CURRENT_USER\\Software\\Demo]\n\"Name\"=\"Value\"\n",
+            "pem": "-----BEGIN CERTIFICATE-----\nY2VydGRhdGE=\n-----END CERTIFICATE-----\n",
+            "statsd": "requests:1|c\n",
+            "graphite": "servers.web01.cpu 0.64 1700000000\n",
+            "cef": "CEF:0|Security|threatmanager|1.0|100|event|10|src=10.0.0.1\n",
+            "ltsv": "host:127.0.0.1\tstatus:200\n",
+            "fix": "8=FIX.4.4\x019=5\x0135=0\x0110=000\x01\n",
+            "beancount": '2024-01-05 * "Store" "Groceries"\n  Expenses:Food  19.99 USD\n',
+            "mol2": "@<TRIPOS>MOLECULE\nmethane\n 1 0 0 0 0\nSMALL\nNO_CHARGES\n",
+            "clustal": "CLUSTAL W (1.83) multiple sequence alignment\n\nseq1 ACGT\nseq2 ACGT\n",
+            "stockholm": "# STOCKHOLM 1.0\nseq1 ACGT\nseq2 ACGT\n//\n",
+            "textile": "h1. Title\n\nBody.\n",
+            "creole": "= Title =\n\nBody.\n",
+            "pod": "=pod\n\n=head1 NAME\n\nDemo\n\n=cut\n",
+            "m3u": "#EXTM3U\n#EXTINF:1,Track\nfile.mp3\n",
+            "pls": "[playlist]\nFile1=file.mp3\n",
+            "xspf": '<?xml version="1.0"?><playlist version="1" xmlns="http://xspf.org/ns/0/"><trackList><track><location>file.mp3</location></track></trackList></playlist>',
+            "cue": 'FILE "album.flac" WAVE\n  TRACK 01 AUDIO\n    INDEX 01 00:00:00\n',
+        }
+        for expected, text in samples.items():
+            with self.subTest(format=expected):
+                path = self.write(f"sniff-{expected}.txt", text)
+                self.assertEqual(sniff(path), expected)
+        self.assertEqual(sniff(self.write("sniff-pcapng.bin", data=b"\x0a\x0d\x0d\x0a" + b"\x00" * 24)), "pcapng")
+
+        for alias, canonical in (
+            ("winreg", "reg"), ("pemfile", "pem"), ("der", "der"),
+            ("statsd", "statsd"), ("graphite", "graphite"), ("cef", "cef"),
+            ("ltsv", "ltsv"), ("fix", "fix"), ("beancount", "beancount"),
+            ("mol2", "mol2"), ("clustalw", "clustal"), ("aln", "clustal"),
+            ("sto", "stockholm"), ("pcapng", "pcapng"), ("textile", "textile"),
+            ("creole", "creole"), ("pod", "pod"), ("m3u8", "m3u"),
+            ("pls", "pls"), ("xspf", "xspf"), ("cuesheet", "cue"),
+        ):
+            with self.subTest(alias=alias):
+                self.assertEqual(normalize(alias), canonical)
+
+    def test_new_pairs_are_routable(self) -> None:
+        for source, target in (
+            ("reg", "json"), ("json", "reg"), ("reg", "csv"),
+            ("pem", "json"), ("json", "pem"), ("pem", "der"), ("der", "pem"),
+            ("statsd", "json"), ("json", "statsd"), ("statsd", "csv"),
+            ("graphite", "json"), ("json", "graphite"), ("graphite", "csv"),
+            ("graphite", "statsd"),
+            ("cef", "json"), ("json", "cef"), ("cef", "csv"),
+            ("ltsv", "json"), ("json", "ltsv"), ("ltsv", "csv"),
+            ("fix", "json"), ("json", "fix"),
+            ("beancount", "json"), ("json", "beancount"), ("beancount", "csv"),
+            ("mol2", "json"), ("json", "mol2"), ("mol2", "csv"), ("mol2", "sdf"),
+            ("clustal", "json"), ("json", "clustal"), ("clustal", "csv"),
+            ("stockholm", "json"), ("json", "stockholm"), ("stockholm", "csv"),
+            ("pcapng", "json"), ("pcapng", "csv"),
+            ("textile", "md"), ("md", "textile"), ("textile", "txt"),
+            ("creole", "md"), ("md", "creole"), ("creole", "txt"),
+            ("pod", "md"), ("pod", "txt"),
+            ("m3u", "json"), ("json", "m3u"), ("m3u", "csv"), ("m3u", "pls"),
+            ("pls", "json"), ("json", "pls"), ("pls", "csv"),
+            ("xspf", "json"), ("json", "xspf"), ("xspf", "csv"),
+            ("cue", "json"), ("json", "cue"), ("cue", "csv"),
+        ):
+            with self.subTest(source=source, target=target):
+                self.assertTrue(find_route(source, target))
+
+
 if __name__ == "__main__":
     unittest.main()

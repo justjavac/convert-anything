@@ -1144,6 +1144,368 @@ def _emit(rows: list[dict[str, object]], dst: str, target: Path) -> None:
         raise ConversionFailed(f"unsupported target format: {dst}")
 
 
+# -- Multiple sequence alignments: Clustal and Stockholm ----------------
+
+def _parse_clustal(text: str) -> list[dict[str, object]]:
+    lines = text.splitlines()
+    header_index = -1
+    for index, raw in enumerate(lines):
+        if raw.strip():
+            header_index = index
+            break
+    if header_index < 0:
+        raise ConversionFailed("empty Clustal alignment")
+    header = lines[header_index].strip().upper()
+    if not header.startswith(("CLUSTAL", "MUSCLE", "MAFFT")):
+        raise ConversionFailed("Clustal alignment must start with a CLUSTAL header")
+    sequences: dict[str, list[str]] = {}
+    order: list[str] = []
+    for raw in lines[header_index + 1:]:
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split()
+        if len(parts) < 2:
+            continue
+        name = parts[0]
+        chunks = parts[1:]
+        if chunks and chunks[-1].isdigit():
+            chunks = chunks[:-1]
+        chunk = "".join(chunks)
+        if not chunk:
+            continue
+        if not re.fullmatch(r"[A-Za-z*.\-]+", chunk):
+            raise ConversionFailed(f"invalid Clustal sequence characters: {chunk!r}")
+        if name not in sequences:
+            sequences[name] = []
+            order.append(name)
+        sequences[name].append(chunk.upper())
+    if not order:
+        raise ConversionFailed("Clustal alignment contains no sequences")
+    rows = [
+        {"id": name, "description": "", "sequence": "".join(sequences[name])}
+        for name in order
+    ]
+    max_length = max(len(str(row["sequence"])) for row in rows)
+    for row in rows:
+        row["sequence"] = str(row["sequence"]).ljust(max_length, "-")
+    return rows
+
+
+def _write_clustal(rows: list[dict[str, object]]) -> str:
+    _require_records(rows)
+    sequences: list[tuple[str, str]] = []
+    for row in rows:
+        name = _stringify(row.get("id", "")).strip()
+        sequence = "".join(str(row.get("sequence", "")).split()).upper()
+        if not name or not sequence:
+            raise ConversionFailed("Clustal row requires an id and a sequence")
+        if any(char.isspace() for char in name):
+            raise ConversionFailed(f"invalid Clustal sequence id: {name!r}")
+        sequences.append((name, sequence))
+    max_length = max(len(sequence) for _, sequence in sequences)
+    padded = [(name, sequence.ljust(max_length, "-")) for name, sequence in sequences]
+    width = max(len(name) for name, _ in sequences) + 4
+    lines = ["CLUSTAL W (1.83) multiple sequence alignment", ""]
+    for start in range(0, max_length, 60):
+        for name, sequence in padded:
+            lines.append(f"{name:<{width}s}{sequence[start:start + 60]}")
+        lines.append("")
+    return "\n".join(lines).rstrip() + "\n"
+
+
+class ClustalConverter(Converter):
+    name = "clustal-convert"
+    sources = frozenset({"clustal", "json", "csv", "tsv"})
+    targets = frozenset({"clustal", "json", "csv", "tsv"})
+    cost = 3
+    note = "Convert Clustal multiple sequence alignments to/from JSON, CSV and TSV"
+    pairs = frozenset(
+        (source, target)
+        for source in ("clustal", "json", "csv", "tsv")
+        for target in ("clustal", "json", "csv", "tsv")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "clustal":
+            rows = _parse_clustal(_read_text(source))
+        elif src == "json":
+            rows = _as_rows(json.loads(_read_text(source)))
+        elif src in {"csv", "tsv"}:
+            rows = _from_delimited(_read_text(source), "\t" if src == "tsv" else ",")
+        else:
+            raise ConversionFailed(f"unsupported source format: {src}")
+        if dst == "clustal":
+            _write_text(target, _write_clustal(rows))
+        else:
+            _emit(rows, dst, target)
+
+
+def _stockholm_add(container: dict[str, object], key: str, value: str) -> None:
+    if key in container:
+        existing = container[key]
+        if isinstance(existing, list):
+            existing.append(value)
+        else:
+            container[key] = [existing, value]
+    else:
+        container[key] = value
+
+
+def _parse_stockholm(text: str) -> list[dict[str, object]]:
+    records: list[dict[str, object]] = []
+    order: list[str] = []
+    sequences: dict[str, list[str]] = {}
+    gf: dict[str, object] = {}
+    gs: dict[str, dict[str, object]] = {}
+    gc: dict[str, object] = {}
+    seen_header = False
+
+    def flush() -> None:
+        nonlocal order, sequences, gf, gs, gc
+        if not order:
+            return
+        rows = [
+            {"id": name, "sequence": "".join(sequences[name]).upper()}
+            for name in order
+        ]
+        max_length = max(len(str(row["sequence"])) for row in rows)
+        for row in rows:
+            row["sequence"] = str(row["sequence"]).ljust(max_length, "-")
+        records.append({"sequences": rows, "gf": gf, "gs": gs, "gc": gc})
+        order = []
+        sequences = {}
+        gf = {}
+        gs = {}
+        gc = {}
+
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        if line.startswith("# STOCKHOLM"):
+            seen_header = True
+            flush()
+            continue
+        if line == "//":
+            flush()
+            continue
+        if line.startswith("#=GF "):
+            rest = line[5:].strip()
+            key, _, value = rest.partition(" ")
+            if not key:
+                raise ConversionFailed(f"invalid Stockholm GF line: {line!r}")
+            _stockholm_add(gf, key, value.strip())
+            continue
+        if line.startswith("#=GS "):
+            rest = line[5:].strip()
+            parts = rest.split(None, 2)
+            if len(parts) < 3:
+                raise ConversionFailed(f"invalid Stockholm GS line: {line!r}")
+            sequence_id, key, value = parts
+            _stockholm_add(gs.setdefault(sequence_id, {}), key, value.strip())
+            continue
+        if line.startswith("#=GC "):
+            rest = line[5:].strip()
+            key, _, value = rest.partition(" ")
+            if not key:
+                raise ConversionFailed(f"invalid Stockholm GC line: {line!r}")
+            _stockholm_add(gc, key, value.strip())
+            continue
+        if line.startswith("#"):
+            continue
+        parts = line.split(None, 1)
+        if len(parts) < 2:
+            raise ConversionFailed(f"invalid Stockholm sequence line: {line!r}")
+        name, chunk = parts[0], "".join(parts[1].split())
+        if name not in sequences:
+            sequences[name] = []
+            order.append(name)
+        sequences[name].append(chunk)
+    flush()
+    if not seen_header and not records:
+        raise ConversionFailed("Stockholm alignment must start with # STOCKHOLM")
+    if not records:
+        raise ConversionFailed("Stockholm alignment contains no sequences")
+    return records
+
+
+def _stockholm_value_list(value: object) -> list[str]:
+    if isinstance(value, list):
+        return [str(item) for item in value]
+    if value is None:
+        return []
+    return [str(value)]
+
+
+def _stockholm_records(value: object) -> list[dict[str, object]]:
+    if isinstance(value, dict):
+        if isinstance(value.get("records"), list):
+            value = value["records"]
+        elif "sequences" in value:
+            value = [value]
+        else:
+            raise ConversionFailed("Stockholm JSON needs a record with sequences")
+    if not isinstance(value, list):
+        raise ConversionFailed("Stockholm JSON must be a list of records")
+    records: list[dict[str, object]] = []
+    for item in value:
+        if not isinstance(item, dict):
+            raise ConversionFailed("Stockholm record must be an object")
+        raw_sequences = item.get("sequences", [])
+        if not isinstance(raw_sequences, list) or not raw_sequences:
+            raise ConversionFailed("Stockholm record requires a non-empty sequences list")
+        rows: list[dict[str, object]] = []
+        for raw_row in raw_sequences:
+            if not isinstance(raw_row, dict):
+                raise ConversionFailed("Stockholm sequence must be an object")
+            name = _stringify(raw_row.get("id", "")).strip()
+            sequence = "".join(str(raw_row.get("sequence", "")).split()).upper()
+            if not name or not sequence:
+                raise ConversionFailed("Stockholm sequence requires id and sequence")
+            if any(char.isspace() for char in name):
+                raise ConversionFailed(f"invalid Stockholm sequence id: {name!r}")
+            rows.append({"id": name, "sequence": sequence})
+        max_length = max(len(str(row["sequence"])) for row in rows)
+        for row in rows:
+            row["sequence"] = str(row["sequence"]).ljust(max_length, "-")
+
+        def feature_map(raw_map: object, label: str) -> dict[str, object]:
+            if raw_map is None:
+                return {}
+            if not isinstance(raw_map, dict):
+                raise ConversionFailed(f"Stockholm {label} must be an object")
+            result: dict[str, object] = {}
+            for key, feature_value in raw_map.items():
+                values = _stockholm_value_list(feature_value)
+                if values:
+                    result[str(key)] = values if isinstance(feature_value, list) else values[0]
+            return result
+
+        raw_gs = item.get("gs", {})
+        if raw_gs is None:
+            raw_gs = {}
+        if not isinstance(raw_gs, dict):
+            raise ConversionFailed("Stockholm gs must be an object")
+        gs: dict[str, dict[str, object]] = {}
+        for sequence_id, raw_features in raw_gs.items():
+            if not isinstance(raw_features, dict):
+                raise ConversionFailed("Stockholm GS features must be an object")
+            features: dict[str, object] = {}
+            for key, feature_value in raw_features.items():
+                values = _stockholm_value_list(feature_value)
+                if values:
+                    features[str(key)] = values if isinstance(feature_value, list) else values[0]
+            gs[str(sequence_id)] = features
+        records.append(
+            {
+                "sequences": rows,
+                "gf": feature_map(item.get("gf", {}), "gf"),
+                "gs": gs,
+                "gc": feature_map(item.get("gc", {}), "gc"),
+            }
+        )
+    if not records:
+        raise ConversionFailed("no Stockholm records to write")
+    return records
+
+
+def _write_stockholm(records: list[dict[str, object]]) -> str:
+    lines: list[str] = []
+    for record in records:
+        lines.append("# STOCKHOLM 1.0")
+        gf = record.get("gf", {})
+        if isinstance(gf, dict):
+            for key, value in gf.items():
+                for item in _stockholm_value_list(value):
+                    lines.append(f"#=GF {key} {item}")
+        gs = record.get("gs", {})
+        if isinstance(gs, dict):
+            for sequence_id, features in gs.items():
+                if not isinstance(features, dict):
+                    continue
+                for key, value in features.items():
+                    for item in _stockholm_value_list(value):
+                        lines.append(f"#=GS {sequence_id} {key} {item}")
+        gc = record.get("gc", {})
+        if isinstance(gc, dict):
+            for key, value in gc.items():
+                for item in _stockholm_value_list(value):
+                    lines.append(f"#=GC {key} {item}")
+        rows = record.get("sequences", [])
+        if not isinstance(rows, list):
+            raise ConversionFailed("invalid Stockholm sequences")
+        for row in rows:
+            if not isinstance(row, dict):
+                raise ConversionFailed("invalid Stockholm sequence")
+            lines.append(f"{row.get('id', '')} {row.get('sequence', '')}")
+        lines.append("//")
+        lines.append("")
+    if not lines:
+        raise ConversionFailed("no Stockholm records to write")
+    return "\n".join(lines).rstrip() + "\n"
+
+
+class StockholmConverter(Converter):
+    name = "stockholm-convert"
+    sources = frozenset({"stockholm", "json", "csv", "tsv"})
+    targets = frozenset({"stockholm", "json", "csv", "tsv"})
+    cost = 3
+    note = "Convert Stockholm multiple sequence alignments to/from JSON, CSV and TSV"
+    pairs = frozenset(
+        (source, target)
+        for source in ("stockholm", "json", "csv", "tsv")
+        for target in ("stockholm", "json", "csv", "tsv")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "stockholm":
+            records = _parse_stockholm(_read_text(source))
+        elif src == "json":
+            try:
+                records = _stockholm_records(json.loads(_read_text(source)))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            rows = _from_delimited(_read_text(source), "\t" if src == "tsv" else ",")
+            grouped: dict[str, dict[str, object]] = {}
+            order: list[str] = []
+            for row in rows:
+                if not any(str(value).strip() for value in row.values()):
+                    continue
+                record_key = str(row.get("record", "1")).strip() or "1"
+                if record_key not in grouped:
+                    grouped[record_key] = {"sequences": [], "gf": {}, "gs": {}, "gc": {}}
+                    order.append(record_key)
+                sequences = grouped[record_key]["sequences"]
+                if isinstance(sequences, list):
+                    sequences.append({"id": row.get("id", ""), "sequence": row.get("sequence", "")})
+            records = _stockholm_records([grouped[key] for key in order])
+        if dst == "stockholm":
+            _write_text(target, _write_stockholm(records))
+        elif dst == "json":
+            _write_text(target, json.dumps(records, ensure_ascii=False, indent=2) + "\n")
+        else:
+            rows = []
+            for index, record in enumerate(records, start=1):
+                sequences = record.get("sequences", [])
+                if isinstance(sequences, list):
+                    for row in sequences:
+                        if isinstance(row, dict):
+                            rows.append(
+                                {
+                                    "record": index,
+                                    "id": row.get("id", ""),
+                                    "sequence": row.get("sequence", ""),
+                                }
+                            )
+            _write_text(target, _delimited(rows, "\t" if dst == "tsv" else ","))
+
+
 for _converter in (
     FastaConverter(),
     FastqConverter(),
@@ -1154,5 +1516,7 @@ for _converter in (
     PdbConverter(),
     SamConverter(),
     NewickConverter(),
+    ClustalConverter(),
+    StockholmConverter(),
 ):
     register(_converter)

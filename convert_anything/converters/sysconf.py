@@ -1,10 +1,11 @@
 """System and network configuration formats.
 
 Covers crontab, fstab, LDIF, desktop entries, systemd units, SSH client
-configuration and DNS zone files. These line-oriented formats are parsed into
-JSON/CSV/TSV records so configuration can be inspected, diffed and regenerated.
-Parsers are standard library only and declare explicit ``pairs``; malformed
-input raises ConversionFailed instead of emitting a syntactically invalid file.
+configuration, DNS zone files and Windows Registry exports. These formats are
+parsed into JSON/CSV/TSV records so configuration can be inspected, diffed and
+regenerated. Parsers are standard library only and declare explicit ``pairs``;
+malformed input raises ConversionFailed instead of emitting a syntactically
+invalid file.
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ import binascii
 import json
 import re
 import shlex
+import struct
 from pathlib import Path
 
 from ..errors import ConversionFailed
@@ -1191,8 +1193,297 @@ class DnsConverter(Converter):
             _write_text(target, _delimited(records, "\t" if dst == "tsv" else ","))
 
 
+# -- Windows Registry (.reg) ---------------------------------------------
+
+_REG_HEADER = re.compile(r"^(?:Windows Registry Editor Version 5\.00|REGEDIT4)$", re.IGNORECASE)
+_REG_SECTION = re.compile(r"^\[(-?[^\]]+)\]$")
+_REG_VALUE = re.compile(r'^(?:"((?:[^"\\]|\\.)*)"|(@))\s*=\s*(.+)$')
+_REG_TYPES = {"sz", "expand_sz", "multi_sz", "dword", "qword", "hex"}
+
+
+def _reg_unescape(text: str) -> str:
+    return re.sub(
+        r"\\(.)",
+        lambda match: {"n": "\n", "r": "\r", "t": "\t", "0": "\0"}.get(
+            match.group(1), match.group(1)
+        ),
+        text,
+    )
+
+
+def _reg_escape(text: str) -> str:
+    return (
+        text.replace("\\", "\\\\")
+        .replace('"', '\\"')
+        .replace("\n", "\\n")
+        .replace("\r", "\\r")
+        .replace("\t", "\\t")
+    )
+
+
+def _reg_bytes(raw: str) -> bytes:
+    items = [item.strip() for item in raw.split(",") if item.strip()]
+    values: list[int] = []
+    for item in items:
+        try:
+            value = int(item, 16)
+        except ValueError as exc:
+            raise ConversionFailed(f"invalid registry hex byte: {item!r}") from exc
+        if not 0 <= value <= 255:
+            raise ConversionFailed(f"registry hex byte out of range: {item!r}")
+        values.append(value)
+    return bytes(values)
+
+
+def _reg_parse_data(raw: str) -> dict[str, object]:
+    data = raw.strip()
+    if data.startswith('"'):
+        match = re.match(r'^"((?:[^"\\]|\\.)*)"$', data)
+        if not match:
+            raise ConversionFailed(f"invalid registry string value: {raw!r}")
+        return {"type": "sz", "data": _reg_unescape(match.group(1))}
+    if data.lower().startswith("dword:"):
+        try:
+            value = int(data[6:].strip(), 16)
+        except ValueError as exc:
+            raise ConversionFailed(f"invalid registry dword: {raw!r}") from exc
+        return {"type": "dword", "data": value & 0xFFFFFFFF}
+    if data.lower().startswith("hex:"):
+        return {"type": "hex", "data": data[4:].strip().lower()}
+    hex_match = re.match(r"^hex\(([0-9a-fA-F]+)\):(.*)$", data, re.IGNORECASE)
+    if hex_match:
+        subtype = hex_match.group(1).lower()
+        payload = _reg_bytes(hex_match.group(2))
+        if subtype == "b":
+            if len(payload) != 8:
+                raise ConversionFailed("registry qword requires 8 bytes")
+            return {"type": "qword", "data": struct.unpack("<Q", payload)[0]}
+        text_value = payload.decode("utf-16-le", errors="replace")
+        if subtype == "1":
+            return {"type": "sz", "data": text_value.rstrip("\x00")}
+        if subtype == "2":
+            return {"type": "expand_sz", "data": text_value.rstrip("\x00")}
+        if subtype == "7":
+            parts = text_value.split("\x00")
+            while parts and parts[-1] == "":
+                parts.pop()
+            return {"type": "multi_sz", "data": parts}
+        return {"type": "hex", "data": hex_match.group(2).strip().lower()}
+    raise ConversionFailed(f"unsupported registry value data: {raw!r}")
+
+
+def _parse_reg(text: str) -> dict[str, dict[str, dict[str, object]]]:
+    logical: list[str] = []
+    buffer = ""
+    for raw in text.splitlines():
+        line = raw.rstrip("\r").strip()
+        if not line or line.startswith(";"):
+            if buffer:
+                raise ConversionFailed("dangling registry line continuation")
+            continue
+        buffer = f"{buffer}{line}" if buffer else line
+        if buffer.endswith("\\"):
+            buffer = buffer[:-1]
+            continue
+        logical.append(buffer)
+        buffer = ""
+    if buffer:
+        logical.append(buffer)
+    if not logical:
+        raise ConversionFailed("empty Windows Registry file")
+    if not _REG_HEADER.match(logical[0].strip()):
+        raise ConversionFailed("not a Windows Registry export (missing version header)")
+    sections: dict[str, dict[str, dict[str, object]]] = {}
+    current: dict[str, dict[str, object]] | None = None
+    for line in logical[1:]:
+        if line.startswith("["):
+            match = _REG_SECTION.match(line)
+            if not match:
+                raise ConversionFailed(f"invalid registry key section: {line!r}")
+            current = sections.setdefault(match.group(1).strip(), {})
+            continue
+        value_match = _REG_VALUE.match(line)
+        if not value_match:
+            raise ConversionFailed(f"invalid registry value line: {line!r}")
+        if current is None:
+            raise ConversionFailed("registry value before any key section")
+        name = "@" if value_match.group(2) == "@" else _reg_unescape(value_match.group(1))
+        current[name] = _reg_parse_data(value_match.group(3))
+    if not sections:
+        raise ConversionFailed("no registry key sections found")
+    return sections
+
+
+def _reg_value(name: str, item: object) -> dict[str, object]:
+    if isinstance(item, dict) and "type" in item:
+        kind = str(item.get("type", "")).strip().lower()
+        if kind not in _REG_TYPES:
+            raise ConversionFailed(f"invalid registry value type for {name!r}: {kind!r}")
+        data = item.get("data")
+    elif isinstance(item, str):
+        kind, data = "sz", item
+    elif isinstance(item, bool):
+        raise ConversionFailed(f"registry value {name!r} cannot be boolean")
+    elif isinstance(item, int):
+        kind, data = "dword", item
+    elif isinstance(item, list):
+        kind, data = "multi_sz", item
+    else:
+        raise ConversionFailed(f"registry value {name!r} has an unsupported JSON shape")
+    if kind in {"dword", "qword"}:
+        if isinstance(data, bool) or data in (None, ""):
+            raise ConversionFailed(f"registry {kind} value {name!r} requires an integer")
+        try:
+            number = int(str(data), 0) if not isinstance(data, int) else data
+        except ValueError as exc:
+            raise ConversionFailed(f"registry {kind} value {name!r} must be an integer") from exc
+        limit = 0xFFFFFFFF if kind == "dword" else 0xFFFFFFFFFFFFFFFF
+        if not 0 <= number <= limit:
+            raise ConversionFailed(f"registry {kind} value {name!r} is out of range")
+        data = number
+    elif kind == "multi_sz":
+        if isinstance(data, str):
+            data = [data]
+        if not isinstance(data, list):
+            raise ConversionFailed(f"registry multi_sz value {name!r} must be a list")
+        data = [str(item) for item in data]
+    else:
+        data = "" if data is None else str(data)
+    return {"type": kind, "data": data}
+
+
+def _reg_sections(value: object) -> dict[str, dict[str, dict[str, object]]]:
+    if not isinstance(value, dict):
+        raise ConversionFailed("registry JSON must be an object of key sections")
+    sections: dict[str, dict[str, dict[str, object]]] = {}
+    for section, values in value.items():
+        if not isinstance(values, dict):
+            raise ConversionFailed(f"registry key {section!r} must be an object")
+        normalized: dict[str, dict[str, object]] = {}
+        for name, item in values.items():
+            normalized[str(name)] = _reg_value(str(name), item)
+        sections[str(section)] = normalized
+    if not sections:
+        raise ConversionFailed("no registry key sections to write")
+    return sections
+
+
+def _reg_rows(sections: dict[str, dict[str, dict[str, object]]]) -> list[dict[str, object]]:
+    rows: list[dict[str, object]] = []
+    for section, values in sections.items():
+        for name, item in values.items():
+            rows.append(
+                {
+                    "section": section,
+                    "name": name,
+                    "type": item["type"],
+                    "data": item["data"],
+                }
+            )
+    return rows
+
+
+def _reg_from_rows(rows: list[dict[str, object]]) -> dict[str, dict[str, dict[str, object]]]:
+    sections: dict[str, dict[str, dict[str, object]]] = {}
+    for row in rows:
+        if not any(_stringify(value).strip() for value in row.values()):
+            continue
+        section = _stringify(row.get("section", "")).strip()
+        name = _stringify(row.get("name", "")).strip()
+        if not section or not name:
+            raise ConversionFailed("registry row requires section and name")
+        kind = _stringify(row.get("type", "sz")).strip().lower() or "sz"
+        if kind not in _REG_TYPES:
+            raise ConversionFailed(f"invalid registry value type: {kind!r}")
+        raw_data = _stringify(row.get("data", ""))
+        if kind in {"dword", "qword"}:
+            data: object = raw_data
+        elif kind == "multi_sz":
+            text = raw_data.strip()
+            if text.startswith("["):
+                try:
+                    parsed = json.loads(text)
+                except json.JSONDecodeError as exc:
+                    raise ConversionFailed("invalid registry multi_sz JSON") from exc
+                data = parsed
+            else:
+                data = [raw_data] if raw_data else []
+        else:
+            data = raw_data
+        sections.setdefault(section, {})[name] = _reg_value(name, {"type": kind, "data": data})
+    if not sections:
+        raise ConversionFailed("no registry rows found")
+    return sections
+
+
+def _reg_format_data(item: dict[str, object]) -> str:
+    kind = str(item["type"])
+    data = item.get("data")
+    if kind == "sz":
+        return '"' + _reg_escape(str(data)) + '"'
+    if kind == "dword":
+        return f"dword:{int(data):08x}"
+    if kind == "qword":
+        payload = struct.pack("<Q", int(data))
+        return "hex(b):" + ",".join(f"{byte:02x}" for byte in payload)
+    if kind == "hex":
+        return "hex:" + str(data)
+    if kind == "expand_sz":
+        payload = (str(data) + "\x00").encode("utf-16-le")
+        return "hex(2):" + ",".join(f"{byte:02x}" for byte in payload)
+    if kind == "multi_sz":
+        items = data if isinstance(data, list) else [str(data)]
+        payload = "".join(str(element) + "\x00" for element in items).encode("utf-16-le") + b"\x00\x00"
+        return "hex(7):" + ",".join(f"{byte:02x}" for byte in payload)
+    raise ConversionFailed(f"unsupported registry type: {kind!r}")
+
+
+def _write_reg(sections: dict[str, dict[str, dict[str, object]]]) -> str:
+    lines = ["Windows Registry Editor Version 5.00", ""]
+    for section, values in sections.items():
+        lines.append(f"[{section}]")
+        for name, item in values.items():
+            key = "@" if name == "@" else '"' + _reg_escape(name) + '"'
+            lines.append(f"{key}={_reg_format_data(item)}")
+        lines.append("")
+    return "\n".join(lines).rstrip() + "\n"
+
+
+class RegConverter(Converter):
+    name = "reg-convert"
+    sources = frozenset({"reg", "json", "csv", "tsv"})
+    targets = frozenset({"reg", "json", "csv", "tsv"})
+    cost = 3
+    note = "Convert Windows Registry exports to/from JSON, CSV and TSV"
+    pairs = frozenset(
+        (source, target)
+        for source in ("reg", "json", "csv", "tsv")
+        for target in ("reg", "json", "csv", "tsv")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "reg":
+            sections = _parse_reg(_read_text(source))
+        elif src == "json":
+            try:
+                sections = _reg_sections(json.loads(_read_text(source)))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            rows = _from_delimited(_read_text(source), "\t" if src == "tsv" else ",")
+            sections = _reg_from_rows(rows)
+        if dst == "reg":
+            _write_text(target, _write_reg(sections))
+        elif dst == "json":
+            _write_text(target, json.dumps(sections, ensure_ascii=False, indent=2) + "\n")
+        else:
+            _write_text(target, _delimited(_reg_rows(sections), "\t" if dst == "tsv" else ","))
+
+
 for _converter in (
     CrontabConverter(), FstabConverter(), LdifConverter(), DesktopConverter(),
-    SystemdConverter(), SshConfigConverter(), DnsConverter(),
+    SystemdConverter(), SshConfigConverter(), DnsConverter(), RegConverter(),
 ):
     register(_converter)

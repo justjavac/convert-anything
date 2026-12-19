@@ -1,11 +1,11 @@
-"""Chemical structure formats: MDL MOL/SDF (V2000) and XYZ coordinates.
+"""Chemical structure formats: MDL MOL/SDF (V2000), XYZ coordinates and Tripos MOL2.
 
 SDF records are parsed into molecules with atoms, bonds and data fields, then
 emitted to/from JSON, CSV and TSV. XYZ files store atom coordinates with a
-title/comment line and convert to/from the same JSON/CSV/TSV shapes. Tabular
-output uses one row per atom, bond or property (``record,title,kind,a,b,c,d``),
-mirroring the 3D mesh exchange convention. Standard library only; V3000 and
-malformed records raise ConversionFailed.
+title/comment line and MOL2 files store named atoms, bond types and charges;
+both convert to/from the same JSON/CSV/TSV shapes. Tabular output uses one row
+per atom, bond or property, mirroring the 3D mesh exchange convention. Standard
+library only; V3000 and malformed records raise ConversionFailed.
 """
 
 from __future__ import annotations
@@ -605,5 +605,412 @@ class XyzConverter(Converter):
             _write_text(target, _delimited(_xyz_to_rows(molecules), "\t" if dst == "tsv" else ","))
 
 
+# -- Tripos MOL2 ---------------------------------------------------------
+
+def _parse_mol2(text: str) -> list[dict[str, object]]:
+    lines = text.splitlines()
+    molecules: list[dict[str, object]] = []
+    index = 0
+    while index < len(lines):
+        marker = lines[index].strip()
+        if not marker:
+            index += 1
+            continue
+        if marker.upper() != "@<TRIPOS>MOLECULE":
+            raise ConversionFailed(f"expected @<TRIPOS>MOLECULE, got: {marker!r}")
+        index += 1
+        section: list[str] = []
+        while index < len(lines) and not lines[index].strip().upper().startswith("@<TRIPOS>"):
+            section.append(lines[index].strip())
+            index += 1
+        if not section or not section[0]:
+            raise ConversionFailed("MOL2 molecule section has no name")
+        title = section[0]
+        counts = section[1].split() if len(section) > 1 else []
+        try:
+            atom_count = int(counts[0])
+            bond_count = int(counts[1]) if len(counts) > 1 else 0
+        except (ValueError, IndexError) as exc:
+            raise ConversionFailed("MOL2 molecule section is missing atom/bond counts") from exc
+        if atom_count <= 0 or atom_count > _MAX_ATOMS:
+            raise ConversionFailed("MOL2 atom count out of range")
+        if bond_count < 0:
+            raise ConversionFailed("invalid MOL2 bond count")
+        mol_type = section[2] if len(section) > 2 and section[2] else "SMALL"
+        charge_type = section[3] if len(section) > 3 and section[3] else "NO_CHARGES"
+        atoms: list[dict[str, object]] = []
+        bonds: list[dict[str, object]] = []
+        while index < len(lines):
+            marker = lines[index].strip()
+            if not marker:
+                index += 1
+                continue
+            if not marker.upper().startswith("@<TRIPOS>"):
+                raise ConversionFailed(f"unexpected MOL2 line: {marker!r}")
+            section_name = marker[len("@<TRIPOS>"):].strip().upper()
+            if section_name == "MOLECULE":
+                break
+            index += 1
+            block: list[str] = []
+            while index < len(lines) and not lines[index].strip().upper().startswith("@<TRIPOS>"):
+                row = lines[index].strip()
+                index += 1
+                if row:
+                    block.append(row)
+            if section_name == "ATOM":
+                for row in block:
+                    parts = row.split()
+                    if len(parts) < 6:
+                        raise ConversionFailed(f"invalid MOL2 atom line: {row!r}")
+                    try:
+                        atom_id = int(parts[0])
+                        x, y, z = float(parts[2]), float(parts[3]), float(parts[4])
+                    except ValueError as exc:
+                        raise ConversionFailed(f"invalid MOL2 atom fields: {row!r}") from exc
+                    atom_type = parts[5]
+                    element = re.split(r"[.\d]", atom_type, maxsplit=1)[0] or "C"
+                    atom: dict[str, object] = {
+                        "id": atom_id,
+                        "name": parts[1],
+                        "element": element,
+                        "x": x,
+                        "y": y,
+                        "z": z,
+                        "type": atom_type,
+                    }
+                    if len(parts) > 6:
+                        try:
+                            atom["subst_id"] = int(parts[6])
+                        except ValueError:
+                            pass
+                    if len(parts) > 7 and parts[7]:
+                        atom["subst_name"] = parts[7]
+                    if len(parts) > 8:
+                        try:
+                            atom["charge"] = float(parts[8])
+                        except ValueError:
+                            pass
+                    atoms.append(atom)
+                    if len(atoms) > _MAX_ATOMS:
+                        raise ConversionFailed("MOL2 atom limit exceeded")
+            elif section_name == "BOND":
+                for row in block:
+                    parts = row.split()
+                    if len(parts) < 4:
+                        raise ConversionFailed(f"invalid MOL2 bond line: {row!r}")
+                    try:
+                        bond_id = int(parts[0])
+                        first = int(parts[1])
+                        second = int(parts[2])
+                    except ValueError as exc:
+                        raise ConversionFailed(f"invalid MOL2 bond fields: {row!r}") from exc
+                    order_text = parts[3]
+                    order: object = int(order_text) if order_text.isdigit() else order_text
+                    bonds.append({"id": bond_id, "a": first, "b": second, "order": order})
+        if len(atoms) != atom_count:
+            raise ConversionFailed("MOL2 atom count does not match the ATOM section")
+        if len(bonds) != bond_count:
+            raise ConversionFailed("MOL2 bond count does not match the BOND section")
+        for bond in bonds:
+            if not (1 <= int(bond["a"]) <= len(atoms) and 1 <= int(bond["b"]) <= len(atoms)):
+                raise ConversionFailed("MOL2 bond atom index out of range")
+        molecules.append(
+            {
+                "title": title,
+                "mol_type": mol_type,
+                "charge_type": charge_type,
+                "atoms": atoms,
+                "bonds": bonds,
+            }
+        )
+        if len(molecules) > _MAX_RECORDS:
+            raise ConversionFailed("MOL2 molecule limit exceeded")
+    if not molecules:
+        raise ConversionFailed("no MOL2 molecules found")
+    return molecules
+
+
+def _mol2_molecules(value: object) -> list[dict[str, object]]:
+    if isinstance(value, dict):
+        if isinstance(value.get("molecules"), list):
+            value = value["molecules"]
+        elif "atoms" in value:
+            value = [value]
+        else:
+            raise ConversionFailed("MOL2 JSON needs a molecule object or a list of molecules")
+    if not isinstance(value, list):
+        raise ConversionFailed("MOL2 JSON must be a list of molecules")
+    molecules: list[dict[str, object]] = []
+    for item in value:
+        if not isinstance(item, dict):
+            raise ConversionFailed("MOL2 molecule must be an object")
+        raw_atoms = item.get("atoms")
+        if not isinstance(raw_atoms, list) or not raw_atoms:
+            raise ConversionFailed("MOL2 molecule requires a non-empty atoms list")
+        atoms: list[dict[str, object]] = []
+        for atom_index, raw in enumerate(raw_atoms, start=1):
+            if not isinstance(raw, dict):
+                raise ConversionFailed("MOL2 atom must be an object")
+            atom_type = _stringify(raw.get("type", "")).strip()
+            element = _stringify(raw.get("element", "")).strip()
+            if not element and atom_type:
+                element = re.split(r"[.\d]", atom_type, maxsplit=1)[0]
+            if not element or len(element) > 3:
+                raise ConversionFailed(f"invalid MOL2 element symbol: {element!r}")
+            try:
+                x = float(raw.get("x", 0.0))
+                y = float(raw.get("y", 0.0))
+                z = float(raw.get("z", 0.0))
+                atom_id = int(raw.get("id", atom_index))
+            except (ValueError, TypeError) as exc:
+                raise ConversionFailed("MOL2 atom coordinates must be numeric") from exc
+            atom: dict[str, object] = {
+                "id": atom_id,
+                "name": _stringify(raw.get("name", "")).strip() or f"{element}{atom_id}",
+                "element": element,
+                "x": x,
+                "y": y,
+                "z": z,
+                "type": atom_type or element,
+            }
+            if raw.get("subst_id") not in (None, ""):
+                try:
+                    atom["subst_id"] = int(raw["subst_id"])  # type: ignore[arg-type]
+                except (ValueError, TypeError) as exc:
+                    raise ConversionFailed("MOL2 subst_id must be an integer") from exc
+            if raw.get("subst_name") not in (None, ""):
+                atom["subst_name"] = _stringify(raw["subst_name"]).strip()
+            if raw.get("charge") not in (None, ""):
+                try:
+                    atom["charge"] = float(raw["charge"])  # type: ignore[arg-type]
+                except (ValueError, TypeError) as exc:
+                    raise ConversionFailed("MOL2 charge must be numeric") from exc
+            atoms.append(atom)
+        raw_bonds = item.get("bonds", [])
+        if raw_bonds is None:
+            raw_bonds = []
+        if not isinstance(raw_bonds, list):
+            raise ConversionFailed("MOL2 bonds must be a list")
+        bonds: list[dict[str, object]] = []
+        for bond_index, raw in enumerate(raw_bonds, start=1):
+            if not isinstance(raw, dict):
+                raise ConversionFailed("MOL2 bond must be an object")
+            try:
+                bond_id = int(raw.get("id", bond_index))
+                first = int(raw.get("a", 0))
+                second = int(raw.get("b", 0))
+            except (ValueError, TypeError) as exc:
+                raise ConversionFailed("MOL2 bond fields must be integers") from exc
+            if not (1 <= first <= len(atoms) and 1 <= second <= len(atoms)):
+                raise ConversionFailed("MOL2 bond atom index out of range")
+            raw_order = raw.get("order", 1)
+            order: object = int(raw_order) if str(raw_order).isdigit() else str(raw_order)
+            bonds.append({"id": bond_id, "a": first, "b": second, "order": order})
+        molecules.append(
+            {
+                "title": _stringify(item.get("title", "")).strip() or "MOL",
+                "mol_type": _stringify(item.get("mol_type", "")).strip() or "SMALL",
+                "charge_type": _stringify(item.get("charge_type", "")).strip() or "NO_CHARGES",
+                "atoms": atoms,
+                "bonds": bonds,
+            }
+        )
+    if not molecules:
+        raise ConversionFailed("no MOL2 molecules to write")
+    return molecules
+
+
+def _mol2_to_rows(molecules: list[dict[str, object]]) -> list[dict[str, object]]:
+    rows: list[dict[str, object]] = []
+    for record, molecule in enumerate(molecules, start=1):
+        title = molecule.get("title", "")
+        atoms = molecule.get("atoms", [])
+        if isinstance(atoms, list):
+            for atom in atoms:
+                if isinstance(atom, dict):
+                    rows.append(
+                        {
+                            "record": record,
+                            "title": title,
+                            "kind": "atom",
+                            "a": atom.get("element", ""),
+                            "b": atom.get("x", ""),
+                            "c": atom.get("y", ""),
+                            "d": atom.get("z", ""),
+                            "id": atom.get("id", ""),
+                            "name": atom.get("name", ""),
+                            "type": atom.get("type", ""),
+                            "subst_id": atom.get("subst_id", ""),
+                            "subst_name": atom.get("subst_name", ""),
+                            "charge": atom.get("charge", ""),
+                        }
+                    )
+        bonds = molecule.get("bonds", [])
+        if isinstance(bonds, list):
+            for bond in bonds:
+                if isinstance(bond, dict):
+                    rows.append(
+                        {
+                            "record": record,
+                            "title": title,
+                            "kind": "bond",
+                            "a": bond.get("a", ""),
+                            "b": bond.get("b", ""),
+                            "c": bond.get("order", ""),
+                            "d": "",
+                            "id": bond.get("id", ""),
+                            "name": "",
+                            "type": "",
+                            "subst_id": "",
+                            "subst_name": "",
+                            "charge": "",
+                        }
+                    )
+    return rows
+
+
+def _mol2_from_rows(rows: list[dict[str, object]]) -> list[dict[str, object]]:
+    grouped: dict[str, dict[str, object]] = {}
+    order: list[str] = []
+    for row in rows:
+        if not any(_stringify(value).strip() for value in row.values()):
+            continue
+        key = _stringify(row.get("record", "1")).strip() or "1"
+        if key not in grouped:
+            grouped[key] = {
+                "title": _stringify(row.get("title", "")).strip() or "MOL",
+                "mol_type": "SMALL",
+                "charge_type": "NO_CHARGES",
+                "atoms": [],
+                "bonds": [],
+            }
+            order.append(key)
+        molecule = grouped[key]
+        kind = _stringify(row.get("kind", "")).strip().lower()
+        if kind == "atom":
+            atoms = molecule["atoms"]
+            if isinstance(atoms, list):
+                element = _stringify(row.get("element", row.get("a", ""))).strip()
+                atom: dict[str, object] = {
+                    "id": _stringify(row.get("id", "")).strip() or len(atoms) + 1,
+                    "name": _stringify(row.get("name", "")).strip(),
+                    "element": element,
+                    "x": _stringify(row.get("x", row.get("b", ""))).strip(),
+                    "y": _stringify(row.get("y", row.get("c", ""))).strip(),
+                    "z": _stringify(row.get("z", row.get("d", ""))).strip(),
+                    "type": _stringify(row.get("type", "")).strip(),
+                }
+                if _stringify(row.get("subst_id", "")).strip():
+                    atom["subst_id"] = _stringify(row.get("subst_id", "")).strip()
+                if _stringify(row.get("subst_name", "")).strip():
+                    atom["subst_name"] = _stringify(row.get("subst_name", "")).strip()
+                if _stringify(row.get("charge", "")).strip():
+                    atom["charge"] = _stringify(row.get("charge", "")).strip()
+                atoms.append(atom)
+        elif kind == "bond":
+            bonds = molecule["bonds"]
+            if isinstance(bonds, list):
+                bonds.append(
+                    {
+                        "id": _stringify(row.get("id", "")).strip() or len(bonds) + 1,
+                        "a": _stringify(row.get("a", "")).strip(),
+                        "b": _stringify(row.get("b", "")).strip(),
+                        "order": _stringify(row.get("order", row.get("c", ""))).strip() or "1",
+                    }
+                )
+        elif kind:
+            raise ConversionFailed(f"unknown MOL2 row kind: {kind!r}")
+    if not order:
+        raise ConversionFailed("no MOL2 rows found")
+    return _mol2_molecules([grouped[key] for key in order])
+
+
+def _write_mol2(molecules: list[dict[str, object]]) -> str:
+    lines: list[str] = []
+    for molecule in molecules:
+        atoms = molecule.get("atoms", [])
+        bonds = molecule.get("bonds", [])
+        if not isinstance(atoms, list) or not atoms:
+            raise ConversionFailed("MOL2 molecule has no atoms")
+        if not isinstance(bonds, list):
+            raise ConversionFailed("MOL2 bonds must be a list")
+        lines.append("@<TRIPOS>MOLECULE")
+        lines.append(str(molecule.get("title", "") or "MOL"))
+        lines.append(f"{len(atoms)} {len(bonds)} 0 0 0")
+        lines.append(str(molecule.get("mol_type", "") or "SMALL"))
+        lines.append(str(molecule.get("charge_type", "") or "NO_CHARGES"))
+        lines.append("")
+        lines.append("@<TRIPOS>ATOM")
+        for atom_index, atom in enumerate(atoms, start=1):
+            if not isinstance(atom, dict):
+                raise ConversionFailed("MOL2 atom must be an object")
+            element = _stringify(atom.get("element", "")).strip() or "C"
+            atom_type = _stringify(atom.get("type", "")).strip() or element
+            try:
+                atom_id = int(atom.get("id", atom_index))
+                x = float(atom.get("x", 0.0))
+                y = float(atom.get("y", 0.0))
+                z = float(atom.get("z", 0.0))
+                subst_id = int(atom.get("subst_id", 1) or 1)
+                charge = float(atom.get("charge", 0.0) or 0.0)
+            except (ValueError, TypeError) as exc:
+                raise ConversionFailed("MOL2 atom numeric fields must be valid") from exc
+            name = _stringify(atom.get("name", "")).strip() or f"{element}{atom_id}"
+            subst_name = _stringify(atom.get("subst_name", "")).strip() or "MOL"
+            lines.append(
+                f"{atom_id:7d} {name:<8s} {x:10.4f} {y:10.4f} {z:10.4f} "
+                f"{atom_type:<6s} {subst_id:4d} {subst_name:<8s} {charge:8.4f}"
+            )
+        lines.append("@<TRIPOS>BOND")
+        for bond_index, bond in enumerate(bonds, start=1):
+            if not isinstance(bond, dict):
+                raise ConversionFailed("MOL2 bond must be an object")
+            try:
+                bond_id = int(bond.get("id", bond_index))
+                first = int(bond.get("a", 0))
+                second = int(bond.get("b", 0))
+            except (ValueError, TypeError) as exc:
+                raise ConversionFailed("MOL2 bond fields must be integers") from exc
+            lines.append(f"{bond_id:6d} {first:5d} {second:5d} {bond.get('order', 1)}")
+        lines.append("")
+    if not lines:
+        raise ConversionFailed("no MOL2 molecules to write")
+    return "\n".join(lines).rstrip() + "\n"
+
+
+class Mol2Converter(Converter):
+    name = "mol2-convert"
+    sources = frozenset({"mol2", "json", "csv", "tsv"})
+    targets = frozenset({"mol2", "json", "csv", "tsv"})
+    cost = 3
+    note = "Convert Tripos MOL2 molecules to/from JSON, CSV and TSV"
+    pairs = frozenset(
+        (source, target)
+        for source in ("mol2", "json", "csv", "tsv")
+        for target in ("mol2", "json", "csv", "tsv")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "mol2":
+            molecules = _parse_mol2(_read_text(source))
+        elif src == "json":
+            try:
+                molecules = _mol2_molecules(json.loads(_read_text(source)))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            rows = _from_delimited(_read_text(source), "\t" if src == "tsv" else ",")
+            molecules = _mol2_from_rows(rows)
+        if dst == "mol2":
+            _write_text(target, _write_mol2(molecules))
+        elif dst == "json":
+            _write_text(target, json.dumps(molecules, ensure_ascii=False, indent=2) + "\n")
+        else:
+            _write_text(target, _delimited(_mol2_to_rows(molecules), "\t" if dst == "tsv" else ","))
+
+
 register(SdfConverter())
 register(XyzConverter())
+register(Mol2Converter())

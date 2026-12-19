@@ -1,11 +1,11 @@
-"""Personal-finance and bank-statement formats: QIF, OFX, MT940, Ledger and CAMT.
+"""Financial and trading message formats: QIF, OFX, MT940, Ledger, CAMT, Beancount and FIX.
 
-QIF (Quicken Interchange Format) and Ledger journals are line-oriented
-transaction ledgers; OFX, MT940 and ISO 20022 CAMT.053 are bank statement
-interchange formats. All convert to/from JSON and CSV so transaction data can
-flow into the wider graph. Every direction is declared explicitly via
-``pairs``. Parsing is standard-library only and malformed ledgers raise
-ConversionFailed.
+QIF (Quicken Interchange Format), Ledger and Beancount journals are
+line-oriented transaction ledgers; OFX, MT940 and ISO 20022 CAMT.053 are bank
+statement interchange formats; FIX is a tag=value trading protocol. All convert
+to/from JSON and CSV so transaction data can flow into the wider graph. Every
+direction is declared explicitly via ``pairs``. Parsing is standard-library
+only and malformed input raises ConversionFailed.
 """
 
 from __future__ import annotations
@@ -1076,7 +1076,444 @@ class CamtConverter(Converter):
             _write_text(target, _delimited(rows, "\t" if dst == "tsv" else ","))
 
 
+# -- Beancount journal ---------------------------------------------------
+
+_BEANCOUNT_HEADER = re.compile(
+    r"^(?P<date>\d{4}-\d{2}-\d{2})\s+(?P<flag>[*!]|txn)(?:\s+(?P<rest>.*))?$",
+    re.IGNORECASE,
+)
+_BEANCOUNT_STRING = re.compile(r'"((?:[^"\\]|\\.)*)"')
+
+
+def _beancount_unquote(value: str) -> str:
+    return re.sub(r"\\(.)", lambda match: match.group(1), value)
+
+
+def _parse_beancount_posting(text: str) -> dict[str, object]:
+    parts = re.split(r"\s{2,}|\t", text.strip(), maxsplit=1)
+    account = parts[0].strip()
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9:._-]*", account):
+        raise ConversionFailed(f"invalid Beancount account: {account!r}")
+    amount: float | None = None
+    currency = ""
+    if len(parts) > 1 and parts[1].strip():
+        tokens = parts[1].strip().split()
+        try:
+            amount = float(tokens[0].replace(",", ""))
+        except ValueError as exc:
+            raise ConversionFailed(f"invalid Beancount amount: {tokens[0]!r}") from exc
+        if len(tokens) > 1:
+            currency = tokens[1].strip()
+    return {"account": account, "amount": amount, "currency": currency}
+
+
+def _parse_beancount(text: str) -> list[dict[str, object]]:
+    transactions: list[dict[str, object]] = []
+    current: dict[str, object] | None = None
+    for raw in text.splitlines():
+        line = raw.rstrip("\r")
+        stripped = line.strip()
+        if not stripped or stripped.startswith(";"):
+            continue
+        if line[:1].isspace():
+            if current is None:
+                raise ConversionFailed("Beancount posting before any transaction header")
+            posting_text = stripped.split(";", 1)[0].strip()
+            if not posting_text:
+                continue
+            postings = current.get("postings")
+            if isinstance(postings, list):
+                postings.append(_parse_beancount_posting(posting_text))
+            continue
+        header = _BEANCOUNT_HEADER.match(stripped)
+        if not header:
+            if re.match(r"^\d{4}-\d{2}-\d{2}\s+", stripped):
+                current = None
+                continue
+            if stripped.startswith(("option ", "include ", "plugin ", "pushtag ", "poptag ")):
+                current = None
+                continue
+            raise ConversionFailed(f"invalid Beancount line: {stripped!r}")
+        rest = (header.group("rest") or "").strip()
+        strings = [_beancount_unquote(item) for item in _BEANCOUNT_STRING.findall(rest)]
+        if len(strings) >= 2:
+            payee, narration = strings[0], strings[1]
+        elif len(strings) == 1:
+            payee, narration = "", strings[0]
+        else:
+            payee, narration = "", rest.split("#", 1)[0].strip()
+        flag = header.group("flag")
+        if flag.lower() == "txn":
+            flag = "*"
+        current = {
+            "date": _iso_date(header.group("date")),
+            "flag": flag,
+            "payee": payee,
+            "narration": narration,
+            "postings": [],
+        }
+        transactions.append(current)
+        if len(transactions) > _MAX_TRANSACTIONS:
+            raise ConversionFailed("Beancount transaction limit exceeded")
+    transactions = [
+        transaction
+        for transaction in transactions
+        if isinstance(transaction.get("postings"), list) and transaction["postings"]
+    ]
+    if not transactions:
+        raise ConversionFailed("no Beancount transactions found")
+    return transactions
+
+
+def _beancount_rows(transactions: list[dict[str, object]]) -> list[dict[str, object]]:
+    rows: list[dict[str, object]] = []
+    for index, transaction in enumerate(transactions, start=1):
+        postings = transaction.get("postings", [])
+        if not isinstance(postings, list) or not postings:
+            raise ConversionFailed("Beancount transaction has no postings")
+        for posting in postings:
+            if not isinstance(posting, dict):
+                raise ConversionFailed("Beancount posting must be an object")
+            rows.append(
+                {
+                    "transaction": index,
+                    "date": transaction.get("date", ""),
+                    "flag": transaction.get("flag", "*"),
+                    "payee": transaction.get("payee", ""),
+                    "narration": transaction.get("narration", ""),
+                    "account": posting.get("account", ""),
+                    "amount": "" if posting.get("amount") is None else posting.get("amount"),
+                    "currency": posting.get("currency", ""),
+                }
+            )
+    return rows
+
+
+def _beancount_transactions(value: object) -> list[dict[str, object]]:
+    if isinstance(value, dict) and isinstance(value.get("transactions"), list):
+        value = value["transactions"]
+    elif isinstance(value, dict):
+        value = [value]
+    if not isinstance(value, list):
+        raise ConversionFailed("Beancount JSON must be a list of transactions")
+    transactions: list[dict[str, object]] = []
+    for item in value:
+        if not isinstance(item, dict):
+            raise ConversionFailed("Beancount transaction must be an object")
+        date = _iso_date(_stringify(item.get("date", "")))
+        flag = _stringify(item.get("flag", "*")).strip() or "*"
+        if flag not in {"*", "!"}:
+            raise ConversionFailed(f"invalid Beancount transaction flag: {flag!r}")
+        payee = _stringify(item.get("payee", "")).strip()
+        narration = _stringify(item.get("narration", "")).strip()
+        raw_postings = item.get("postings", [])
+        if not isinstance(raw_postings, list) or not raw_postings:
+            raise ConversionFailed("Beancount transaction requires at least one posting")
+        postings: list[dict[str, object]] = []
+        for raw_posting in raw_postings:
+            if not isinstance(raw_posting, dict):
+                raise ConversionFailed("Beancount posting must be an object")
+            account = _stringify(raw_posting.get("account", "")).strip()
+            if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9:._-]*", account):
+                raise ConversionFailed(f"invalid Beancount account: {account!r}")
+            raw_amount = raw_posting.get("amount")
+            amount: float | None = None
+            if raw_amount not in (None, ""):
+                if isinstance(raw_amount, bool):
+                    raise ConversionFailed("Beancount posting amount must be numeric")
+                try:
+                    amount = float(str(raw_amount).replace(",", ""))
+                except (ValueError, TypeError) as exc:
+                    raise ConversionFailed(f"invalid Beancount amount: {raw_amount!r}") from exc
+            currency = _stringify(raw_posting.get("currency", "")).strip()
+            postings.append({"account": account, "amount": amount, "currency": currency})
+        transactions.append(
+            {"date": date, "flag": flag, "payee": payee, "narration": narration, "postings": postings}
+        )
+    if not transactions:
+        raise ConversionFailed("no Beancount transactions to write")
+    return transactions
+
+
+def _beancount_from_rows(rows: list[dict[str, object]]) -> list[dict[str, object]]:
+    grouped: dict[str, dict[str, object]] = {}
+    order: list[str] = []
+    for row in rows:
+        if not any(_stringify(value).strip() for value in row.values()):
+            continue
+        date = _iso_date(_stringify(row.get("date", "")))
+        flag = _stringify(row.get("flag", "*")).strip() or "*"
+        if flag not in {"*", "!"}:
+            raise ConversionFailed(f"invalid Beancount transaction flag: {flag!r}")
+        payee = _stringify(row.get("payee", "")).strip()
+        narration = _stringify(row.get("narration", "")).strip()
+        account = _stringify(row.get("account", "")).strip()
+        if not account:
+            raise ConversionFailed("Beancount posting requires an account")
+        raw_amount = _stringify(row.get("amount", "")).strip()
+        amount: float | None = None
+        if raw_amount:
+            try:
+                amount = float(raw_amount.replace(",", ""))
+            except ValueError as exc:
+                raise ConversionFailed(f"invalid Beancount amount: {raw_amount!r}") from exc
+        currency = _stringify(row.get("currency", "")).strip()
+        key = _stringify(row.get("transaction", "")).strip() or f"{date}|{flag}|{payee}|{narration}"
+        if key not in grouped:
+            grouped[key] = {
+                "date": date,
+                "flag": flag,
+                "payee": payee,
+                "narration": narration,
+                "postings": [],
+            }
+            order.append(key)
+        postings = grouped[key]["postings"]
+        if isinstance(postings, list):
+            postings.append({"account": account, "amount": amount, "currency": currency})
+    if not order:
+        raise ConversionFailed("no Beancount rows found")
+    return [grouped[key] for key in order]
+
+
+def _write_beancount(transactions: list[dict[str, object]]) -> str:
+    lines: list[str] = []
+    for transaction in transactions:
+        flag = str(transaction.get("flag", "*") or "*")
+        payee = str(transaction.get("payee", "") or "").replace('"', '\\"')
+        narration = str(transaction.get("narration", "") or "").replace('"', '\\"')
+        header = f"{transaction['date']} {flag}"
+        if payee:
+            header += f' "{payee}"'
+        if narration or not payee:
+            header += f' "{narration}"'
+        lines.append(header)
+        postings = transaction.get("postings", [])
+        if not isinstance(postings, list):
+            raise ConversionFailed("invalid Beancount postings")
+        for posting in postings:
+            if not isinstance(posting, dict):
+                raise ConversionFailed("invalid Beancount posting")
+            line = f"  {posting.get('account', '')}"
+            amount = posting.get("amount")
+            if amount is not None:
+                currency = str(posting.get("currency", "") or "").strip()
+                rendered = _ledger_format_amount(float(amount))
+                line += f"  {rendered}" + (f" {currency}" if currency else "")
+            lines.append(line)
+        lines.append("")
+    if not lines:
+        raise ConversionFailed("no Beancount transactions to write")
+    return "\n".join(lines).rstrip() + "\n"
+
+
+class BeancountConverter(Converter):
+    name = "beancount-convert"
+    sources = frozenset({"beancount", "json", "csv", "tsv"})
+    targets = frozenset({"beancount", "json", "csv", "tsv"})
+    cost = 3
+    note = "Convert Beancount journal transactions to/from JSON, CSV and TSV"
+    pairs = frozenset(
+        (source, target)
+        for source in ("beancount", "json", "csv", "tsv")
+        for target in ("beancount", "json", "csv", "tsv")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "beancount":
+            transactions = _parse_beancount(_read_text(source))
+        elif src == "json":
+            try:
+                transactions = _beancount_transactions(json.loads(_read_text(source)))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            rows = _from_delimited(_read_text(source), "\t" if src == "tsv" else ",")
+            transactions = _beancount_from_rows(rows)
+        if dst == "beancount":
+            _write_text(target, _write_beancount(transactions))
+        elif dst == "json":
+            _write_text(target, json.dumps(transactions, ensure_ascii=False, indent=2) + "\n")
+        else:
+            _write_text(
+                target,
+                _delimited(_beancount_rows(transactions), "\t" if dst == "tsv" else ","),
+            )
+
+
+# -- FIX protocol --------------------------------------------------------
+
+_FIX_FIELD = re.compile(r"^(\d+)=(.*)$", re.DOTALL)
+
+
+def _parse_fix(text: str) -> list[dict[str, object]]:
+    if "\x01" in text:
+        delimiter = "\x01"
+    elif "|" in text:
+        delimiter = "|"
+    else:
+        raise ConversionFailed("FIX data must use SOH (\\x01) or pipe delimiters")
+    normalized = text.replace("\r\n", "\n").replace("\r", "\n").replace("\n", delimiter)
+    tokens = [token.strip() for token in normalized.split(delimiter) if token.strip()]
+    messages: list[dict[str, object]] = []
+    pairs: list[tuple[int, str]] = []
+    for token in tokens:
+        match = _FIX_FIELD.match(token)
+        if not match:
+            raise ConversionFailed(f"invalid FIX field: {token!r}")
+        tag = int(match.group(1))
+        value = match.group(2)
+        if not pairs and tag != 8:
+            raise ConversionFailed("FIX message must start with tag 8 (BeginString)")
+        pairs.append((tag, value))
+        if tag == 10:
+            messages.append(_fix_message_dict(pairs))
+            pairs = []
+            if len(messages) > _MAX_TRANSACTIONS:
+                raise ConversionFailed("FIX message limit exceeded")
+    if pairs:
+        raise ConversionFailed("FIX message is missing checksum field 10")
+    if not messages:
+        raise ConversionFailed("no FIX messages found")
+    return messages
+
+
+def _fix_message_dict(pairs: list[tuple[int, str]]) -> dict[str, object]:
+    fields: dict[str, object] = {}
+    for tag, value in pairs:
+        key = str(tag)
+        if key in fields:
+            existing = fields[key]
+            if isinstance(existing, list):
+                existing.append(value)
+            else:
+                fields[key] = [existing, value]
+        else:
+            fields[key] = value
+    checksum_ok = False
+    length_ok = False
+    checksum_index = next((i for i, (tag, _) in enumerate(pairs) if tag == 10), -1)
+    length_index = next((i for i, (tag, _) in enumerate(pairs) if tag == 9), -1)
+    if checksum_index > 0:
+        before = "".join(f"{tag}={value}\x01" for tag, value in pairs[:checksum_index])
+        try:
+            checksum_ok = int(pairs[checksum_index][1]) == sum(before.encode("utf-8")) % 256
+        except ValueError:
+            checksum_ok = False
+        if 0 < length_index < checksum_index:
+            body = "".join(f"{tag}={value}\x01" for tag, value in pairs[length_index + 1:checksum_index])
+            try:
+                length_ok = int(pairs[length_index][1]) == len(body.encode("utf-8"))
+            except ValueError:
+                length_ok = False
+    return {
+        "msg_type": str(fields.get("35", "")),
+        "fields": fields,
+        "checksum_ok": checksum_ok,
+        "length_ok": length_ok,
+    }
+
+
+def _fix_messages(value: object) -> list[dict[str, object]]:
+    if isinstance(value, dict):
+        if isinstance(value.get("messages"), list):
+            value = value["messages"]
+        elif "fields" in value:
+            value = [value]
+        else:
+            raise ConversionFailed("FIX JSON needs a message object or a list of messages")
+    if not isinstance(value, list):
+        raise ConversionFailed("FIX JSON must be a list of messages")
+    messages: list[dict[str, object]] = []
+    for item in value:
+        if not isinstance(item, dict):
+            raise ConversionFailed("FIX message must be an object")
+        raw_fields = item.get("fields", item)
+        if not isinstance(raw_fields, dict):
+            raise ConversionFailed("FIX fields must be an object")
+        fields: dict[str, object] = {}
+        for key, field_value in raw_fields.items():
+            if key in {"msg_type", "checksum_ok", "length_ok"} and "fields" in item:
+                continue
+            tag = str(key).strip()
+            if not tag.isdigit():
+                raise ConversionFailed(f"invalid FIX tag: {key!r}")
+            if isinstance(field_value, list):
+                fields[tag] = ["" if element is None else str(element) for element in field_value]
+            elif field_value is None:
+                fields[tag] = ""
+            elif isinstance(field_value, dict):
+                raise ConversionFailed(f"FIX tag {tag!r} cannot hold an object")
+            else:
+                fields[tag] = str(field_value)
+        if "8" not in fields or "35" not in fields:
+            raise ConversionFailed("FIX message requires tags 8 (BeginString) and 35 (MsgType)")
+        messages.append({"fields": fields})
+    if not messages:
+        raise ConversionFailed("no FIX messages to write")
+    return messages
+
+
+def _write_fix(messages: list[dict[str, object]]) -> str:
+    rendered: list[str] = []
+    for message in messages:
+        fields = message.get("fields", {})
+        if not isinstance(fields, dict):
+            raise ConversionFailed("invalid FIX fields")
+        begin = fields.get("8")
+        if isinstance(begin, list):
+            begin = begin[0] if begin else ""
+        ordered: list[tuple[str, str]] = []
+        for tag, field_value in fields.items():
+            if tag in {"8", "9", "10"}:
+                continue
+            if isinstance(field_value, list):
+                ordered.extend((str(tag), str(element)) for element in field_value)
+            else:
+                ordered.append((str(tag), str(field_value)))
+        if not any(tag == "35" for tag, _ in ordered):
+            raise ConversionFailed("FIX message requires tag 35 (MsgType)")
+        body = "".join(f"{tag}={value}\x01" for tag, value in ordered)
+        header = f"8={begin}\x01"
+        with_length = header + f"9={len(body.encode('utf-8'))}\x01" + body
+        checksum = sum(with_length.encode("utf-8")) % 256
+        rendered.append(with_length + f"10={checksum:03d}\x01")
+    if not rendered:
+        raise ConversionFailed("no FIX messages to write")
+    return "\n".join(rendered) + "\n"
+
+
+class FixConverter(Converter):
+    name = "fix-convert"
+    sources = frozenset({"fix", "json"})
+    targets = frozenset({"fix", "json"})
+    cost = 3
+    note = "Convert FIX protocol tag=value messages to/from JSON"
+    pairs = frozenset({("fix", "json"), ("json", "fix")})
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "fix":
+            messages = _parse_fix(_read_text(source))
+        elif src == "json":
+            try:
+                messages = _fix_messages(json.loads(_read_text(source)))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            raise ConversionFailed(f"unsupported source format: {src}")
+        if dst == "json":
+            _write_text(target, json.dumps(messages, ensure_ascii=False, indent=2) + "\n")
+        elif dst == "fix":
+            _write_text(target, _write_fix(messages))
+        else:
+            raise ConversionFailed(f"unsupported target format: {dst}")
+
+
 for _converter in (
-    QifConverter(), OfxConverter(), Mt940Converter(), LedgerConverter(), CamtConverter(),
+    QifConverter(), OfxConverter(), Mt940Converter(), LedgerConverter(),
+    CamtConverter(), BeancountConverter(), FixConverter(),
 ):
     register(_converter)

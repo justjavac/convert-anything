@@ -1,11 +1,11 @@
-"""Telemetry and network capture formats.
+"""Telemetry, log and network capture formats.
 
-Covers Prometheus exposition text, logfmt key=value logs, InfluxDB line
-protocol metrics and classic PCAP captures. Prometheus, logfmt and InfluxDB
-convert to/from JSON, CSV and TSV while keeping metric names, labels, sample
-values and timestamps. Classic libpcap captures are decoded into packet summary
-rows (Ethernet/raw IP, IPv4/IPv6, TCP/UDP/ICMP and ARP). Standard library only;
-explicit ``pairs`` declare every direction.
+Covers Prometheus exposition text, logfmt and LTSV key/value logs, StatsD and
+Graphite metrics, InfluxDB line protocol, ArcSight CEF events, classic PCAP
+and PCAPNG captures. Structured formats convert to/from JSON, CSV and TSV
+while keeping names, labels, values and timestamps. Packet captures are
+decoded into packet summary rows (Ethernet/raw IP, IPv4/IPv6, TCP/UDP/ICMP and
+ARP). Standard library only; explicit ``pairs`` declare every direction.
 """
 
 from __future__ import annotations
@@ -1064,7 +1064,753 @@ class InfluxConverter(Converter):
             _write_text(target, _delimited(_influx_rows(points), "\t" if dst == "tsv" else ","))
 
 
+# -- StatsD line protocol ------------------------------------------------
+
+_STATSD_TYPES = {"c", "g", "ms", "h", "s"}
+
+
+def _trim_number(value: float) -> str:
+    if value.is_integer():
+        return str(int(value))
+    return format(value, ".15g")
+
+
+def _statsd_value(value: object) -> object:
+    if isinstance(value, bool):
+        raise ConversionFailed("StatsD values cannot be boolean")
+    if isinstance(value, (int, float)):
+        return value
+    text = str(value).strip()
+    try:
+        number = float(text)
+    except ValueError as exc:
+        raise ConversionFailed(f"invalid StatsD value: {value!r}") from exc
+    if number.is_integer() and "." not in text and "e" not in text.lower():
+        return int(number)
+    return number
+
+
+def _parse_statsd(text: str) -> list[dict[str, object]]:
+    points: list[dict[str, object]] = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split("|")
+        if len(parts) < 2:
+            raise ConversionFailed(f"invalid StatsD line: {line!r}")
+        metric, separator, value_text = parts[0].rpartition(":")
+        if not separator or not metric or not value_text:
+            raise ConversionFailed(f"invalid StatsD metric: {parts[0]!r}")
+        kind = parts[1].strip().lower()
+        if kind not in _STATSD_TYPES:
+            raise ConversionFailed(f"invalid StatsD metric type: {kind!r}")
+        sample_rate: float | None = None
+        tags: dict[str, str] = {}
+        for extra in parts[2:]:
+            extra = extra.strip()
+            if not extra:
+                continue
+            if extra.startswith("@"):
+                try:
+                    sample_rate = float(extra[1:])
+                except ValueError as exc:
+                    raise ConversionFailed(f"invalid StatsD sample rate: {extra!r}") from exc
+                if sample_rate <= 0:
+                    raise ConversionFailed("StatsD sample rate must be positive")
+            elif extra.startswith("#"):
+                for pair in extra[1:].split(","):
+                    if not pair:
+                        continue
+                    key, sep, tag_value = pair.partition(":")
+                    if not key:
+                        raise ConversionFailed(f"invalid StatsD tag: {pair!r}")
+                    tags[key] = tag_value if sep else ""
+            else:
+                raise ConversionFailed(f"unexpected StatsD modifier: {extra!r}")
+        if kind == "s":
+            value: object = value_text
+            relative = False
+        else:
+            try:
+                number = float(value_text)
+            except ValueError as exc:
+                raise ConversionFailed(f"invalid StatsD value: {value_text!r}") from exc
+            relative = kind == "g" and value_text[:1] in "+-"
+            if number.is_integer() and "." not in value_text and "e" not in value_text.lower():
+                value = int(number)
+            else:
+                value = number
+        points.append(
+            {
+                "metric": metric,
+                "value": value,
+                "type": kind,
+                "sample_rate": sample_rate,
+                "tags": tags,
+                "relative": relative,
+            }
+        )
+        if len(points) > _MAX_ROWS:
+            raise ConversionFailed("StatsD metric limit exceeded")
+    if not points:
+        raise ConversionFailed("no StatsD metrics found")
+    return points
+
+
+def _statsd_points(value: object) -> list[dict[str, object]]:
+    raw_points = _as_rows(value, ("points", "metrics", "rows", "items"))
+    points: list[dict[str, object]] = []
+    for item in raw_points:
+        if not isinstance(item, dict):
+            raise ConversionFailed("StatsD point must be an object")
+        metric = _stringify(item.get("metric", "")).strip()
+        if not metric:
+            raise ConversionFailed("StatsD point requires a metric name")
+        kind = _stringify(item.get("type", "g")).strip().lower() or "g"
+        if kind not in _STATSD_TYPES:
+            raise ConversionFailed(f"invalid StatsD metric type: {kind!r}")
+        raw_value = item.get("value", "")
+        if kind == "s":
+            point_value: object = _stringify(raw_value)
+        else:
+            point_value = _statsd_value(raw_value)
+        raw_rate = item.get("sample_rate")
+        sample_rate: float | None = None
+        if raw_rate not in (None, ""):
+            try:
+                sample_rate = float(str(raw_rate))
+            except ValueError as exc:
+                raise ConversionFailed(f"invalid StatsD sample rate: {raw_rate!r}") from exc
+            if sample_rate <= 0:
+                raise ConversionFailed("StatsD sample rate must be positive")
+        raw_tags = item.get("tags", {})
+        if isinstance(raw_tags, str):
+            text_value = raw_tags.strip()
+            if not text_value:
+                raw_tags = {}
+            else:
+                try:
+                    raw_tags = json.loads(text_value)
+                except json.JSONDecodeError as exc:
+                    raise ConversionFailed("invalid StatsD tags JSON") from exc
+        if not isinstance(raw_tags, dict):
+            raise ConversionFailed("StatsD tags must be an object")
+        tags = {str(key): _stringify(val) for key, val in raw_tags.items()}
+        raw_relative = item.get("relative", False)
+        relative = str(raw_relative).strip().lower() in {"1", "true", "yes"} if not isinstance(raw_relative, bool) else raw_relative
+        points.append(
+            {
+                "metric": metric,
+                "value": point_value,
+                "type": kind,
+                "sample_rate": sample_rate,
+                "tags": tags,
+                "relative": relative,
+            }
+        )
+    if not points:
+        raise ConversionFailed("no StatsD metrics to write")
+    return points
+
+
+def _write_statsd(points: list[dict[str, object]]) -> str:
+    lines: list[str] = []
+    for point in points:
+        metric = str(point["metric"])
+        if not metric or any(char.isspace() or char in ":|" for char in metric):
+            raise ConversionFailed(f"invalid StatsD metric name: {metric!r}")
+        kind = str(point["type"])
+        value = point["value"]
+        if kind == "s":
+            rendered = str(value)
+        else:
+            number = float(value)  # type: ignore[arg-type]
+            rendered = _trim_number(number)
+            if kind == "g" and point.get("relative") and number >= 0:
+                rendered = "+" + rendered
+        line = f"{metric}:{rendered}|{kind}"
+        rate = point.get("sample_rate")
+        if rate not in (None, ""):
+            rate_value = float(str(rate))
+            if rate_value <= 0:
+                raise ConversionFailed("StatsD sample rate must be positive")
+            line += f"|@{_trim_number(rate_value)}"
+        tags = point.get("tags", {})
+        if isinstance(tags, dict) and tags:
+            line += "|#" + ",".join(
+                f"{key}:{value}" if str(value) != "" else str(key)
+                for key, value in tags.items()
+            )
+        lines.append(line)
+    if not lines:
+        raise ConversionFailed("no StatsD metrics to write")
+    return "\n".join(lines) + "\n"
+
+
+class StatsdConverter(Converter):
+    name = "statsd-convert"
+    sources = frozenset({"statsd", "json", "csv", "tsv"})
+    targets = frozenset({"statsd", "json", "csv", "tsv"})
+    cost = 3
+    note = "Convert StatsD metrics to/from JSON, CSV and TSV"
+    pairs = frozenset(
+        (source, target)
+        for source in ("statsd", "json", "csv", "tsv")
+        for target in ("statsd", "json", "csv", "tsv")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "statsd":
+            points = _parse_statsd(_read_text(source))
+        elif src == "json":
+            try:
+                points = _statsd_points(json.loads(_read_text(source)))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            rows = _from_delimited(_read_text(source), "\t" if src == "tsv" else ",")
+            points = _statsd_points(
+                [{key: value for key, value in row.items() if value != ""} for row in rows]
+            )
+        if dst == "statsd":
+            _write_text(target, _write_statsd(points))
+        elif dst == "json":
+            _write_text(target, json.dumps(points, ensure_ascii=False, indent=2) + "\n")
+        else:
+            _write_text(target, _delimited(points, "\t" if dst == "tsv" else ","))
+
+
+# -- Graphite plaintext protocol -----------------------------------------
+
+def _parse_graphite(text: str) -> list[dict[str, object]]:
+    points: list[dict[str, object]] = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split()
+        if len(parts) not in {2, 3}:
+            raise ConversionFailed(f"invalid Graphite line: {line!r}")
+        metric = parts[0]
+        try:
+            value = float(parts[1])
+        except ValueError as exc:
+            raise ConversionFailed(f"invalid Graphite value: {parts[1]!r}") from exc
+        timestamp: int | None = None
+        if len(parts) == 3:
+            try:
+                timestamp = int(parts[2])
+            except ValueError as exc:
+                raise ConversionFailed(f"invalid Graphite timestamp: {parts[2]!r}") from exc
+        points.append({"metric": metric, "value": value, "timestamp": timestamp})
+        if len(points) > _MAX_ROWS:
+            raise ConversionFailed("Graphite metric limit exceeded")
+    if not points:
+        raise ConversionFailed("no Graphite metrics found")
+    return points
+
+
+def _graphite_points(value: object) -> list[dict[str, object]]:
+    raw_points = _as_rows(value, ("points", "metrics", "rows", "items"))
+    points: list[dict[str, object]] = []
+    for item in raw_points:
+        if not isinstance(item, dict):
+            raise ConversionFailed("Graphite point must be an object")
+        metric = _stringify(item.get("metric", item.get("path", ""))).strip()
+        if not metric:
+            raise ConversionFailed("Graphite point requires a metric path")
+        try:
+            number = float(str(item.get("value", "")).strip())
+        except ValueError as exc:
+            raise ConversionFailed(f"invalid Graphite value: {item.get('value')!r}") from exc
+        raw_timestamp = item.get("timestamp")
+        timestamp: int | None = None
+        if raw_timestamp not in (None, ""):
+            try:
+                timestamp = int(str(raw_timestamp).strip())
+            except ValueError as exc:
+                raise ConversionFailed(f"invalid Graphite timestamp: {raw_timestamp!r}") from exc
+        points.append({"metric": metric, "value": number, "timestamp": timestamp})
+    if not points:
+        raise ConversionFailed("no Graphite metrics to write")
+    return points
+
+
+def _write_graphite(points: list[dict[str, object]]) -> str:
+    lines: list[str] = []
+    for point in points:
+        metric = str(point["metric"])
+        if not metric or any(char.isspace() for char in metric):
+            raise ConversionFailed(f"invalid Graphite metric path: {metric!r}")
+        number = float(point["value"])  # type: ignore[arg-type]
+        if math.isnan(number) or math.isinf(number):
+            raise ConversionFailed("Graphite values cannot be NaN or Infinity")
+        line = f"{metric} {_trim_number(number)}"
+        if point.get("timestamp") is not None:
+            line += f" {int(point['timestamp'])}"
+        lines.append(line)
+    if not lines:
+        raise ConversionFailed("no Graphite metrics to write")
+    return "\n".join(lines) + "\n"
+
+
+class GraphiteConverter(Converter):
+    name = "graphite-convert"
+    sources = frozenset({"graphite", "json", "csv", "tsv"})
+    targets = frozenset({"graphite", "json", "csv", "tsv"})
+    cost = 3
+    note = "Convert Graphite plaintext metrics to/from JSON, CSV and TSV"
+    pairs = frozenset(
+        (source, target)
+        for source in ("graphite", "json", "csv", "tsv")
+        for target in ("graphite", "json", "csv", "tsv")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "graphite":
+            points = _parse_graphite(_read_text(source))
+        elif src == "json":
+            try:
+                points = _graphite_points(json.loads(_read_text(source)))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            points = _graphite_points(
+                _from_delimited(_read_text(source), "\t" if src == "tsv" else ",")
+            )
+        if dst == "graphite":
+            _write_text(target, _write_graphite(points))
+        elif dst == "json":
+            _write_text(target, json.dumps(points, ensure_ascii=False, indent=2) + "\n")
+        else:
+            _write_text(target, _delimited(points, "\t" if dst == "tsv" else ","))
+
+
+# -- ArcSight CEF --------------------------------------------------------
+
+def _cef_split_header(text: str) -> tuple[list[str], str]:
+    fields: list[str] = []
+    current: list[str] = []
+    index = 0
+    while index < len(text) and len(fields) < 7:
+        char = text[index]
+        if char == "\\" and index + 1 < len(text):
+            nxt = text[index + 1]
+            current.append({"n": "\n", "r": "\r"}.get(nxt, nxt))
+            index += 2
+            continue
+        if char == "|":
+            fields.append("".join(current))
+            current = []
+            index += 1
+            continue
+        current.append(char)
+        index += 1
+    if len(fields) < 7:
+        raise ConversionFailed("CEF message requires 7 header fields")
+    return fields, text[index:]
+
+
+def _cef_unescape(text: str) -> str:
+    return re.sub(
+        r"\\(.)",
+        lambda match: {"n": "\n", "r": "\r"}.get(match.group(1), match.group(1)),
+        text,
+    )
+
+
+def _cef_escape(text: str) -> str:
+    return (
+        text.replace("\\", "\\\\")
+        .replace("=", "\\=")
+        .replace("|", "\\|")
+        .replace("\n", "\\n")
+        .replace("\r", "\\r")
+    )
+
+
+def _parse_cef_extension(text: str) -> dict[str, str]:
+    stripped = text.strip()
+    if not stripped:
+        return {}
+    chunks = re.split(r"(?<!\\)\s+(?=[A-Za-z0-9_.-]+=)", stripped)
+    extension: dict[str, str] = {}
+    for chunk in chunks:
+        if "=" not in chunk:
+            raise ConversionFailed(f"invalid CEF extension field: {chunk!r}")
+        key, _, value = chunk.partition("=")
+        if not key:
+            raise ConversionFailed("CEF extension key is empty")
+        extension[key] = _cef_unescape(value)
+    return extension
+
+
+def _parse_cef(text: str) -> list[dict[str, object]]:
+    events: list[dict[str, object]] = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        if not line.startswith("CEF:"):
+            raise ConversionFailed(f"invalid CEF line: {line!r}")
+        fields, extension_text = _cef_split_header(line[4:])
+        try:
+            version = int(fields[0].strip())
+        except ValueError as exc:
+            raise ConversionFailed(f"invalid CEF version: {fields[0]!r}") from exc
+        events.append(
+            {
+                "cef_version": version,
+                "vendor": fields[1],
+                "product": fields[2],
+                "version": fields[3],
+                "event_id": fields[4],
+                "name": fields[5],
+                "severity": fields[6],
+                "extension": _parse_cef_extension(extension_text),
+            }
+        )
+        if len(events) > _MAX_ROWS:
+            raise ConversionFailed("CEF event limit exceeded")
+    if not events:
+        raise ConversionFailed("no CEF events found")
+    return events
+
+
+def _cef_events(value: object) -> list[dict[str, object]]:
+    raw_events = _as_rows(value, ("events", "rows", "items", "records"))
+    events: list[dict[str, object]] = []
+    for item in raw_events:
+        if not isinstance(item, dict):
+            raise ConversionFailed("CEF event must be an object")
+        try:
+            version = int(str(item.get("cef_version", 0)).strip() or "0")
+        except ValueError as exc:
+            raise ConversionFailed(f"invalid CEF version: {item.get('cef_version')!r}") from exc
+        raw_extension = item.get("extension", {})
+        if isinstance(raw_extension, str):
+            text_value = raw_extension.strip()
+            if not text_value:
+                raw_extension = {}
+            else:
+                try:
+                    raw_extension = json.loads(text_value)
+                except json.JSONDecodeError as exc:
+                    raise ConversionFailed("invalid CEF extension JSON") from exc
+        if not isinstance(raw_extension, dict):
+            raise ConversionFailed("CEF extension must be an object")
+        extension = {str(key): _stringify(val) for key, val in raw_extension.items()}
+        events.append(
+            {
+                "cef_version": version,
+                "vendor": _stringify(item.get("vendor", "")),
+                "product": _stringify(item.get("product", "")),
+                "version": _stringify(item.get("version", "")),
+                "event_id": _stringify(item.get("event_id", "")),
+                "name": _stringify(item.get("name", "")),
+                "severity": _stringify(item.get("severity", "")),
+                "extension": extension,
+            }
+        )
+    if not events:
+        raise ConversionFailed("no CEF events to write")
+    return events
+
+
+def _write_cef(events: list[dict[str, object]]) -> str:
+    lines: list[str] = []
+    for event in events:
+        header = "|".join(
+            _cef_escape(str(value))
+            for value in (
+                event.get("cef_version", 0),
+                event.get("vendor", ""),
+                event.get("product", ""),
+                event.get("version", ""),
+                event.get("event_id", ""),
+                event.get("name", ""),
+                event.get("severity", ""),
+            )
+        )
+        extension = event.get("extension", {})
+        if not isinstance(extension, dict):
+            raise ConversionFailed("CEF extension must be an object")
+        extension_text = " ".join(
+            f"{_cef_escape(str(key))}={_cef_escape(str(value))}"
+            for key, value in extension.items()
+        )
+        lines.append(f"CEF:{header}|{extension_text}".rstrip())
+    if not lines:
+        raise ConversionFailed("no CEF events to write")
+    return "\n".join(lines) + "\n"
+
+
+class CefConverter(Converter):
+    name = "cef-convert"
+    sources = frozenset({"cef", "json", "csv", "tsv"})
+    targets = frozenset({"cef", "json", "csv", "tsv"})
+    cost = 3
+    note = "Convert ArcSight Common Event Format logs to/from JSON, CSV and TSV"
+    pairs = frozenset(
+        (source, target)
+        for source in ("cef", "json", "csv", "tsv")
+        for target in ("cef", "json", "csv", "tsv")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "cef":
+            events = _parse_cef(_read_text(source))
+        elif src == "json":
+            try:
+                events = _cef_events(json.loads(_read_text(source)))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            events = _cef_events(
+                _from_delimited(_read_text(source), "\t" if src == "tsv" else ",")
+            )
+        if dst == "cef":
+            _write_text(target, _write_cef(events))
+        elif dst == "json":
+            _write_text(target, json.dumps(events, ensure_ascii=False, indent=2) + "\n")
+        else:
+            _write_text(target, _delimited(events, "\t" if dst == "tsv" else ","))
+
+
+# -- LTSV (Labeled Tab-Separated Values) --------------------------------
+
+def _parse_ltsv(text: str) -> list[dict[str, object]]:
+    rows: list[dict[str, object]] = []
+    for raw in text.splitlines():
+        line = raw.rstrip("\r\n")
+        if not line.strip():
+            continue
+        row: dict[str, object] = {}
+        for field in line.split("\t"):
+            if ":" not in field:
+                raise ConversionFailed(f"invalid LTSV field: {field!r}")
+            key, _, value = field.partition(":")
+            key = key.strip()
+            if not key:
+                raise ConversionFailed("empty LTSV label")
+            row[key] = value
+        if not row:
+            raise ConversionFailed("empty LTSV line")
+        rows.append(row)
+        if len(rows) > _MAX_ROWS:
+            raise ConversionFailed("LTSV row limit exceeded")
+    if not rows:
+        raise ConversionFailed("no LTSV rows found")
+    return rows
+
+
+def _write_ltsv(rows: list[dict[str, object]]) -> str:
+    lines: list[str] = []
+    for row in rows:
+        if not isinstance(row, dict):
+            raise ConversionFailed("LTSV row must be an object")
+        parts: list[str] = []
+        for key, value in row.items():
+            name = str(key)
+            if not name or any(char in name for char in ":\t\r\n"):
+                raise ConversionFailed(f"invalid LTSV label: {name!r}")
+            text_value = _stringify(value).replace("\t", " ").replace("\r", " ").replace("\n", " ")
+            parts.append(f"{name}:{text_value}")
+        if parts:
+            lines.append("\t".join(parts))
+    if not lines:
+        raise ConversionFailed("no LTSV rows to write")
+    return "\n".join(lines) + "\n"
+
+
+class LtsvConverter(Converter):
+    name = "ltsv-convert"
+    sources = frozenset({"ltsv", "json", "csv", "tsv"})
+    targets = frozenset({"ltsv", "json", "csv", "tsv"})
+    cost = 3
+    note = "Convert LTSV labeled tab-separated logs to/from JSON, CSV and TSV"
+    pairs = frozenset(
+        (source, target)
+        for source in ("ltsv", "json", "csv", "tsv")
+        for target in ("ltsv", "json", "csv", "tsv")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "ltsv":
+            rows = _parse_ltsv(_read_text(source))
+        elif src == "json":
+            try:
+                rows = _as_rows(json.loads(_read_text(source)), ("rows", "records", "items"))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            raw_rows = _from_delimited(_read_text(source), "\t" if src == "tsv" else ",")
+            rows = [
+                {key: value for key, value in row.items() if value != ""}
+                for row in raw_rows
+            ]
+        if dst == "ltsv":
+            _write_text(target, _write_ltsv(rows))
+        elif dst == "json":
+            _write_text(target, json.dumps(rows, ensure_ascii=False, indent=2) + "\n")
+        else:
+            _write_text(target, _delimited(rows, "\t" if dst == "tsv" else ","))
+
+
+# -- PCAPNG --------------------------------------------------------------
+
+def _pcapng_options(body: bytes, endian: str, offset: int) -> dict[int, bytes]:
+    options: dict[int, bytes] = {}
+    while offset + 4 <= len(body):
+        code, length = struct.unpack(endian + "HH", body[offset:offset + 4])
+        offset += 4
+        if code == 0:
+            break
+        value = body[offset:offset + length]
+        if len(value) < length:
+            break
+        options.setdefault(code, value)
+        offset += (length + 3) & ~3
+    return options
+
+
+def _pcapng_row(
+    number: int,
+    ticks: int,
+    resolution: float,
+    packet: bytes,
+    orig_len: int,
+    linktype: int,
+) -> dict[str, object]:
+    seconds = ticks / resolution if resolution else 0.0
+    ts_sec = int(seconds)
+    ts_usec = int(round((seconds - ts_sec) * 1_000_000))
+    decoded = _decode_packet(packet, linktype)
+    return {
+        "number": number,
+        "timestamp": round(seconds, 6),
+        "ts_sec": ts_sec,
+        "ts_usec": ts_usec,
+        "incl_len": len(packet),
+        "orig_len": orig_len,
+        **decoded,
+    }
+
+
+def _parse_pcapng(data: bytes) -> list[dict[str, object]]:
+    if len(data) < 28:
+        raise ConversionFailed("truncated PCAPNG file")
+    position = 0
+    endian = "<"
+    seen_section = False
+    interfaces: list[tuple[int, float]] = []
+    rows: list[dict[str, object]] = []
+    while position + 12 <= len(data):
+        if data[position:position + 4] == b"\x0a\x0d\x0d\x0a":
+            if position + 12 > len(data):
+                raise ConversionFailed("truncated PCAPNG section header block")
+            magic = data[position + 8:position + 12]
+            if magic == b"\x4d\x3c\x2b\x1a":
+                endian = "<"
+            elif magic == b"\x1a\x2b\x3c\x4d":
+                endian = ">"
+            else:
+                raise ConversionFailed("invalid PCAPNG byte-order magic")
+            seen_section = True
+        block_type, block_length = struct.unpack(endian + "II", data[position:position + 8])
+        if block_length < 12 or block_length % 4 != 0 or position + block_length > len(data):
+            raise ConversionFailed("invalid PCAPNG block length")
+        trailing = struct.unpack(
+            endian + "I", data[position + block_length - 4:position + block_length]
+        )[0]
+        if trailing != block_length:
+            raise ConversionFailed("PCAPNG block length mismatch")
+        body = data[position + 8:position + block_length - 4]
+        if block_type == 0x0A0D0D0A:
+            pass
+        elif block_type == 1:
+            if len(body) < 8:
+                raise ConversionFailed("truncated PCAPNG interface block")
+            linktype, _reserved, _snaplen = struct.unpack(endian + "HHI", body[:8])
+            options = _pcapng_options(body, endian, 8)
+            resolution = 1_000_000.0
+            if 9 in options and len(options[9]) >= 1:
+                raw = options[9][0]
+                resolution = float(2 ** (raw & 0x7F)) if raw & 0x80 else float(10 ** raw)
+            interfaces.append((linktype, resolution))
+        elif block_type in {2, 6}:
+            if len(body) < 20:
+                raise ConversionFailed("truncated PCAPNG packet block")
+            if block_type == 6:
+                interface_id, ts_high, ts_low, captured_len, original_len = struct.unpack(
+                    endian + "IIIII", body[:20]
+                )
+            else:
+                interface_id, _drops, ts_high, ts_low, captured_len, original_len = struct.unpack(
+                    endian + "HHIIII", body[:20]
+                )
+            if len(body) < 20 + captured_len:
+                raise ConversionFailed("truncated PCAPNG packet data")
+            if interface_id >= len(interfaces):
+                raise ConversionFailed("PCAPNG packet references an unknown interface")
+            linktype, resolution = interfaces[interface_id]
+            packet = body[20:20 + captured_len]
+            ticks = (ts_high << 32) | ts_low
+            rows.append(
+                _pcapng_row(len(rows) + 1, ticks, resolution, packet, original_len, linktype)
+            )
+        elif block_type == 3:
+            if len(body) < 4 or not interfaces:
+                raise ConversionFailed("invalid PCAPNG simple packet block")
+            original_len = struct.unpack(endian + "I", body[:4])[0]
+            linktype, resolution = interfaces[0]
+            packet = body[4:4 + original_len]
+            rows.append(
+                _pcapng_row(len(rows) + 1, 0, resolution, packet, original_len, linktype)
+            )
+        position += block_length
+        if len(rows) > _MAX_ROWS:
+            raise ConversionFailed("PCAPNG packet limit exceeded")
+    if not seen_section:
+        raise ConversionFailed("PCAPNG file has no section header block")
+    if not rows:
+        raise ConversionFailed("PCAPNG capture contains no packets")
+    return rows
+
+
+class PcapngConverter(Converter):
+    name = "pcapng-convert"
+    sources = frozenset({"pcapng"})
+    targets = frozenset({"json", "csv", "tsv"})
+    cost = 4
+    note = "Inspect PCAPNG captures as JSON, CSV or TSV packet summaries"
+    pairs = frozenset({("pcapng", "json"), ("pcapng", "csv"), ("pcapng", "tsv")})
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src != "pcapng":
+            raise ConversionFailed(f"unsupported source format: {src}")
+        rows = _parse_pcapng(source.read_bytes())
+        if dst == "json":
+            _write_text(target, json.dumps(rows, ensure_ascii=False, indent=2) + "\n")
+        elif dst in {"csv", "tsv"}:
+            _write_text(target, _delimited(rows, "\t" if dst == "tsv" else ","))
+        else:
+            raise ConversionFailed(f"unsupported target format: {dst}")
+
+
 for _converter in (
     PrometheusConverter(), PcapConverter(), LogfmtConverter(), InfluxConverter(),
+    StatsdConverter(), GraphiteConverter(), CefConverter(), LtsvConverter(),
+    PcapngConverter(),
 ):
     register(_converter)
