@@ -1990,6 +1990,482 @@ class WigConverter(Converter):
             _write_text(target, _delimited(_wig_rows(doc), "\t" if dst == "tsv" else ","))
 
 
+# -- NEXUS alignments ----------------------------------------------------
+
+_NEXUS_TAXON = re.compile(r"[^\s;=]+")
+
+
+def _parse_nexus(text: str) -> dict[str, object]:
+    cleaned = re.sub(r"\[[^\]]*\]", " ", text)
+    if not cleaned.lstrip().upper().startswith("#NEXUS"):
+        raise ConversionFailed("NEXUS file must start with #NEXUS")
+    matrix_match = re.search(r"(?is)\bmatrix\b(.*?);", cleaned)
+    if not matrix_match:
+        raise ConversionFailed("NEXUS file has no MATRIX section")
+    matrix_text = matrix_match.group(1)
+    ntax = nchar = None
+    dim_match = re.search(
+        r"(?is)\bdimensions\b[^;]*?ntax\s*=\s*(\d+)[^;]*?nchar\s*=\s*(\d+)", cleaned
+    )
+    if dim_match:
+        ntax, nchar = int(dim_match.group(1)), int(dim_match.group(2))
+    else:
+        dim_match = re.search(
+            r"(?is)\bdimensions\b[^;]*?nchar\s*=\s*(\d+)[^;]*?ntax\s*=\s*(\d+)", cleaned
+        )
+        if dim_match:
+            nchar, ntax = int(dim_match.group(1)), int(dim_match.group(2))
+    fmt_match = re.search(r"(?is)\bformat\b[^;]*", cleaned)
+    fmt_text = fmt_match.group(0) if fmt_match else ""
+
+    def format_value(key: str, default: str) -> str:
+        match = re.search(rf"(?i)\b{key}\s*=\s*([^\s;]+)", fmt_text)
+        if not match:
+            return default
+        return match.group(1).strip("'\"")
+
+    datatype = format_value("datatype", "DNA").upper()
+    missing = format_value("missing", "?")
+    gap = format_value("gap", "-")
+    interleave = format_value("interleave", "NO").upper() in {"YES", "TRUE", "1"}
+    taxa: list[dict[str, object]] = []
+    by_name: dict[str, dict[str, object]] = {}
+    last_name: str | None = None
+    for raw_line in matrix_text.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        parts = line.split(None, 1)
+        if len(parts) == 2 and _NEXUS_TAXON.fullmatch(parts[0]):
+            name, sequence = parts[0], re.sub(r"\s+", "", parts[1])
+            if name in by_name:
+                by_name[name]["sequence"] = str(by_name[name]["sequence"]) + sequence
+            else:
+                entry: dict[str, object] = {"name": name, "sequence": sequence}
+                by_name[name] = entry
+                taxa.append(entry)
+            last_name = name
+        elif len(parts) == 1 and last_name is not None:
+            by_name[last_name]["sequence"] = (
+                str(by_name[last_name]["sequence"]) + re.sub(r"\s+", "", parts[0])
+            )
+        else:
+            raise ConversionFailed(f"invalid NEXUS matrix line: {line!r}")
+        if len(taxa) > _MAX_RECORDS:
+            raise ConversionFailed("NEXUS taxon limit exceeded")
+    if not taxa:
+        raise ConversionFailed("NEXUS MATRIX contains no taxa")
+    if ntax is not None and len(taxa) != ntax:
+        raise ConversionFailed(f"NEXUS declares NTAX={ntax} but lists {len(taxa)} taxa")
+    lengths = {len(str(entry["sequence"])) for entry in taxa}
+    if len(lengths) != 1:
+        raise ConversionFailed("NEXUS sequences have different lengths")
+    if nchar is not None and next(iter(lengths)) != nchar:
+        raise ConversionFailed(f"NEXUS declares NCHAR={nchar} but sequences have length {next(iter(lengths))}")
+    return {
+        "datatype": datatype,
+        "missing": missing,
+        "gap": gap,
+        "interleave": interleave,
+        "taxa": taxa,
+    }
+
+
+def _nexus_document(value: object) -> dict[str, object]:
+    if isinstance(value, dict) and isinstance(value.get("taxa"), list):
+        raw_taxa = value["taxa"]
+        meta = value
+    elif isinstance(value, list):
+        raw_taxa = value
+        meta = {}
+    else:
+        raise ConversionFailed("NEXUS JSON must be an object with taxa or a list")
+    if not raw_taxa:
+        raise ConversionFailed("no NEXUS taxa to write")
+    taxa: list[dict[str, object]] = []
+    for item in raw_taxa:
+        if not isinstance(item, dict):
+            raise ConversionFailed("NEXUS taxon must be an object")
+        name = str(item.get("name", "")).strip()
+        if not name or not _NEXUS_TAXON.fullmatch(name):
+            raise ConversionFailed(f"invalid NEXUS taxon name: {name!r}")
+        sequence = re.sub(r"\s+", "", str(item.get("sequence", "")))
+        if not sequence or not re.fullmatch(r"[A-Za-z*?.\-]+", sequence):
+            raise ConversionFailed(f"invalid NEXUS sequence for {name!r}")
+        taxa.append({"name": name, "sequence": sequence})
+    lengths = {len(str(entry["sequence"])) for entry in taxa}
+    if len(lengths) != 1:
+        raise ConversionFailed("NEXUS sequences must have equal length")
+    datatype = str(meta.get("datatype", "DNA")).strip().upper() or "DNA"
+    if not re.fullmatch(r"[A-Z0-9_]+", datatype):
+        raise ConversionFailed(f"invalid NEXUS datatype: {datatype!r}")
+    missing = str(meta.get("missing", "?")) or "?"
+    gap = str(meta.get("gap", "-")) or "-"
+    if len(missing) != 1 or len(gap) != 1:
+        raise ConversionFailed("NEXUS missing/gap characters must be single characters")
+    return {
+        "datatype": datatype,
+        "missing": missing,
+        "gap": gap,
+        "interleave": bool(meta.get("interleave", False)),
+        "taxa": taxa,
+    }
+
+
+def _nexus_from_rows(rows: list[dict[str, object]]) -> dict[str, object]:
+    taxa = [
+        {"name": row.get("name", ""), "sequence": row.get("sequence", "")}
+        for row in rows
+        if str(row.get("name", "")).strip()
+    ]
+    return _nexus_document({"taxa": taxa})
+
+
+def _write_nexus(doc: dict[str, object]) -> str:
+    taxa = doc["taxa"]
+    length = len(str(taxa[0]["sequence"])) if taxa else 0
+    lines = [
+        "#NEXUS",
+        "BEGIN DATA;",
+        f"  DIMENSIONS NTAX={len(taxa)} NCHAR={length};",
+        f"  FORMAT DATATYPE={doc['datatype']} MISSING={doc['missing']} GAP={doc['gap']} "
+        f"INTERLEAVE={'YES' if doc['interleave'] else 'NO'};",
+        "  MATRIX",
+    ]
+    for entry in taxa:
+        lines.append(f"    {entry['name']} {entry['sequence']}")
+    lines.extend(["  ;", "END;", ""])
+    return "\n".join(lines)
+
+
+class NexusConverter(Converter):
+    name = "nexus-convert"
+    sources = frozenset({"nexus", "json", "csv", "tsv"})
+    targets = frozenset({"nexus", "json", "csv", "tsv"})
+    cost = 3
+    note = "Convert NEXUS sequence alignments to/from JSON, CSV and TSV"
+    pairs = frozenset(
+        (source, target)
+        for source in ("nexus", "json", "csv", "tsv")
+        for target in ("nexus", "json", "csv", "tsv")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "nexus":
+            doc = _parse_nexus(_read_text(source))
+        elif src == "json":
+            try:
+                doc = _nexus_document(json.loads(_read_text(source)))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            doc = _nexus_from_rows(_from_delimited(_read_text(source), "\t" if src == "tsv" else ","))
+        if dst == "nexus":
+            _write_text(target, _write_nexus(doc))
+        elif dst == "json":
+            _write_text(target, json.dumps(doc, ensure_ascii=False, indent=2) + "\n")
+        else:
+            _write_text(target, _delimited(doc["taxa"], "\t" if dst == "tsv" else ","))
+
+
+# -- mmCIF / PDBx --------------------------------------------------------
+
+_MMCIF_TAG = re.compile(r"^_[A-Za-z0-9_]+\.[A-Za-z0-9_.\[\]-]+$")
+
+
+def _mmcif_tokens(text: str) -> list[tuple[str, str]]:
+    tokens: list[tuple[str, str]] = []
+    lines = text.splitlines()
+    index = 0
+    while index < len(lines):
+        line = lines[index]
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            index += 1
+            continue
+        if line.startswith(";"):
+            content: list[str] = []
+            index += 1
+            while index < len(lines) and not lines[index].startswith(";"):
+                content.append(lines[index])
+                index += 1
+            if index >= len(lines):
+                raise ConversionFailed("unterminated semicolon text field in mmCIF")
+            index += 1
+            tokens.append(("value", "\n".join(content)))
+            continue
+        position = 0
+        length = len(line)
+        while position < length:
+            char = line[position]
+            if char in " \t":
+                position += 1
+                continue
+            if char == "#":
+                break
+            if char in "'\"":
+                quote = char
+                position += 1
+                buffer: list[str] = []
+                while position < length:
+                    if line[position] == quote and (
+                        position + 1 >= length or line[position + 1] in " \t"
+                    ):
+                        position += 1
+                        break
+                    buffer.append(line[position])
+                    position += 1
+                else:
+                    raise ConversionFailed("unterminated quote in mmCIF")
+                tokens.append(("value", "".join(buffer)))
+                continue
+            start = position
+            while position < length and line[position] not in " \t":
+                position += 1
+            word = line[start:position]
+            lower = word.lower()
+            if word.startswith("_"):
+                tokens.append(("tag", word))
+            elif lower == "loop_":
+                tokens.append(("loop", word))
+            elif lower.startswith("data_"):
+                tokens.append(("data", word[len("data_"):]))
+            elif lower in {"stop_", "global_"}:
+                tokens.append(("keyword", word))
+            else:
+                tokens.append(("value", word))
+        index += 1
+    return tokens
+
+
+def _parse_mmcif(text: str) -> dict[str, object]:
+    tokens = _mmcif_tokens(text)
+    blocks: list[dict[str, object]] = []
+    index = 0
+    current: dict[str, object] | None = None
+    while index < len(tokens):
+        kind, value = tokens[index]
+        if kind == "data":
+            current = {"name": value, "items": {}, "loops": []}
+            blocks.append(current)
+            index += 1
+            continue
+        if current is None:
+            raise ConversionFailed("mmCIF content appears before a data_ block")
+        if kind == "loop":
+            index += 1
+            columns: list[str] = []
+            while index < len(tokens) and tokens[index][0] == "tag":
+                columns.append(tokens[index][1])
+                index += 1
+            if not columns:
+                raise ConversionFailed("mmCIF loop_ has no column tags")
+            values: list[str] = []
+            while index < len(tokens) and tokens[index][0] == "value":
+                values.append(tokens[index][1])
+                index += 1
+            if len(values) % len(columns) != 0:
+                raise ConversionFailed(
+                    f"mmCIF loop row is incomplete ({len(values)} values for {len(columns)} columns)"
+                )
+            rows = [
+                dict(zip(columns, values[start:start + len(columns)]))
+                for start in range(0, len(values), len(columns))
+            ]
+            current["loops"].append({"columns": columns, "rows": rows})
+            if len(rows) > _MAX_RECORDS:
+                raise ConversionFailed("mmCIF loop row limit exceeded")
+            continue
+        if kind == "tag":
+            if index + 1 >= len(tokens) or tokens[index + 1][0] != "value":
+                raise ConversionFailed(f"mmCIF tag {value!r} is missing a value")
+            current["items"][value] = tokens[index + 1][1]
+            index += 2
+            continue
+        if kind == "keyword":
+            index += 1
+            continue
+        raise ConversionFailed(f"unexpected mmCIF token: {value!r}")
+    if not blocks:
+        raise ConversionFailed("no mmCIF data blocks found")
+    return {"data_blocks": blocks}
+
+
+def _mmcif_document(value: object) -> dict[str, object]:
+    if isinstance(value, dict) and isinstance(value.get("data_blocks"), list):
+        raw_blocks = value["data_blocks"]
+    elif isinstance(value, dict) and ("items" in value or "loops" in value):
+        raw_blocks = [value]
+    elif isinstance(value, list):
+        raw_blocks = value
+    else:
+        raise ConversionFailed("mmCIF JSON must be an object with data_blocks or a list")
+    if not raw_blocks:
+        raise ConversionFailed("no mmCIF data blocks to write")
+    blocks: list[dict[str, object]] = []
+    for raw in raw_blocks:
+        if not isinstance(raw, dict):
+            raise ConversionFailed("mmCIF data block must be an object")
+        name = str(raw.get("name", "model")).strip() or "model"
+        if not re.fullmatch(r"[A-Za-z0-9_.-]+", name):
+            raise ConversionFailed(f"invalid mmCIF data block name: {name!r}")
+        raw_items = raw.get("items", {})
+        if not isinstance(raw_items, dict):
+            raise ConversionFailed("mmCIF items must be an object")
+        items: dict[str, str] = {}
+        for tag, item in raw_items.items():
+            tag_text = str(tag).strip()
+            if not _MMCIF_TAG.fullmatch(tag_text):
+                raise ConversionFailed(f"invalid mmCIF tag: {tag_text!r}")
+            items[tag_text] = _stringify(item)
+        raw_loops = raw.get("loops", [])
+        if not isinstance(raw_loops, list):
+            raise ConversionFailed("mmCIF loops must be a list")
+        loops: list[dict[str, object]] = []
+        for raw_loop in raw_loops:
+            if not isinstance(raw_loop, dict):
+                raise ConversionFailed("mmCIF loop must be an object")
+            raw_columns = raw_loop.get("columns", [])
+            if not isinstance(raw_columns, list) or not raw_columns:
+                raise ConversionFailed("mmCIF loop requires columns")
+            columns = [str(column).strip() for column in raw_columns]
+            for column in columns:
+                if not _MMCIF_TAG.fullmatch(column):
+                    raise ConversionFailed(f"invalid mmCIF loop column: {column!r}")
+            raw_rows = raw_loop.get("rows", [])
+            if not isinstance(raw_rows, list):
+                raise ConversionFailed("mmCIF loop rows must be a list")
+            rows: list[dict[str, str]] = []
+            for raw_row in raw_rows:
+                if not isinstance(raw_row, dict):
+                    raise ConversionFailed("mmCIF loop row must be an object")
+                rows.append(
+                    {column: _stringify(raw_row.get(column, "")) for column in columns}
+                )
+            loops.append({"columns": columns, "rows": rows})
+        if not items and not loops:
+            raise ConversionFailed("mmCIF data block is empty")
+        blocks.append({"name": name, "items": items, "loops": loops})
+    return {"data_blocks": blocks}
+
+
+def _mmcif_rows(doc: dict[str, object]) -> list[dict[str, object]]:
+    for block in doc["data_blocks"]:
+        if block["loops"]:
+            return [dict(row) for row in block["loops"][0]["rows"]]
+    for block in doc["data_blocks"]:
+        if block["items"]:
+            return [dict(block["items"])]
+    raise ConversionFailed("mmCIF document has no rows")
+
+
+def _mmcif_from_rows(rows: list[dict[str, object]]) -> dict[str, object]:
+    if not rows:
+        raise ConversionFailed("no mmCIF rows to write")
+    columns: list[str] = []
+    for row in rows:
+        for key in row:
+            if str(key) not in columns:
+                columns.append(str(key))
+    if not columns:
+        raise ConversionFailed("mmCIF rows have no columns")
+    if all(column.startswith("_") for column in columns):
+        tags = columns
+    else:
+        tags = [f"_atom_site.{column}" for column in columns]
+    loop_rows = [
+        {tag: _stringify(row.get(column, "")) for tag, column in zip(tags, columns)}
+        for row in rows
+    ]
+    return {
+        "data_blocks": [
+            {"name": "model", "items": {}, "loops": [{"columns": tags, "rows": loop_rows}]}
+        ]
+    }
+
+
+def _mmcif_atom(value: str) -> str:
+    if value == "":
+        return "''"
+    if any(char in value for char in " \t'\"#") or value.startswith(("_", ";", "[", "]")):
+        if "'" not in value:
+            return "'" + value + "'"
+        if '"' not in value:
+            return '"' + value + '"'
+        raise ConversionFailed("mmCIF value contains both quote types and whitespace")
+    return value
+
+
+def _write_mmcif(doc: dict[str, object]) -> str:
+    lines: list[str] = []
+    for block in doc["data_blocks"]:
+        lines.append(f"data_{block['name']}")
+        lines.append("#")
+        for tag, value in block["items"].items():
+            if "\n" in value:
+                lines.append(tag)
+                lines.append(";")
+                lines.extend(value.split("\n"))
+                lines.append(";")
+            else:
+                lines.append(f"{tag} {_mmcif_atom(value)}")
+        if block["items"]:
+            lines.append("#")
+        for loop in block["loops"]:
+            lines.append("loop_")
+            lines.extend(loop["columns"])
+            for row in loop["rows"]:
+                values = [row[column] for column in loop["columns"]]
+                if any("\n" in value for value in values):
+                    for value in values:
+                        if "\n" in value:
+                            lines.append(";")
+                            lines.extend(value.split("\n"))
+                            lines.append(";")
+                        else:
+                            lines.append(_mmcif_atom(value))
+                else:
+                    lines.append(" ".join(_mmcif_atom(value) for value in values))
+            lines.append("#")
+    if not lines:
+        raise ConversionFailed("no mmCIF data blocks to write")
+    return "\n".join(lines) + "\n"
+
+
+class MmcifConverter(Converter):
+    name = "mmcif-convert"
+    sources = frozenset({"mmcif", "json", "csv", "tsv"})
+    targets = frozenset({"mmcif", "json", "csv", "tsv"})
+    cost = 3
+    note = "Convert mmCIF/PDBx macromolecular data to/from JSON, CSV and TSV"
+    pairs = frozenset(
+        (source, target)
+        for source in ("mmcif", "json", "csv", "tsv")
+        for target in ("mmcif", "json", "csv", "tsv")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "mmcif":
+            doc = _parse_mmcif(_read_text(source))
+        elif src == "json":
+            try:
+                doc = _mmcif_document(json.loads(_read_text(source)))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            doc = _mmcif_from_rows(_from_delimited(_read_text(source), "\t" if src == "tsv" else ","))
+        if dst == "mmcif":
+            _write_text(target, _write_mmcif(doc))
+        elif dst == "json":
+            _write_text(target, json.dumps(doc, ensure_ascii=False, indent=2) + "\n")
+        else:
+            _write_text(target, _delimited(_mmcif_rows(doc), "\t" if dst == "tsv" else ","))
+
+
 for _converter in (
     FastaConverter(),
     FastqConverter(),
@@ -2004,5 +2480,7 @@ for _converter in (
     StockholmConverter(),
     PhylipConverter(),
     WigConverter(),
+    NexusConverter(),
+    MmcifConverter(),
 ):
     register(_converter)

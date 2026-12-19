@@ -874,3 +874,631 @@ for _converter in (
     NmapConverter(),
 ):
     register(_converter)
+
+
+# -- IBM QRadar LEEF -----------------------------------------------------
+
+_LEEF_HEADER_FIELDS = ("leef_version", "vendor", "product", "product_version", "event_id")
+
+
+def _leef_unescape(value: str, delimiter: str) -> str:
+    out: list[str] = []
+    index = 0
+    while index < len(value):
+        char = value[index]
+        if char == "\\" and index + 1 < len(value):
+            nxt = value[index + 1]
+            if nxt == "n":
+                out.append("\n")
+                index += 2
+                continue
+            if nxt == "r":
+                out.append("\r")
+                index += 2
+                continue
+            if nxt == "\\":
+                out.append("\\")
+                index += 2
+                continue
+            if nxt == delimiter:
+                out.append(delimiter)
+                index += 2
+                continue
+        out.append(char)
+        index += 1
+    return "".join(out)
+
+
+def _leef_escape(value: str, delimiter: str) -> str:
+    return (
+        value.replace("\\", "\\\\")
+        .replace("\n", "\\n")
+        .replace("\r", "\\r")
+        .replace(delimiter, "\\" + delimiter)
+    )
+
+
+def _leef_split_attrs(text: str, delimiter: str) -> list[str]:
+    chunks: list[str] = []
+    current: list[str] = []
+    index = 0
+    while index < len(text):
+        char = text[index]
+        if char == "\\" and index + 1 < len(text):
+            current.append(char)
+            current.append(text[index + 1])
+            index += 2
+            continue
+        if char == delimiter:
+            chunks.append("".join(current))
+            current = []
+            index += 1
+            continue
+        current.append(char)
+        index += 1
+    chunks.append("".join(current))
+    return chunks
+
+
+def _leef_delimiter(token: str) -> str:
+    token = token.strip()
+    if not token:
+        return "\t"
+    if re.fullmatch(r"(?i)0x[0-9a-f]{2}", token):
+        return chr(int(token[2:], 16))
+    if token == r"\t":
+        return "\t"
+    if len(token) == 1:
+        return token
+    raise ConversionFailed(f"invalid LEEF delimiter: {token!r}")
+
+
+def _parse_leef(text: str) -> list[dict[str, object]]:
+    events: list[dict[str, object]] = []
+    for raw in text.splitlines():
+        line = raw.rstrip("\r\n")
+        if not line.strip():
+            continue
+        if not line.startswith("LEEF:"):
+            raise ConversionFailed(f"invalid LEEF line: {line[:60]!r}")
+        parts = line.split("|", 5)
+        if len(parts) < 6:
+            raise ConversionFailed("LEEF header requires five fields after LEEF:version")
+        version = parts[0][len("LEEF:"):].strip()
+        if not re.fullmatch(r"\d+\.\d+", version):
+            raise ConversionFailed(f"invalid LEEF version: {version!r}")
+        vendor, product, product_version, event_id = parts[1], parts[2], parts[3], parts[4]
+        rest = parts[5]
+        delimiter = "\t"
+        if version.startswith("2."):
+            if "|" in rest:
+                delim_field, _, attrs = rest.partition("|")
+            else:
+                delim_field, attrs = rest, ""
+            delimiter = _leef_delimiter(delim_field)
+        else:
+            attrs = rest
+        attributes: dict[str, str] = {}
+        if attrs:
+            for chunk in _leef_split_attrs(attrs, delimiter):
+                if not chunk:
+                    continue
+                if "=" not in chunk:
+                    raise ConversionFailed(f"invalid LEEF attribute: {chunk!r}")
+                key, _, value = chunk.partition("=")
+                key = _leef_unescape(key.strip(), delimiter)
+                if not key:
+                    raise ConversionFailed("empty LEEF attribute key")
+                attributes[key] = _leef_unescape(value, delimiter)
+        events.append(
+            {
+                "leef_version": version,
+                "vendor": vendor,
+                "product": product,
+                "product_version": product_version,
+                "event_id": event_id,
+                "delimiter": delimiter,
+                "attributes": attributes,
+            }
+        )
+        if len(events) > _MAX_ROWS:
+            raise ConversionFailed("LEEF event limit exceeded")
+    if not events:
+        raise ConversionFailed("no LEEF events found")
+    return events
+
+
+def _leef_events(value: object) -> list[dict[str, object]]:
+    raw_events = _as_rows(value)
+    events: list[dict[str, object]] = []
+    for item in raw_events:
+        if not isinstance(item, dict):
+            raise ConversionFailed("LEEF event must be an object")
+        if isinstance(item.get("attributes"), dict):
+            attributes = {
+                str(key): _stringify(val) for key, val in item["attributes"].items()
+            }
+        else:
+            attributes = {
+                str(key): _stringify(val)
+                for key, val in item.items()
+                if key not in _LEEF_HEADER_FIELDS and key != "delimiter"
+            }
+        version = _stringify(item.get("leef_version", "1.0")).strip() or "1.0"
+        if not re.fullmatch(r"\d+\.\d+", version):
+            raise ConversionFailed(f"invalid LEEF version: {version!r}")
+        delimiter = _stringify(item.get("delimiter", "\t"))
+        if delimiter in {"", "\\t"}:
+            delimiter = "\t"
+        if len(delimiter) != 1:
+            raise ConversionFailed("LEEF delimiter must be a single character")
+        events.append(
+            {
+                "leef_version": version,
+                "vendor": _stringify(item.get("vendor", "")),
+                "product": _stringify(item.get("product", "")),
+                "product_version": _stringify(item.get("product_version", "")),
+                "event_id": _stringify(item.get("event_id", "")),
+                "delimiter": delimiter,
+                "attributes": attributes,
+            }
+        )
+        if len(events) > _MAX_ROWS:
+            raise ConversionFailed("LEEF event limit exceeded")
+    if not events:
+        raise ConversionFailed("no LEEF events to write")
+    return events
+
+
+def _leef_rows(events: list[dict[str, object]]) -> list[dict[str, object]]:
+    rows: list[dict[str, object]] = []
+    for event in events:
+        row: dict[str, object] = {
+            "leef_version": event["leef_version"],
+            "vendor": event["vendor"],
+            "product": event["product"],
+            "product_version": event["product_version"],
+            "event_id": event["event_id"],
+            "delimiter": event["delimiter"],
+        }
+        for key, value in event["attributes"].items():
+            row.setdefault(key, value)
+        rows.append(row)
+    return rows
+
+
+def _write_leef(events: list[dict[str, object]]) -> str:
+    lines: list[str] = []
+    for event in events:
+        delimiter = event["delimiter"]
+        header_fields = [
+            f"LEEF:{event['leef_version']}",
+            event["vendor"],
+            event["product"],
+            event["product_version"],
+            event["event_id"],
+        ]
+        if any("|" in field or "\n" in field or "\r" in field for field in header_fields):
+            raise ConversionFailed("LEEF header fields cannot contain '|' or newlines")
+        attributes = event["attributes"]
+        attr_text = delimiter.join(
+            f"{_leef_escape(str(key), delimiter)}={_leef_escape(str(value), delimiter)}"
+            for key, value in attributes.items()
+        )
+        header = "|".join(header_fields)
+        if event["leef_version"].startswith("2."):
+            delimiter_token = "0x09" if delimiter == "\t" else delimiter
+            line = f"{header}|{delimiter_token}|{attr_text}"
+        else:
+            line = f"{header}|{attr_text}"
+        lines.append(line.rstrip())
+    if not lines:
+        raise ConversionFailed("no LEEF events to write")
+    return "\n".join(lines) + "\n"
+
+
+class LeefConverter(Converter):
+    name = "leef-convert"
+    sources = frozenset({"leef", "json", "csv", "tsv"})
+    targets = frozenset({"leef", "json", "csv", "tsv"})
+    cost = 3
+    note = "Convert IBM QRadar LEEF events to/from JSON, CSV and TSV"
+    pairs = frozenset(
+        (source, target)
+        for source in ("leef", "json", "csv", "tsv")
+        for target in ("leef", "json", "csv", "tsv")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "leef":
+            events = _parse_leef(_read_text(source))
+        elif src == "json":
+            try:
+                events = _leef_events(json.loads(_read_text(source)))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            events = _leef_events(
+                _from_delimited(_read_text(source), "\t" if src == "tsv" else ",")
+            )
+        if dst == "leef":
+            _write_text(target, _write_leef(events))
+        elif dst == "json":
+            _write_text(target, json.dumps(events, ensure_ascii=False, indent=2) + "\n")
+        else:
+            _write_text(
+                target,
+                _delimited(_leef_rows(events), "\t" if dst == "tsv" else ","),
+            )
+
+
+# -- Zeek TSV logs -------------------------------------------------------
+
+def _zeek_unescape(text: str) -> str:
+    return re.sub(
+        r"\\x([0-9A-Fa-f]{2})",
+        lambda match: chr(int(match.group(1), 16)),
+        text,
+    )
+
+
+def _zeek_escape(text: str, separator: str) -> str:
+    out: list[str] = []
+    for char in text:
+        if char == separator or char in "\r\n\t" or ord(char) < 32:
+            out.append(f"\\x{ord(char):02x}")
+        else:
+            out.append(char)
+    return "".join(out)
+
+
+def _parse_zeek(text: str) -> dict[str, object]:
+    meta = {
+        "path": "",
+        "separator": "\t",
+        "set_separator": ",",
+        "empty_field": "(empty)",
+        "unset_field": "-",
+    }
+    fields: list[str] | None = None
+    types: list[str] | None = None
+    records: list[dict[str, object]] = []
+    for raw in text.splitlines():
+        line = raw.rstrip("\r")
+        if not line:
+            continue
+        if line.startswith("#"):
+            body = line[1:]
+            match = re.match(r"([a-z_]+)(?:[ \t]+(.*))?$", body)
+            if not match:
+                continue
+            key = match.group(1)
+            rest = (match.group(2) or "").strip()
+            if key == "separator":
+                meta["separator"] = _zeek_unescape(rest)
+            elif key == "set_separator":
+                meta["set_separator"] = _zeek_unescape(rest)
+            elif key == "empty_field":
+                meta["empty_field"] = rest
+            elif key == "unset_field":
+                meta["unset_field"] = rest
+            elif key == "path":
+                meta["path"] = rest
+            elif key == "fields":
+                separator = meta["separator"]
+                if len(separator) != 1:
+                    raise ConversionFailed("Zeek separator must be a single character")
+                fields = rest.split(separator)
+            elif key == "types":
+                separator = meta["separator"]
+                types = rest.split(separator)
+            elif key == "close":
+                break
+            continue
+        if fields is None:
+            raise ConversionFailed("Zeek log record appears before the #fields header")
+        separator = meta["separator"]
+        if len(separator) != 1:
+            raise ConversionFailed("Zeek separator must be a single character")
+        values = line.split(separator)
+        if len(values) != len(fields):
+            raise ConversionFailed(
+                f"Zeek record has {len(values)} fields, expected {len(fields)}"
+            )
+        records.append(dict(zip(fields, values)))
+        if len(records) > _MAX_ROWS:
+            raise ConversionFailed("Zeek record limit exceeded")
+    if fields is None:
+        raise ConversionFailed("Zeek log is missing the #fields header")
+    if types is not None and len(types) != len(fields):
+        raise ConversionFailed("Zeek #types header does not match #fields")
+    return {
+        "path": meta["path"],
+        "separator": meta["separator"],
+        "set_separator": meta["set_separator"],
+        "empty_field": meta["empty_field"],
+        "unset_field": meta["unset_field"],
+        "fields": fields,
+        "types": types or ["string"] * len(fields),
+        "records": records,
+    }
+
+
+def _zeek_document(value: object) -> dict[str, object]:
+    if isinstance(value, dict) and isinstance(value.get("records"), list):
+        raw_records = value["records"]
+    elif isinstance(value, list):
+        raw_records = value
+        value = {}
+    else:
+        raise ConversionFailed("Zeek JSON must be an object with records or a list")
+    assert isinstance(value, dict)
+    raw_fields = value.get("fields")
+    fields: list[str] = []
+    if isinstance(raw_fields, list) and raw_fields:
+        fields = [str(field) for field in raw_fields]
+    else:
+        for record in raw_records:
+            if isinstance(record, dict):
+                for key in record:
+                    if str(key) not in fields:
+                        fields.append(str(key))
+    if not fields:
+        raise ConversionFailed("Zeek output requires at least one field")
+    raw_types = value.get("types")
+    if isinstance(raw_types, list) and len(raw_types) == len(fields):
+        types = [str(item) for item in raw_types]
+    else:
+        types = ["string"] * len(fields)
+    separator = _stringify(value.get("separator", "\t"))
+    if separator in {"", "\\t"}:
+        separator = "\t"
+    if len(separator) != 1:
+        raise ConversionFailed("Zeek separator must be a single character")
+    records: list[dict[str, object]] = []
+    for raw in raw_records:
+        if not isinstance(raw, dict):
+            raise ConversionFailed("Zeek record must be an object")
+        records.append({field: _stringify(raw.get(field, "")) for field in fields})
+    return {
+        "path": _stringify(value.get("path", "")),
+        "separator": separator,
+        "set_separator": _stringify(value.get("set_separator", ",")) or ",",
+        "empty_field": _stringify(value.get("empty_field", "(empty)")) or "(empty)",
+        "unset_field": _stringify(value.get("unset_field", "-")) or "-",
+        "fields": fields,
+        "types": types,
+        "records": records,
+    }
+
+
+def _write_zeek(doc: dict[str, object]) -> str:
+    separator = doc["separator"]
+    lines = [
+        "#separator " + ("\\x09" if separator == "\t" else separator),
+        "#set_separator " + str(doc["set_separator"]),
+        "#empty_field " + str(doc["empty_field"]),
+        "#unset_field " + str(doc["unset_field"]),
+    ]
+    if doc["path"]:
+        lines.append("#path " + str(doc["path"]))
+    lines.append("#fields " + separator.join(doc["fields"]))
+    lines.append("#types " + separator.join(doc["types"]))
+    for record in doc["records"]:
+        lines.append(
+            separator.join(
+                _zeek_escape(_stringify(record.get(field, "")), separator)
+                for field in doc["fields"]
+            )
+        )
+    lines.append("#close")
+    return "\n".join(lines) + "\n"
+
+
+class ZeekConverter(Converter):
+    name = "zeek-convert"
+    sources = frozenset({"zeek", "json", "csv", "tsv"})
+    targets = frozenset({"zeek", "json", "csv", "tsv"})
+    cost = 3
+    note = "Convert Zeek/Bro TSV network logs to/from JSON, CSV and TSV"
+    pairs = frozenset(
+        (source, target)
+        for source in ("zeek", "json", "csv", "tsv")
+        for target in ("zeek", "json", "csv", "tsv")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "zeek":
+            doc = _parse_zeek(_read_text(source))
+        elif src == "json":
+            try:
+                doc = _zeek_document(json.loads(_read_text(source)))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            rows = _from_delimited(_read_text(source), "\t" if src == "tsv" else ",")
+            doc = _zeek_document({"records": rows})
+        if dst == "zeek":
+            _write_text(target, _write_zeek(doc))
+        elif dst == "json":
+            _write_text(target, json.dumps(doc, ensure_ascii=False, indent=2) + "\n")
+        else:
+            _write_text(
+                target,
+                _delimited(doc["records"], "\t" if dst == "tsv" else ","),
+            )
+
+
+# -- Snort / Suricata fast alerts ----------------------------------------
+
+_SNORT_LINE = re.compile(
+    r"^(?P<timestamp>\d{2}/\d{2}-\d{2}:\d{2}:\d{2}(?:\.\d+)?)\s+"
+    r"\[\*\*\]\s+\[(?P<gid>\d+):(?P<sid>\d+):(?P<rev>\d+)\]\s+"
+    r"(?P<message>.*?)\s+\[\*\*\]\s+"
+    r"(?:\[Classification:\s*(?P<classification>.*?)\]\s+)?"
+    r"\[Priority:\s*(?P<priority>\d+)\]\s+"
+    r"\{(?P<protocol>[^}]+)\}\s+"
+    r"(?P<source>\S+)\s+->\s+(?P<destination>\S+)\s*$"
+)
+
+
+def _snort_host_port(text: str) -> tuple[str, int]:
+    if text.startswith("["):
+        end = text.find("]")
+        if end < 0:
+            raise ConversionFailed(f"invalid Snort address: {text!r}")
+        host = text[1:end]
+        rest = text[end + 1:]
+        if rest.startswith(":") and rest[1:].isdigit():
+            return host, int(rest[1:])
+        return host, 0
+    if ":" in text:
+        host, _, port = text.rpartition(":")
+        if port.isdigit():
+            return host, int(port)
+    return text, 0
+
+
+def _parse_snort(text: str) -> list[dict[str, object]]:
+    rows: list[dict[str, object]] = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        match = _SNORT_LINE.match(line)
+        if not match:
+            raise ConversionFailed(f"invalid Snort alert line: {line[:80]!r}")
+        data = match.groupdict()
+        src_ip, src_port = _snort_host_port(data["source"])
+        dst_ip, dst_port = _snort_host_port(data["destination"])
+        rows.append(
+            {
+                "timestamp": data["timestamp"],
+                "gid": int(data["gid"]),
+                "sid": int(data["sid"]),
+                "rev": int(data["rev"]),
+                "message": data["message"],
+                "classification": data["classification"] or "",
+                "priority": int(data["priority"]),
+                "protocol": data["protocol"],
+                "src_ip": src_ip,
+                "src_port": src_port,
+                "dst_ip": dst_ip,
+                "dst_port": dst_port,
+            }
+        )
+        if len(rows) > _MAX_ROWS:
+            raise ConversionFailed("Snort alert limit exceeded")
+    if not rows:
+        raise ConversionFailed("no Snort alerts found")
+    return rows
+
+
+def _snort_rows(value: object) -> list[dict[str, object]]:
+    raw_rows = _as_rows(value)
+    rows: list[dict[str, object]] = []
+    for item in raw_rows:
+        if not isinstance(item, dict):
+            raise ConversionFailed("Snort alert must be an object")
+        timestamp = _stringify(item.get("timestamp", "")).strip()
+        if not re.fullmatch(r"\d{2}/\d{2}-\d{2}:\d{2}:\d{2}(?:\.\d+)?", timestamp):
+            raise ConversionFailed(f"invalid Snort timestamp: {timestamp!r}")
+        message = _stringify(item.get("message", "")).strip()
+        if not message:
+            raise ConversionFailed("Snort alert message is empty")
+        try:
+            gid = int(str(item.get("gid", 1)))
+            sid = int(str(item.get("sid", 0)))
+            rev = int(str(item.get("rev", 1)))
+            priority = int(str(item.get("priority", 0)))
+            src_port = int(str(item.get("src_port", 0)))
+            dst_port = int(str(item.get("dst_port", 0)))
+        except ValueError as exc:
+            raise ConversionFailed(f"invalid numeric field in Snort alert: {exc}") from exc
+        protocol = _stringify(item.get("protocol", "TCP")).strip() or "TCP"
+        src_ip = _stringify(item.get("src_ip", "")).strip()
+        dst_ip = _stringify(item.get("dst_ip", "")).strip()
+        if not src_ip or not dst_ip:
+            raise ConversionFailed("Snort alert requires src_ip and dst_ip")
+        rows.append(
+            {
+                "timestamp": timestamp,
+                "gid": gid,
+                "sid": sid,
+                "rev": rev,
+                "message": message,
+                "classification": _stringify(item.get("classification", "")),
+                "priority": priority,
+                "protocol": protocol,
+                "src_ip": src_ip,
+                "src_port": src_port,
+                "dst_ip": dst_ip,
+                "dst_port": dst_port,
+            }
+        )
+    if not rows:
+        raise ConversionFailed("no Snort alerts to write")
+    return rows
+
+
+def _snort_endpoint(ip: str, port: int) -> str:
+    if ":" in ip:
+        return f"[{ip}]:{port}"
+    return f"{ip}:{port}"
+
+
+def _write_snort(rows: list[dict[str, object]]) -> str:
+    lines: list[str] = []
+    for row in rows:
+        classification = f"[Classification: {row['classification']}] " if row["classification"] else ""
+        lines.append(
+            f"{row['timestamp']}  [**] [{row['gid']}:{row['sid']}:{row['rev']}] "
+            f"{row['message']} [**] {classification}[Priority: {row['priority']}] "
+            f"{{{row['protocol']}}} {_snort_endpoint(row['src_ip'], row['src_port'])} -> "
+            f"{_snort_endpoint(row['dst_ip'], row['dst_port'])}"
+        )
+    if not lines:
+        raise ConversionFailed("no Snort alerts to write")
+    return "\n".join(lines) + "\n"
+
+
+class SnortConverter(Converter):
+    name = "snort-convert"
+    sources = frozenset({"snort", "json", "csv", "tsv"})
+    targets = frozenset({"snort", "json", "csv", "tsv"})
+    cost = 3
+    note = "Convert Snort/Suricata fast alert logs to/from JSON, CSV and TSV"
+    pairs = frozenset(
+        (source, target)
+        for source in ("snort", "json", "csv", "tsv")
+        for target in ("snort", "json", "csv", "tsv")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "snort":
+            rows = _parse_snort(_read_text(source))
+        elif src == "json":
+            try:
+                rows = _snort_rows(json.loads(_read_text(source)))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            rows = _snort_rows(
+                _from_delimited(_read_text(source), "\t" if src == "tsv" else ",")
+            )
+        if dst == "snort":
+            _write_text(target, _write_snort(rows))
+        elif dst == "json":
+            _write_text(target, json.dumps(rows, ensure_ascii=False, indent=2) + "\n")
+        else:
+            _write_text(target, _delimited(rows, "\t" if dst == "tsv" else ","))
+
+
+for _converter in (LeefConverter(), ZeekConverter(), SnortConverter()):
+    register(_converter)
