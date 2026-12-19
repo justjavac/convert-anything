@@ -1,6 +1,6 @@
 # Supported formats and options
 
-The routing graph uses 186 canonical output formats and 104 registered converters.
+The routing graph uses 206 canonical output formats and 124 registered converters.
 Recognition accepts 1000+ input names: real extensions, codec names and ffmpeg
 container names from `alias_data.py`. Every alias is normalized to a canonical
 format before routing, and a canonical name always wins over an alias, so
@@ -18,19 +18,21 @@ format before routing, and a canonical name always wins over an alias, so
 | document | `docx` `docm` `dotx` `xlsx` `xlsm` `xltx` `pptx` `pptm` `potx` `odt` `ods` `odp` `epub` `rtf` `ipynb` `fb2` `sqlite` `eml` `mbox` `ics` `vcf` |
 | subtitle | `srt` `vtt` `ass` `ssa` `sbv` `lrc` `ttml` `sub` `smi` |
 | geospatial | `gpx` `kml` `geojson` `wkt` `osm` `tcx` `nmea` |
-| structured | `rss` `atom` `sitemap` `opml` `har` `junit` `dot` `dotenv` `mermaid` `qif` `ofx` `patch` `mt940` `ledger` `camt` |
-| bio | `fasta` `fastq` `bed` `gff` `gtf` `genbank` `pdb` `sam` `newick` |
-| markup | `rst` `org` `adoc` `mediawiki` `tex` `bbcode` `man` |
+| structured | `rss` `atom` `sitemap` `opml` `har` `junit` `dot` `dotenv` `mermaid` `qif` `ofx` `patch` `mt940` `ledger` `camt` `beancount` `fix` |
+| bio | `fasta` `fastq` `bed` `gff` `gtf` `genbank` `pdb` `sam` `newick` `clustal` `stockholm` |
+| markup | `rst` `org` `adoc` `mediawiki` `tex` `bbcode` `man` `textile` `creole` `pod` |
 | ops | `syslog` `accesslog` `hosts` |
 | ml | `arff` `libsvm` |
 | mesh | `obj` `stl` `ply` `off` `gcode` |
 | citation | `bib` `ris` |
 | serialization | `cbor` `msgpack` `bson` `pbtxt` |
-| config | `crontab` `fstab` `ldif` `desktop` `systemd` `sshconfig` `dns` |
-| telemetry | `prometheus` `pcap` `logfmt` `influx` |
-| chemistry | `sdf` `xyz` |
+| config | `crontab` `fstab` `ldif` `desktop` `systemd` `sshconfig` `dns` `reg` |
+| telemetry | `prometheus` `pcap` `logfmt` `influx` `statsd` `graphite` `cef` `ltsv` `pcapng` |
+| chemistry | `sdf` `xyz` `mol2` |
 | games | `pgn` `sgf` |
 | webarchive | `mhtml` `warc` |
+| crypto | `pem` `der` |
+| playlist | `m3u` `pls` `xspf` `cue` |
 
 Aliases: `jpeg → jpg`, `tif → tiff`, `htm → html`, `yml → yaml`, `tgz → tar.gz`,
 `tbz2 → tar.bz2`, `txz → tar.xz`, `aif → aiff`, `latex → tex`,
@@ -38,7 +40,9 @@ Aliases: `jpeg → jpg`, `tif → tiff`, `htm → html`, `yml → yaml`, `tgz �
 `prom → prometheus`, `cron → crontab`, `mpk → msgpack`, `json5 → jsonc`,
 `textproto → pbtxt`, `service → systemd`, `ssh_config → sshconfig`,
 `zone → dns`, `influxdb → influx`, `hledger → ledger`, `camt053 → camt`,
-`roff → man`, `mht → mhtml`, `g-code → gcode`, `nmea0183 → nmea`. Office/ODF/EPUB names
+`roff → man`, `mht → mhtml`, `g-code → gcode`, `nmea0183 → nmea`,
+`winreg → reg`, `pemfile → pem`, `aln → clustal`, `sto → stockholm`,
+`m3u8 → m3u`, `cuesheet → cue`. Office/ODF/EPUB names
 (`docx`, `xlsx`, `pptx`, `odt`, `ods`, `odp`, `epub`) are read as text/table
 containers, not rendered documents; macro-enabled and template variants
 (`docm`, `dotx`, `xlsm`, `xltx`, `pptm`, `potx`) use the same readers. RTF,
@@ -150,6 +154,26 @@ magic bytes second; an explicit `--from` always wins.
 | warc-convert | WARC records ↔ JSON (headers + base64 body) | Python standard library |
 | bbcode-convert | BBCode ↔ Markdown/text | Python standard library |
 | man-convert | roff man pages → Markdown/text | Python standard library |
+| reg-convert | Windows Registry exports ↔ JSON/CSV/TSV | Python standard library |
+| pem-convert | PEM certificate/key blocks ↔ JSON | Python standard library |
+| der-convert | single-block PEM ↔ raw DER (`-o label=...` for DER → PEM) | Python standard library |
+| statsd-convert | StatsD metrics ↔ JSON/CSV/TSV | Python standard library |
+| graphite-convert | Graphite plaintext metrics ↔ JSON/CSV/TSV | Python standard library |
+| cef-convert | ArcSight CEF events ↔ JSON/CSV/TSV | Python standard library |
+| ltsv-convert | LTSV logs ↔ JSON/CSV/TSV | Python standard library |
+| fix-convert | FIX protocol messages ↔ JSON | Python standard library |
+| beancount-convert | Beancount journals ↔ JSON/CSV/TSV | Python standard library |
+| mol2-convert | Tripos MOL2 molecules ↔ JSON/CSV/TSV (→ SDF via JSON/CSV) | Python standard library |
+| clustal-convert | Clustal alignments ↔ JSON/CSV/TSV | Python standard library |
+| stockholm-convert | Stockholm alignments ↔ JSON/CSV/TSV | Python standard library |
+| pcapng-convert | PCAPNG → JSON/CSV/TSV packet summaries | Python standard library |
+| textile-convert | Textile ↔ Markdown/text | Python standard library |
+| creole-convert | Creole wiki markup ↔ Markdown/text | Python standard library |
+| pod-convert | Perl POD → Markdown/text | Python standard library |
+| m3u-convert | M3U/M3U8 playlists ↔ JSON/CSV/TSV | Python standard library |
+| pls-convert | PLS playlists ↔ JSON/CSV/TSV | Python standard library |
+| xspf-convert | XSPF playlists ↔ JSON/CSV/TSV | xml.etree |
+| cue-convert | CUE sheets ↔ JSON/CSV/TSV | Python standard library |
 
 ## Common routes
 
@@ -204,6 +228,20 @@ magic bytes second; an explicit `--from` always wins.
 - `gcode ↔ json/csv`: G-code toolpaths with parameters and comments.
 - `mhtml → html/md/txt/json`, `warc ↔ json`: web archives.
 - `bbcode ↔ md/txt`, `man → md/txt`: forum markup and roff man pages.
+- `reg ↔ json/csv`: Windows Registry exports.
+- `pem ↔ json`, `pem ↔ der`: certificate and key containers (`-o label=PRIVATE KEY`
+  when wrapping DER as PEM).
+- `statsd ↔ json/csv`, `graphite ↔ json/csv`: StatsD and Graphite metrics;
+  `graphite → json → statsd` turns gauges into StatsD gauge lines.
+- `cef ↔ json/csv`, `ltsv ↔ json/csv`: ArcSight events and labeled tab logs.
+- `fix ↔ json`: FIX tag=value messages with checksum/length verification.
+- `beancount ↔ json/csv`: Beancount journal transactions.
+- `mol2 ↔ json/csv`, `mol2 → sdf`: Tripos MOL2 molecules.
+- `clustal ↔ json/csv`, `stockholm ↔ json/csv`: multiple sequence alignments.
+- `pcapng → json/csv`: PCAPNG packet summaries.
+- `textile ↔ md`, `creole ↔ md`, `pod → md/txt`: additional lightweight markup.
+- `m3u ↔ json/csv`, `pls ↔ json/csv`, `m3u → json → pls`: playlists;
+  `xspf ↔ json/csv`, `cue ↔ json/csv`: XSPF playlists and CUE sheets.
 - `txt → zst / br` and back: modern single-file compression (optional deps).
 - `png → xbm`, `png → eps`: Pillow image encoders (EPS is output-only; reading
   arbitrary PostScript needs Ghostscript, so no `eps → ...` route is advertised).
@@ -416,6 +454,37 @@ by converters that do not use them.
   code blocks; nested or malformed tags are not validated. roff conversion
   handles `.TH`/`.SH`/`.SS`, paragraph and font macros, `.nf`/`.fi` code blocks
   and common escapes; arbitrary roff requests and macro packages are ignored.
+- Windows Registry `.reg` conversion keeps key sections, default (`@`) and named
+  values with types `sz`, `expand_sz`, `multi_sz`, `dword`, `qword` and `hex`;
+  comments are dropped and unknown `hex(N)` subtypes become plain `hex`.
+- PEM/DER conversion keeps PEM labels, optional legacy headers and base64 DER in
+  JSON; `pem → der` requires exactly one block, while `der → pem` defaults to
+  `CERTIFICATE` unless `-o label=...` is supplied.
+- StatsD keeps metric name, value, type (`c`/`g`/`ms`/`h`/`s`), sample rate,
+  tags and gauge relative (`+`/`-`) markers; CSV drops empty cells. Graphite
+  keeps metric path, float value and optional timestamp. CEF keeps the seven
+  header fields and key=value extension (quotes and escapes normalized); LTSV
+  keeps label:value pairs per line. PCAPNG parses section/interface/enhanced/
+  simple/obsolete packet blocks with `if_tsresol` timestamps and reuses the
+  PCAP packet decoder; pcapng output is not written.
+- FIX parsing accepts SOH or pipe delimiters, keeps tag→value fields (repeated
+  tags become arrays) and reports `checksum_ok`/`length_ok`; writing recomputes
+  tag 9 and tag 10. Beancount conversion keeps transactions (flag, payee,
+  narration, postings) and drops options, open/close/price/balance directives,
+  comments and tags/links.
+- MOL2 keeps named atoms (element, type, substructure, charge) and bond orders
+  (numeric or `ar`/`am`); substructure sections are dropped. Clustal and
+  Stockholm keep aligned sequences and pad shorter rows with `-`; Stockholm JSON
+  also keeps `#=GF`/`#=GS`/`#=GC` annotations, while CSV output keeps only
+  sequences.
+- Textile, Creole and POD conversion is structural (headings, emphasis, links,
+  lists, code blocks); complex tables, macros and formatting beyond common
+  inline codes are dropped. POD stops at `=cut` and skips `=begin` blocks.
+- M3U/PLS keep duration, title and path and share a JSON/CSV entry model;
+  XSPF keeps playlist title and track location/title/duration/creator (CSV drops
+  the playlist title); CUE keeps album metadata, file name/type and track
+  number/title/performer/INDEX 00/01, while REM lines other than GENRE are
+  dropped.
 - Python 3.10 needs the `tomli` package for TOML reads; Python 3.11+ uses
   the standard-library `tomllib`.
 - Cross-domain conversions can be lossy; the CLI reports the chain used.
