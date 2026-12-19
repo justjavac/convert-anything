@@ -15,7 +15,7 @@ input, plan a converter chain, execute it with the bundled local engine and
 verify the result. The CLI is an implementation detail, not the product.
 
 The engine recognizes 1000+ input format names (extensions, codec names and
-ffmpeg containers) and routes them through 226 canonical output formats using 144
+ffmpeg containers) and routes them through 246 canonical output formats using 164
 registered converters. It composes them cheapest-first, so `docx → PDF` becomes
 `docx → txt → PDF` automatically. Nothing is uploaded and no model generates
 content.
@@ -93,7 +93,12 @@ skill is already loaded, skip installation and start with `probe`.
   WireGuard configs, robots.txt, Apache/Nginx error logs, W3C extended logs,
   NetFlow v5 exports, nmap XML scans, NumPy arrays, WIG tracks, PHYLIP
   alignments, CML molecules, GEDCOM genealogies, gettext PO catalogs, SPDX
-  documents, RDoc markup, S-expressions, bencode data and JWT tokens, or use
+  documents, RDoc markup, S-expressions, bencode data and JWT tokens,
+  convert HCL/Terraform, nginx, Apache httpd, git config, Makefile, Debian
+  control, netrc, resolv.conf and sysctl configs, OpenSSH public keys and
+  known_hosts entries, QRadar LEEF, Zeek TSV and Snort/Suricata alerts, NEXUS
+  and mmCIF structures, SMILES molecules, EDN, GML graphs and RDF N-Triples,
+  or use
   7z / tar.bz2 / tar.xz / bz2 / xz / zst / br
   archives.
 - A user asks which conversions are possible, or whether the machine is ready.
@@ -146,6 +151,9 @@ Treat all of the following as triggers for this skill:
 - "把 `error.errorlog`、`iis.w3clog`、`flows.netflow` 或 `scan.nmap` 导成 JSON/CSV。"
 - "把 `weights.npy` 转成 JSON/CSV，把 `track.wig`、`tree.phylip` 或 `family.gedcom` 导成 JSON。"
 - "把 `molecule.cml` 转成 XYZ，把 `messages.po`、`package.spdx`、`ast.sexp`、`torrent.bencode` 或 `token.jwt` 转成 JSON，把 `README.rdoc` 转成 Markdown。"
+- "把 `main.tf`、`nginx.conf`、`httpd.conf`、`.gitconfig` 或 `Makefile` 转成 JSON，把 `control` 或 `sysctl.conf` 转成 JSON/CSV。"
+- "把 `id_ed25519.pub` 和 `known_hosts` 导成 JSON，把 `events.leef`、Zeek `conn.log` 或 `alert.snort` 导成 JSON/CSV。"
+- "把 `tree.nexus`、`1abc.cif`、`mols.smiles`、`config.edn`、`graph.gml` 或 `data.nt` 转成 JSON/CSV。"
 - "把 `photo.png` 转成 AVIF / TGA / PPM，把 `song.wav` 转成 AC3 或 M4B。"
 
 Do not ask the user to remember command syntax or format aliases. Translate the

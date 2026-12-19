@@ -1,6 +1,6 @@
 # Supported formats and options
 
-The routing graph uses 226 canonical output formats and 144 registered converters.
+The routing graph uses 246 canonical output formats and 164 registered converters.
 Recognition accepts 1000+ input names: real extensions, codec names and ffmpeg
 container names from `alias_data.py`. Every alias is normalized to a canonical
 format before routing, and a canonical name always wins over an alias, so
@@ -18,20 +18,20 @@ format before routing, and a canonical name always wins over an alias, so
 | document | `docx` `docm` `dotx` `xlsx` `xlsm` `xltx` `pptx` `pptm` `potx` `odt` `ods` `odp` `epub` `rtf` `ipynb` `fb2` `sqlite` `eml` `mbox` `ics` `vcf` |
 | subtitle | `srt` `vtt` `ass` `ssa` `sbv` `lrc` `ttml` `sub` `smi` |
 | geospatial | `gpx` `kml` `geojson` `wkt` `osm` `tcx` `nmea` |
-| structured | `rss` `atom` `sitemap` `opml` `har` `junit` `dot` `dotenv` `mermaid` `qif` `ofx` `patch` `mt940` `ledger` `camt` `beancount` `fix` `po` `spdx` `gedcom` |
-| bio | `fasta` `fastq` `bed` `gff` `gtf` `genbank` `pdb` `sam` `newick` `clustal` `stockholm` `phylip` `wig` |
+| structured | `rss` `atom` `sitemap` `opml` `har` `junit` `dot` `dotenv` `mermaid` `qif` `ofx` `patch` `mt940` `ledger` `camt` `beancount` `fix` `po` `spdx` `gedcom` `debcontrol` |
+| bio | `fasta` `fastq` `bed` `gff` `gtf` `genbank` `pdb` `sam` `newick` `clustal` `stockholm` `phylip` `wig` `nexus` `mmcif` |
 | markup | `rst` `org` `adoc` `mediawiki` `tex` `bbcode` `man` `textile` `creole` `pod` `rdoc` |
-| ops | `syslog` `accesslog` `hosts` `errorlog` `w3clog` `netflow` `nmap` |
+| ops | `syslog` `accesslog` `hosts` `errorlog` `w3clog` `netflow` `nmap` `zeek` `snort` |
 | ml | `arff` `libsvm` `npy` |
 | mesh | `obj` `stl` `ply` `off` `gcode` |
 | citation | `bib` `ris` |
-| serialization | `cbor` `msgpack` `bson` `pbtxt` `sexp` `bencode` |
-| config | `crontab` `fstab` `ldif` `desktop` `systemd` `sshconfig` `dns` `reg` `xresources` `dockerfile` `pkgconfig` `wireguard` `robots` |
-| telemetry | `prometheus` `pcap` `logfmt` `influx` `statsd` `graphite` `cef` `ltsv` `pcapng` |
-| chemistry | `sdf` `xyz` `mol2` `cml` |
+| serialization | `cbor` `msgpack` `bson` `pbtxt` `sexp` `bencode` `edn` `gml` `ntriples` |
+| config | `crontab` `fstab` `ldif` `desktop` `systemd` `sshconfig` `dns` `reg` `xresources` `dockerfile` `pkgconfig` `wireguard` `robots` `hcl` `nginx` `apacheconf` `gitconfig` `makefile` `netrc` `resolv` `sysctl` |
+| telemetry | `prometheus` `pcap` `logfmt` `influx` `statsd` `graphite` `cef` `ltsv` `pcapng` `leef` |
+| chemistry | `sdf` `xyz` `mol2` `cml` `smiles` |
 | games | `pgn` `sgf` |
 | webarchive | `mhtml` `warc` |
-| crypto | `pem` `der` `jwt` |
+| crypto | `pem` `der` `jwt` `sshpubkey` `knownhosts` |
 | playlist | `m3u` `pls` `xspf` `cue` |
 
 Aliases: `jpeg → jpg`, `tif → tiff`, `htm → html`, `yml → yaml`, `tgz → tar.gz`,
@@ -44,7 +44,10 @@ Aliases: `jpeg → jpg`, `tif → tiff`, `htm → html`, `yml → yaml`, `tgz �
 `winreg → reg`, `pemfile → pem`, `aln → clustal`, `sto → stockholm`,
 `m3u8 → m3u`, `cuesheet → cue`, `xrdb → xresources`, `pc → pkgconfig`,
 `pot → po`, `ged → gedcom`, `phy → phylip`, `torrent → bencode`, `jws → jwt`,
-`numpy → npy`. Office/ODF/EPUB names
+`numpy → npy`, `tf → hcl`, `mk → makefile`, `bro → zeek`, `suricata → snort`,
+`authorized_keys → sshpubkey`, `known_hosts → knownhosts`, `clj → edn`,
+`nt → ntriples`, `nxs → nexus`, `cif → mmcif`, `qradar → leef`.
+Office/ODF/EPUB names
 (`docx`, `xlsx`, `pptx`, `odt`, `ods`, `odp`, `epub`) are read as text/table
 containers, not rendered documents; macro-enabled and template variants
 (`docm`, `dotx`, `xlsm`, `xltx`, `pptm`, `potx`) use the same readers. RTF,
@@ -196,6 +199,26 @@ magic bytes second; an explicit `--from` always wins.
 | sexp-convert | S-expressions ↔ JSON | Python standard library |
 | bencode-convert | bencode ↔ JSON | Python standard library |
 | gedcom-convert | GEDCOM genealogies ↔ JSON/CSV/TSV | Python standard library |
+| hcl-convert | HCL/Terraform configs ↔ JSON | Python standard library |
+| nginx-convert | nginx configs ↔ JSON | Python standard library |
+| apacheconf-convert | Apache httpd configs ↔ JSON | Python standard library |
+| gitconfig-convert | git config ↔ JSON/CSV/TSV | Python standard library |
+| makefile-convert | Makefiles ↔ JSON | Python standard library |
+| debcontrol-convert | Debian control files ↔ JSON/CSV/TSV | Python standard library |
+| netrc-convert | .netrc ↔ JSON | Python standard library |
+| resolv-convert | resolv.conf ↔ JSON | Python standard library |
+| sysctl-convert | sysctl.conf ↔ JSON/CSV/TSV | Python standard library |
+| sshpubkey-convert | OpenSSH public keys ↔ JSON | Python standard library |
+| knownhosts-convert | known_hosts ↔ JSON | Python standard library |
+| leef-convert | IBM QRadar LEEF ↔ JSON/CSV/TSV | Python standard library |
+| zeek-convert | Zeek TSV logs ↔ JSON/CSV/TSV | Python standard library |
+| snort-convert | Snort/Suricata alerts ↔ JSON/CSV/TSV | Python standard library |
+| nexus-convert | NEXUS alignments ↔ JSON/CSV/TSV | Python standard library |
+| mmcif-convert | mmCIF/PDBx structures ↔ JSON/CSV/TSV | Python standard library |
+| smiles-convert | SMILES molecules ↔ JSON/CSV/TSV | Python standard library |
+| edn-convert | EDN ↔ JSON | Python standard library |
+| gml-convert | GML graphs ↔ JSON | Python standard library |
+| ntriples-convert | RDF N-Triples ↔ JSON/CSV/TSV | Python standard library |
 
 ## Common routes
 
@@ -278,6 +301,19 @@ magic bytes second; an explicit `--from` always wins.
   tag-value documents and RDoc markup.
 - `sexp ↔ json`, `bencode ↔ json`, `jwt ↔ json`: S-expressions, bencode data
   and JSON Web Tokens (header/payload/signature).
+- `hcl ↔ json`, `nginx ↔ json`, `apacheconf ↔ json`, `makefile ↔ json`,
+  `netrc ↔ json`, `resolv ↔ json`: HCL/Terraform, nginx, Apache httpd,
+  Makefile, .netrc and resolv.conf configuration exchange.
+- `gitconfig ↔ json/csv`, `debcontrol ↔ json/csv`, `sysctl ↔ json/csv`:
+  git config, Debian control files and sysctl settings.
+- `sshpubkey ↔ json`, `knownhosts ↔ json`: OpenSSH public keys and
+  known_hosts entries with key type and bit size.
+- `leef ↔ json/csv`, `zeek ↔ json/csv`, `snort ↔ json/csv`: QRadar LEEF
+  events, Zeek TSV logs and Snort/Suricata fast alerts.
+- `nexus ↔ json/csv`, `mmcif ↔ json/csv`, `smiles ↔ json/csv`: NEXUS
+  alignments, mmCIF/PDBx structures and SMILES molecules.
+- `edn ↔ json`, `gml ↔ json`, `ntriples ↔ json/csv`: EDN data, GML graphs
+  and RDF N-Triples.
 - `txt → zst / br` and back: modern single-file compression (optional deps).
 - `png → xbm`, `png → eps`: Pillow image encoders (EPS is output-only; reading
   arbitrary PostScript needs Ghostscript, so no `eps → ...` route is advertised).
@@ -536,6 +572,26 @@ by converters that do not use them.
   `<text>` blocks; gettext PO keeps entries, plural forms and comments while
   skipping obsolete `#~` entries; GEDCOM keeps the node tree and rejects
   level jumps.
+- HCL, nginx, Apache httpd, git config, Makefile, Debian control, netrc,
+  resolv.conf and sysctl are parsed structurally: HCL keeps attributes and
+  blocks (expressions such as `var.ami` stay as strings); nginx and Apache
+  preserve directive arguments and nested blocks; Makefiles keep variable
+  operators and tab-indented recipes; Debian control joins continuation
+  lines and rejects duplicate fields; resolv.conf accepts nameserver,
+  search, domain, options and sortlist directives; sysctl quotes values
+  containing whitespace. OpenSSH public keys and known_hosts entries report
+  the key type, decoded bit size and markers (`@cert-authority`, `@revoked`)
+  without verifying key material. LEEF supports v1.x and v2.x with custom
+  delimiters and escapes; Zeek keeps the `#fields`/`#types` schema and record
+  values as strings; Snort/Suricata alerts require the fast-alert format with
+  optional classification and IPv6 endpoints. NEXUS handles DNA/protein
+  matrices (sequential or interleaved, no tree blocks); mmCIF keeps data
+  blocks, tag-value items and `loop_` tables (no full PDBx dictionary
+  validation); SMILES validates the character set and bracket balance but
+  does not parse chemistry; EDN maps sets to `{"$set": [...]}` and tagged
+  values to `{"$tag": ..., "value": ...}`; GML requires a `graph` block and
+  maps repeated keys to lists; N-Triples handles IRIs, blank nodes and
+  literals with language tags or datatypes (no Turtle prefixes).
 - Python 3.10 needs the `tomli` package for TOML reads; Python 3.11+ uses
   the standard-library `tomllib`.
 - Cross-domain conversions can be lossy; the CLI reports the chain used.
