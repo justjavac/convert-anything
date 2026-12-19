@@ -18,7 +18,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/format-conversion-cover.zh-CN.dark.svg">
-    <img src="assets/format-conversion-cover.zh-CN.light.svg" alt="任意输入到任意输出：1000+ 种可识别格式汇入本地 convert-anything Skill，再输出为 186 种经过验证的格式；用 npx skills add justjavac/convert-anything 安装">
+    <img src="assets/format-conversion-cover.zh-CN.light.svg" alt="任意输入到任意输出：1000+ 种可识别格式汇入本地 convert-anything Skill，再输出为 206 种经过验证的格式；用 npx skills add justjavac/convert-anything 安装">
   </picture>
 </p>
 
@@ -41,7 +41,7 @@
 ## 它能做什么
 
 - **任意格式互转**：文本 / 数据、图片、音频、视频、压缩包之间互相转换，必要时自动走多步中间格式。
-- **识别范围**：1000+ 种真实扩展名、编码器名称和容器格式（含 ffmpeg 的 demuxer 名称）；路由层保留 186 种规范输出格式，由 104 个转换器执行。
+- **识别范围**：1000+ 种真实扩展名、编码器名称和容器格式（含 ffmpeg 的 demuxer 名称）；路由层保留 206 种规范输出格式，由 124 个转换器执行。
 - **跨类别桥接**：文本 → 图片 / SVG / PDF（拉丁文本可选中）；PDF → 图片；图片 → ASCII / 可选 OCR；视频 → 音频 / 单帧 / GIF；音频 → 波形图；目录 ↔ 压缩包。
 - **文档与文本**：用 pypdf 抽取 PDF 真实文本；抽取 DOCX/XLSX/PPTX（含启用宏与模板变体）、ODF（ODT/ODS/ODP）、EPUB、RTF、Jupyter Notebook 与 FB2 文本；工作表可导出 CSV/TSV；SRT ↔ WebVTT、ASS/SSA、SBV、LRC 字幕互转。
 - **应用格式**：SQLite 表、iCalendar 日程、vCard 联系人、GPX 轨迹与 eml/mbox 邮件可导出 JSON/CSV；Apple plist 与 Java properties 可互转；支持 TTML、SubViewer、SAMI 字幕。
@@ -50,6 +50,7 @@
 - **运维、机器学习、3D 与补丁**：解析 syslog 和 Apache/Nginx 访问日志、交换 hosts 文件；转换 Weka ARFF 与 LIBSVM 数据集；通过顶点/面结构互转 OBJ/STL/PLY/OFF 网格；将统一差异补丁转为 JSON/CSV。
 - **文献、二进制与系统数据**：转换 BibTeX/RIS 文献条目、CBOR/MessagePack/BSON 二进制载荷、PDB/SAM/Newick 生物记录、crontab/fstab/LDIF/.desktop 配置、AsciiDoc/MediaWiki/LaTeX 标记、Prometheus 指标、PCAP 抓包、MT940 对账单、MDL SDF 分子与 OpenStreetMap XML。
 - **配置、可观测性与专业记录**：转换 JSONC/JSON5 与 Protocol Buffers 文本（pbtxt）、systemd 单元、SSH 配置与 DNS 区域文件、logfmt 与 InfluxDB 行协议、Ledger 账本与 CAMT.053 对账单、GTF 注释、XYZ 坐标与 G-code、国际象棋 PGN 与围棋 SGF 棋谱、TCX/NMEA GPS 轨迹、OPML 大纲、MHTML/WARC 网页归档、BBCode 标记与 roff man 手册。
+- **注册表、证书与专业日志**：转换 Windows 注册表导出（.reg）、PEM/DER 证书与密钥、StatsD 与 Graphite 指标、ArcSight CEF 与 LTSV 日志、FIX 协议消息、Beancount 账本、Tripos MOL2 分子、Clustal/Stockholm 多序列比对、PCAPNG 抓包、Textile/Creole/POD 标记，以及 M3U/PLS/XSPF 播放列表与 CUE 光盘镜像表。
 - **跨平台可用**：Windows / macOS / Linux 行为一致；ffmpeg 与 Tesseract 可在 PATH 之外自动发现，扫描系统字体（含中日韩），并强制 UTF-8 输入输出。
 - **失败也说清楚**：明确区分「不支持」「缺依赖」「编码失败」，并给出下一步建议。
 
@@ -117,19 +118,21 @@ Skill 采用渐进加载：Agent 平时只读取 `SKILL.md` 的元数据，触�
 | 字幕 | `srt` `vtt` `ass` `ssa` `sbv` `lrc` `ttml` `sub` `smi` |
 | 地理空间 | `gpx` `kml` `geojson` `wkt` `osm` `tcx` `nmea` |
 | 结构化数据 | `rss` `atom` `sitemap` `opml` `har` `junit` `dot` `dotenv` `mermaid` `qif` `ofx` `patch` `mt940` |
-| 生物序列 | `fasta` `fastq` `bed` `gff` `gtf` `genbank` `pdb` `sam` `newick` |
-| 财务数据 | `qif` `ofx` `mt940` `ledger` `camt` |
-| 标记 / 图表 | `rst` `org` `adoc` `mediawiki` `tex` `bbcode` `man` |
+| 生物序列 | `fasta` `fastq` `bed` `gff` `gtf` `genbank` `pdb` `sam` `newick` `clustal` `stockholm` |
+| 财务数据 | `qif` `ofx` `mt940` `ledger` `camt` `beancount` `fix` |
+| 标记 / 图表 | `rst` `org` `adoc` `mediawiki` `tex` `bbcode` `man` `textile` `creole` `pod` |
 | 运维日志 | `syslog` `accesslog` `hosts` |
 | 机器学习 | `arff` `libsvm` |
 | 3D 网格 | `obj` `stl` `ply` `off` `gcode` |
 | 文献引用 | `bib` `ris` |
 | 二进制序列化 | `cbor` `msgpack` `bson` `pbtxt` |
-| 系统配置 | `crontab` `fstab` `ldif` `desktop` `systemd` `sshconfig` `dns` |
-| 遥测 / 抓包 | `prometheus` `pcap` `logfmt` `influx` |
-| 化学结构 | `sdf` `xyz` |
+| 系统配置 | `crontab` `fstab` `ldif` `desktop` `systemd` `sshconfig` `dns` `reg` |
+| 遥测 / 抓包 | `prometheus` `pcap` `logfmt` `influx` `statsd` `graphite` `cef` `ltsv` `pcapng` |
+| 化学结构 | `sdf` `xyz` `mol2` |
 | 游戏棋谱 | `pgn` `sgf` |
 | 网页归档 | `mhtml` `warc` |
+| 证书 / 密钥 | `pem` `der` |
+| 播放列表 | `m3u` `pls` `xspf` `cue` |
 
 1000+ 种输入别名（例如 `jpeg`、`tif`、`mk3d`、`apng`、`flac`、`docx`、
 `bashrc`、`h265`、`matroska`）会先归一化到上述规范格式，再进入路由图。

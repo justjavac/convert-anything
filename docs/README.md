@@ -18,7 +18,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/format-conversion-cover-dark.svg">
-    <img src="assets/format-conversion-cover-light.svg" alt="Any input to any output: 1,000+ recognized formats flow into one local convert-anything Skill and emerge as 186 verified output formats; install with npx skills add justjavac/convert-anything">
+    <img src="assets/format-conversion-cover-light.svg" alt="Any input to any output: 1,000+ recognized formats flow into one local convert-anything Skill and emerge as 206 verified output formats; install with npx skills add justjavac/convert-anything">
   </picture>
 </p>
 
@@ -41,7 +41,7 @@ No command syntax, parameters or format aliases to memorize. The Agent detects t
 ## What it does
 
 - **Any-to-any conversion**: text/data, images, audio, video and archives, automatically chaining intermediate formats when needed.
-- **Recognition scope**: 1,000+ real extensions, codec names and container formats (including ffmpeg demuxer names); the router keeps 186 canonical output formats executed by 104 converters.
+- **Recognition scope**: 1,000+ real extensions, codec names and container formats (including ffmpeg demuxer names); the router keeps 206 canonical output formats executed by 124 converters.
 - **Cross-domain bridges**: text → image / SVG / PDF (selectable Latin text); PDF → image; image → ASCII / optional OCR; video → audio / frame / GIF; audio → waveform; directory ↔ archive.
 - **Documents and text**: extract real text from PDF (pypdf), DOCX/XLSX/PPTX (including macro-enabled and template variants), ODF (ODT/ODS/ODP), EPUB, RTF, Jupyter notebooks and FB2; export worksheets to CSV/TSV; convert SRT ↔ WebVTT, ASS/SSA, SBV and LRC.
 - **Application formats**: export SQLite tables, iCalendar events, vCard contacts, GPX tracks and eml/mbox mailboxes to JSON/CSV; convert Apple plist and Java properties; TTML/SubViewer/SAMI subtitles.
@@ -50,6 +50,7 @@ No command syntax, parameters or format aliases to memorize. The Agent detects t
 - **Ops, ML, 3D and patches**: parse syslog and Apache/Nginx access logs, exchange hosts files, convert Weka ARFF and LIBSVM datasets, round-trip OBJ/STL/PLY/OFF meshes through a vertex/face structure, and inspect unified diffs as JSON/CSV.
 - **Citations, serialization and system data**: convert BibTeX/RIS references, CBOR/MessagePack/BSON payloads, PDB/SAM/Newick bio records, crontab/fstab/LDIF/.desktop configuration, AsciiDoc/MediaWiki/LaTeX markup, Prometheus metrics, PCAP captures, MT940 statements, MDL SDF molecules and OpenStreetMap XML.
 - **Config, observability and specialist records**: convert JSONC/JSON5 and Protocol Buffers text (pbtxt), systemd units, SSH configs and DNS zone files, logfmt and InfluxDB line protocol, Ledger journals and CAMT.053 statements, GTF annotations, XYZ coordinates and G-code, chess PGN and Go SGF records, TCX/NMEA GPS tracks, OPML outlines, MHTML/WARC web archives, BBCode markup and roff man pages.
+- **Registries, certificates and specialist logs**: convert Windows Registry exports, PEM/DER certificates and keys, StatsD and Graphite metrics, ArcSight CEF and LTSV logs, FIX protocol messages, Beancount journals, Tripos MOL2 molecules, Clustal/Stockholm alignments, PCAPNG captures, Textile/Creole/POD markup, and M3U/PLS/XSPF playlists or CUE sheets.
 - **Cross-platform by design**: Windows, macOS and Linux; resolves ffmpeg/Tesseract outside `PATH`, discovers system fonts (including CJK), and forces UTF-8 I/O.
 - **Clear failures**: distinguishes unsupported formats, missing dependencies and encoding failures, with next-step advice.
 
@@ -132,19 +133,21 @@ and subprocess call is platform-aware.
 | Subtitle | `srt` `vtt` `ass` `ssa` `sbv` `lrc` `ttml` `sub` `smi` |
 | Geospatial | `gpx` `kml` `geojson` `wkt` `osm` `tcx` `nmea` |
 | Structured | `rss` `atom` `sitemap` `opml` `har` `junit` `dot` `dotenv` `mermaid` `qif` `ofx` `patch` `mt940` |
-| Bio / sequence | `fasta` `fastq` `bed` `gff` `gtf` `genbank` `pdb` `sam` `newick` |
-| Finance | `qif` `ofx` `mt940` `ledger` `camt` |
-| Markup / diagram | `rst` `org` `adoc` `mediawiki` `tex` `bbcode` `man` |
+| Bio / sequence | `fasta` `fastq` `bed` `gff` `gtf` `genbank` `pdb` `sam` `newick` `clustal` `stockholm` |
+| Finance | `qif` `ofx` `mt940` `ledger` `camt` `beancount` `fix` |
+| Markup / diagram | `rst` `org` `adoc` `mediawiki` `tex` `bbcode` `man` `textile` `creole` `pod` |
 | Operations | `syslog` `accesslog` `hosts` |
 | Machine learning | `arff` `libsvm` |
 | 3D mesh | `obj` `stl` `ply` `off` `gcode` |
 | Citation | `bib` `ris` |
 | Serialization | `cbor` `msgpack` `bson` `pbtxt` |
-| Config | `crontab` `fstab` `ldif` `desktop` `systemd` `sshconfig` `dns` |
-| Telemetry | `prometheus` `pcap` `logfmt` `influx` |
-| Chemistry | `sdf` `xyz` |
+| Config | `crontab` `fstab` `ldif` `desktop` `systemd` `sshconfig` `dns` `reg` |
+| Telemetry | `prometheus` `pcap` `logfmt` `influx` `statsd` `graphite` `cef` `ltsv` `pcapng` |
+| Chemistry | `sdf` `xyz` `mol2` |
 | Games | `pgn` `sgf` |
 | Web archive | `mhtml` `warc` |
+| Crypto | `pem` `der` |
+| Playlist | `m3u` `pls` `xspf` `cue` |
 
 1,000+ input aliases (for example `jpeg`, `tif`, `mk3d`, `apng`, `flac`, `docx`,
 `bashrc`, `h265`, `matroska`) normalize to these canonical formats before

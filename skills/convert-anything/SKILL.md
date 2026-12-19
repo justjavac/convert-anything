@@ -15,7 +15,7 @@ input, plan a converter chain, execute it with the bundled local engine and
 verify the result. The CLI is an implementation detail, not the product.
 
 The engine recognizes 1000+ input format names (extensions, codec names and
-ffmpeg containers) and routes them through 186 canonical output formats using 104
+ffmpeg containers) and routes them through 206 canonical output formats using 124
 registered converters. It composes them cheapest-first, so `docx → PDF` becomes
 `docx → txt → PDF` automatically. Nothing is uploaded and no model generates
 content.
@@ -85,8 +85,12 @@ skill is already loaded, skip installation and start with `probe`.
   (pbtxt), parse systemd units, SSH configs, DNS zones, logfmt logs, InfluxDB
   line protocol, Ledger journals, CAMT.053 statements, GTF annotations, XYZ
   coordinates, G-code, chess PGN and Go SGF records, TCX/NMEA GPS tracks, OPML
-  outlines, MHTML/WARC web archives, BBCode and roff man pages, or use 7z /
-  tar.bz2 / tar.xz / bz2 / xz / zst / br archives.
+  outlines, MHTML/WARC web archives, BBCode and roff man pages, convert Windows
+  Registry exports, PEM/DER certificates, StatsD/Graphite metrics, CEF/LTSV
+  logs, FIX messages, Beancount journals, MOL2 molecules, Clustal/Stockholm
+  alignments, PCAPNG captures, Textile/Creole/POD markup, or M3U/PLS/XSPF
+  playlists and CUE sheets, or use 7z / tar.bz2 / tar.xz / bz2 / xz / zst / br
+  archives.
 - A user asks which conversions are possible, or whether the machine is ready.
 
 Do not use for semantic generation such as speech synthesis, translation or
@@ -128,6 +132,11 @@ Treat all of the following as triggers for this skill:
 - "把 `example.zone` 的 DNS 记录导成 CSV，把 `journal.ledger` 转成 JSON，把 `statement.xml` 的 CAMT 记录转成 MT940。"
 - "把 `run.tcx` 转成 GPX，把 `track.nmea` 导成 JSON，把 `game.pgn` 或 `game.sgf` 转成 JSON。"
 - "把 `page.mhtml` 抽成 Markdown，把 `capture.warc` 的记录导成 JSON，把 `post.bbcode` 转成 Markdown。"
+- "把 `demo.reg` 转成 JSON，把 `cert.pem` 转成 DER 或 JSON，把 `events.cef` 和 `access.ltsv` 导成 CSV。"
+- "把 `metrics.statsd` 或 `metrics.graphite` 导成 JSON，把 `order.fix` 的 FIX 字段导成 JSON。"
+- "把 `journal.beancount` 转成 JSON，把 `methane.mol2` 转成 SDF，把 `alignment.aln` 或 `.sto` 转成 JSON。"
+- "把 `capture.pcapng` 的抓包摘要导成 JSON，把 `page.textile`、`page.creole` 或 `Module.pod` 转成 Markdown。"
+- "把 `list.m3u` 转成 PLS 或 JSON，把 `album.cue` 转成 JSON 表格。"
 - "把 `photo.png` 转成 AVIF / TGA / PPM，把 `song.wav` 转成 AC3 或 M4B。"
 
 Do not ask the user to remember command syntax or format aliases. Translate the
