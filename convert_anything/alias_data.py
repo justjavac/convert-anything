@@ -470,6 +470,26 @@ _CANONICAL_EXTENSIONS: dict[str, tuple[str, ...]] = {
     "warc": ("warc",),
     "bbcode": ("bbcode",),
     "man": ("man", "manpage", "roff", "nroff", "troff"),
+    "reg": ("reg", "winreg"),
+    "pem": ("pem", "pemfile"),
+    "der": ("der",),
+    "statsd": ("statsd",),
+    "graphite": ("graphite",),
+    "cef": ("cef",),
+    "ltsv": ("ltsv",),
+    "fix": ("fix",),
+    "beancount": ("beancount",),
+    "mol2": ("mol2",),
+    "clustal": ("clustal", "clustalw", "clustal-omega", "aln"),
+    "stockholm": ("stockholm", "sto"),
+    "pcapng": ("pcapng",),
+    "textile": ("textile",),
+    "creole": ("creole",),
+    "pod": ("pod",),
+    "m3u": ("m3u", "m3u8"),
+    "pls": ("pls",),
+    "xspf": ("xspf",),
+    "cue": ("cue", "cuesheet"),
 }
 for _canonical, _tokens in _CANONICAL_EXTENSIONS.items():
     for _token in _tokens:
@@ -887,5 +907,8 @@ for _canonical in (
     "jsonc", "pbtxt", "systemd", "sshconfig", "dns", "logfmt", "influx",
     "ledger", "camt", "gtf", "xyz", "pgn", "sgf", "tcx", "nmea", "opml",
     "gcode", "mhtml", "warc", "bbcode", "man",
+    "reg", "pem", "der", "statsd", "graphite", "cef", "ltsv", "fix",
+    "beancount", "mol2", "clustal", "stockholm", "pcapng", "textile",
+    "creole", "pod", "m3u", "pls", "xspf", "cue",
 ):
     EXTENSION_ALIASES[_canonical] = _canonical

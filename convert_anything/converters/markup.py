@@ -1,11 +1,11 @@
 """Lightweight markup and diagram text formats.
 
 Covers Mermaid diagrams (to/from Graphviz DOT), RST, Org-mode, AsciiDoc,
-MediaWiki, LaTeX, BBCode and roff/man pages. Markup dialects convert to/from
-Markdown and plain text at the structural level (headings, emphasis, lists,
-links, code blocks); roff man pages extract to Markdown/text. Directions are
-declared explicitly via ``pairs``. Standard library only; malformed input
-raises ConversionFailed.
+MediaWiki, LaTeX, BBCode, Textile, Creole, roff/man pages and Perl POD.
+Markup dialects convert to/from Markdown and plain text at the structural level
+(headings, emphasis, lists, links, code blocks); roff man pages and POD extract
+to Markdown/text. Directions are declared explicitly via ``pairs``. Standard
+library only; malformed input raises ConversionFailed.
 """
 
 from __future__ import annotations
@@ -1226,9 +1226,400 @@ class ManConverter(Converter):
             raise ConversionFailed(f"unsupported target format: {dst}")
 
 
+# -- Textile -------------------------------------------------------------
+
+_TEXTILE_BLOCK = re.compile(r"^(h[1-6]|p|bq|bc|pre|note|table)\.\.?\s?(.*)$")
+
+
+def _textile_inline(line: str) -> str:
+    line = re.sub(
+        r'"([^"\n]+)":(\S+)',
+        lambda match: f"[{match.group(1)}]({match.group(2)})",
+        line,
+    )
+    line = re.sub(r"@([^@\n]+)@", r"`\1`", line)
+    line = re.sub(r"(?<!\*)\*([^*\n]+)\*(?!\*)", r"**\1**", line)
+    line = re.sub(r"(?<!\w)_([^_\n]+)_(?!\w)", r"*\1*", line)
+    return line
+
+
+def _textile_to_markdown(text: str) -> str:
+    output: list[str] = []
+    code_lines: list[str] = []
+    in_extended = False
+
+    def flush_code() -> None:
+        if code_lines:
+            output.append("```")
+            output.extend(code_lines)
+            output.append("```")
+            code_lines.clear()
+
+    for raw in text.splitlines():
+        line = raw.rstrip("\r")
+        stripped = line.strip()
+        if in_extended:
+            if _TEXTILE_BLOCK.match(stripped) or stripped.startswith("bc.."):
+                in_extended = False
+                flush_code()
+            else:
+                code_lines.append(line)
+                continue
+        if stripped == "bc..":
+            in_extended = True
+            code_lines.clear()
+            continue
+        block = _TEXTILE_BLOCK.match(stripped)
+        if block:
+            kind = block.group(1)
+            content = block.group(2).strip()
+            if kind.startswith("h"):
+                output.extend(["", "#" * int(kind[1]) + " " + _textile_inline(content), ""])
+            elif kind == "bq":
+                output.extend(["", "> " + _textile_inline(content), ""])
+            elif kind in {"bc", "pre"}:
+                output.extend(["", "```", content, "```", ""])
+            else:
+                output.extend(["", _textile_inline(content), ""])
+            continue
+        if stripped.startswith("* "):
+            output.append("- " + _textile_inline(stripped[2:]))
+            continue
+        if stripped.startswith("# "):
+            output.append("1. " + _textile_inline(stripped[2:]))
+            continue
+        if not stripped:
+            output.append("")
+            continue
+        output.append(_textile_inline(line))
+    flush_code()
+    result = re.sub(r"\n{3,}", "\n\n", "\n".join(output)).strip()
+    return result + "\n" if result else ""
+
+
+def _markdown_inline_to_textile(line: str) -> str:
+    line = re.sub(r"!\[([^\]]*)\]\(([^)]+)\)", r"!\2!", line)
+    line = re.sub(r"\[([^\]]+)\]\(([^)]+)\)", r'"\1":\2', line)
+    line = re.sub(r"`([^`]+)`", r"@\1@", line)
+    line = re.sub(r"(?<!\*)\*([^*\n]+)\*(?!\*)", r"_\1_", line)
+    line = re.sub(r"\*\*([^*]+)\*\*", r"*\1*", line)
+    return line
+
+
+def _markdown_to_textile(text: str) -> str:
+    output: list[str] = []
+    code_lines: list[str] = []
+    in_code = False
+    for line in text.splitlines():
+        if line.strip().startswith("```"):
+            if in_code:
+                output.append("bc. " + "\n".join(code_lines))
+                code_lines.clear()
+                in_code = False
+            else:
+                in_code = True
+            continue
+        if in_code:
+            code_lines.append(line)
+            continue
+        heading = re.match(r"^(#{1,6})\s+(.*)$", line)
+        if heading:
+            output.append(f"h{len(heading.group(1))}. {_markdown_inline_to_textile(heading.group(2))}")
+            continue
+        bullet = re.match(r"^\s*[-*+]\s+(.*)$", line)
+        if bullet:
+            output.append("* " + _markdown_inline_to_textile(bullet.group(1)))
+            continue
+        numbered = re.match(r"^\s*\d+\.\s+(.*)$", line)
+        if numbered:
+            output.append("# " + _markdown_inline_to_textile(numbered.group(1)))
+            continue
+        if line.startswith(">"):
+            output.append("bq. " + _markdown_inline_to_textile(line[1:].strip()))
+            continue
+        output.append(_markdown_inline_to_textile(line))
+    if in_code and code_lines:
+        output.append("bc. " + "\n".join(code_lines))
+    return "\n".join(output).strip() + "\n"
+
+
+def _convert_textile(src: str, dst: str, text: str) -> str:
+    if src == "textile":
+        markdown = _textile_to_markdown(text)
+    elif src == "txt":
+        markdown = _plain(text)
+    else:
+        markdown = text if text.endswith("\n") else text + "\n"
+    if dst == "md":
+        return markdown if markdown.endswith("\n") else markdown + "\n"
+    if dst == "textile":
+        return _markdown_to_textile(markdown)
+    if dst == "txt":
+        return _markdown_to_plain(markdown)
+    raise ConversionFailed(f"unsupported target format: {dst}")
+
+
+class TextileConverter(Converter):
+    name = "textile-convert"
+    sources = frozenset({"textile", "md", "txt"})
+    targets = frozenset({"textile", "md", "txt"})
+    cost = 3
+    note = "Convert Textile markup to/from Markdown and plain text"
+    pairs = frozenset(
+        (source, target)
+        for source in ("textile", "md", "txt")
+        for target in ("textile", "md", "txt")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        _write_text(
+            target,
+            _convert_textile(ctx.source_ext(source), ctx.target_ext(target), _read_text(source)),
+        )
+
+
+# -- Creole --------------------------------------------------------------
+
+def _creole_inline(line: str) -> str:
+    line = re.sub(
+        r"\[\[([^\]|]+)\|([^\]]+)\]\]",
+        lambda match: f"[{match.group(2)}]({match.group(1)})",
+        line,
+    )
+    line = re.sub(
+        r"\[\[([^\]]+)\]\]",
+        lambda match: f"[{match.group(1)}]({match.group(1)})",
+        line,
+    )
+    line = re.sub(r"//([^/\n]+)//", r"*\1*", line)
+    return line
+
+
+def _creole_to_markdown(text: str) -> str:
+    def code_block(match: re.Match[str]) -> str:
+        return "```\n" + match.group(1).strip("\n") + "\n```"
+
+    text = re.sub(r"\{\{\{(.*?)\}\}\}", code_block, text, flags=re.DOTALL)
+    output: list[str] = []
+    for line in text.splitlines():
+        stripped = line.strip()
+        heading = re.match(r"^(={1,6})\s+(.*?)\s+\1\s*$", stripped)
+        if heading:
+            output.append("#" * len(heading.group(1)) + " " + _creole_inline(heading.group(2)))
+            continue
+        if re.fullmatch(r"-{4,}", stripped):
+            output.append("---")
+            continue
+        if stripped.startswith("* "):
+            output.append("- " + _creole_inline(stripped[2:]))
+            continue
+        if stripped.startswith("# "):
+            output.append("1. " + _creole_inline(stripped[2:]))
+            continue
+        output.append(_creole_inline(line))
+    return "\n".join(output).strip() + "\n"
+
+
+def _markdown_inline_to_creole(line: str) -> str:
+    line = re.sub(r"!\[([^\]]*)\]\(([^)]+)\)", r"[[\2|\1]]", line)
+    line = re.sub(r"\[([^\]]+)\]\(([^)]+)\)", r"[[\2|\1]]", line)
+    line = re.sub(r"`([^`]+)`", r"{{\1}}", line)
+    line = re.sub(r"(?<!\*)\*([^*\n]+)\*(?!\*)", r"//\1//", line)
+    return line
+
+
+def _markdown_to_creole(text: str) -> str:
+    output: list[str] = []
+    code_lines: list[str] = []
+    in_code = False
+    for line in text.splitlines():
+        if line.strip().startswith("```"):
+            if in_code:
+                output.append("{{{" + "\n".join(code_lines) + "}}}")
+                code_lines.clear()
+                in_code = False
+            else:
+                in_code = True
+            continue
+        if in_code:
+            code_lines.append(line)
+            continue
+        heading = re.match(r"^(#{1,6})\s+(.*)$", line)
+        if heading:
+            marks = "=" * len(heading.group(1))
+            output.append(f"{marks} {_markdown_inline_to_creole(heading.group(2))} {marks}")
+            continue
+        if re.fullmatch(r"\s*-{3,}\s*", line):
+            output.append("----")
+            continue
+        bullet = re.match(r"^\s*[-*+]\s+(.*)$", line)
+        if bullet:
+            output.append("* " + _markdown_inline_to_creole(bullet.group(1)))
+            continue
+        numbered = re.match(r"^\s*\d+\.\s+(.*)$", line)
+        if numbered:
+            output.append("# " + _markdown_inline_to_creole(numbered.group(1)))
+            continue
+        output.append(_markdown_inline_to_creole(line))
+    if in_code and code_lines:
+        output.append("{{{" + "\n".join(code_lines) + "}}}")
+    return "\n".join(output).strip() + "\n"
+
+
+def _convert_creole(src: str, dst: str, text: str) -> str:
+    if src == "creole":
+        markdown = _creole_to_markdown(text)
+    elif src == "txt":
+        markdown = _plain(text)
+    else:
+        markdown = text if text.endswith("\n") else text + "\n"
+    if dst == "md":
+        return markdown if markdown.endswith("\n") else markdown + "\n"
+    if dst == "creole":
+        return _markdown_to_creole(markdown)
+    if dst == "txt":
+        return _markdown_to_plain(markdown)
+    raise ConversionFailed(f"unsupported target format: {dst}")
+
+
+class CreoleConverter(Converter):
+    name = "creole-convert"
+    sources = frozenset({"creole", "md", "txt"})
+    targets = frozenset({"creole", "md", "txt"})
+    cost = 3
+    note = "Convert Creole wiki markup to/from Markdown and plain text"
+    pairs = frozenset(
+        (source, target)
+        for source in ("creole", "md", "txt")
+        for target in ("creole", "md", "txt")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        _write_text(
+            target,
+            _convert_creole(ctx.source_ext(source), ctx.target_ext(target), _read_text(source)),
+        )
+
+
+# -- Perl POD ------------------------------------------------------------
+
+_POD_HEADING = re.compile(r"^=head([1-6])\s+(.*)$")
+
+
+def _pod_inline(text: str) -> str:
+    def replace(match: re.Match[str]) -> str:
+        code = match.group(1)
+        content = match.group(2)
+        if code == "B":
+            return f"**{content}**"
+        if code == "I":
+            return f"*{content}*"
+        if code == "C":
+            return f"`{content}`"
+        if code == "L":
+            if "|" in content:
+                label, _, target = content.partition("|")
+                return f"[{label}]({target})"
+            return f"[{content}]({content})"
+        return content
+
+    previous = None
+    while previous != text:
+        previous = text
+        text = re.sub(r"([BICL])<([^<>]+)>", replace, text)
+    return text
+
+
+def _pod_to_markdown(text: str) -> str:
+    output: list[str] = []
+    code_lines: list[str] = []
+    in_code = False
+    in_begin = False
+
+    def close_code() -> None:
+        nonlocal in_code
+        if in_code:
+            output.extend(["```", *code_lines, "```"])
+            code_lines.clear()
+            in_code = False
+
+    for raw in text.splitlines():
+        line = raw.rstrip("\r")
+        stripped = line.strip()
+        if stripped.startswith("=cut"):
+            break
+        if in_begin:
+            if stripped.startswith("=end"):
+                in_begin = False
+            continue
+        if stripped.startswith("=begin"):
+            close_code()
+            in_begin = True
+            continue
+        if stripped.startswith(("=pod", "=encoding", "=for")):
+            continue
+        heading = _POD_HEADING.match(stripped)
+        if heading:
+            close_code()
+            output.extend(["", "#" * int(heading.group(1)) + " " + _pod_inline(heading.group(2).strip()), ""])
+            continue
+        if stripped.startswith("=over") or stripped.startswith("=back"):
+            close_code()
+            output.append("")
+            continue
+        if stripped.startswith("=item"):
+            close_code()
+            content = stripped[5:].strip()
+            if content.startswith("*"):
+                content = content[1:].strip()
+            output.append("- " + _pod_inline(content) if content else "-")
+            continue
+        if not stripped:
+            close_code()
+            output.append("")
+            continue
+        if line[:1].isspace():
+            if not in_code:
+                in_code = True
+                code_lines.clear()
+            code_lines.append(line.strip())
+            continue
+        close_code()
+        output.append(_pod_inline(line))
+    close_code()
+    result = re.sub(r"\n{3,}", "\n\n", "\n".join(output)).strip()
+    return result + "\n" if result else ""
+
+
+class PodConverter(Converter):
+    name = "pod-convert"
+    sources = frozenset({"pod"})
+    targets = frozenset({"md", "txt"})
+    cost = 3
+    note = "Convert Perl POD documentation to Markdown or plain text"
+    pairs = frozenset({("pod", "md"), ("pod", "txt")})
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src != "pod":
+            raise ConversionFailed(f"unsupported source format: {src}")
+        markdown = _pod_to_markdown(_read_text(source))
+        if not markdown:
+            raise ConversionFailed("POD document contains no text")
+        if dst == "md":
+            _write_text(target, markdown)
+        elif dst == "txt":
+            _write_text(target, _markdown_to_plain(markdown))
+        else:
+            raise ConversionFailed(f"unsupported target format: {dst}")
+
+
 for _converter in (
     MermaidConverter(), RstConverter(), OrgConverter(),
     AdocConverter(), MediawikiConverter(), TexConverter(),
-    BbcodeConverter(), ManConverter(),
+    BbcodeConverter(), ManConverter(), TextileConverter(), CreoleConverter(),
+    PodConverter(),
 ):
     register(_converter)

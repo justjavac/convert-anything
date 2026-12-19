@@ -55,20 +55,23 @@ GROUPS: dict[str, set[str]] = {
     "structured": {
         "rss", "atom", "sitemap", "opml", "har", "junit", "dot", "dotenv",
         "mermaid", "qif", "ofx", "patch", "mt940", "ledger", "camt",
+        "beancount", "fix",
     },
-    "bio": {"fasta", "fastq", "bed", "gff", "gtf", "genbank", "pdb", "sam", "newick"},
-    "markup": {"rst", "org", "adoc", "mediawiki", "tex", "bbcode", "man"},
+    "bio": {"fasta", "fastq", "bed", "gff", "gtf", "genbank", "pdb", "sam", "newick", "clustal", "stockholm"},
+    "markup": {"rst", "org", "adoc", "mediawiki", "tex", "bbcode", "man", "textile", "creole", "pod"},
     "ops": {"syslog", "accesslog", "hosts"},
     "ml": {"arff", "libsvm"},
     "mesh": {"obj", "stl", "ply", "off", "gcode"},
     "geospatial": {"gpx", "kml", "geojson", "wkt", "osm", "tcx", "nmea"},
     "citation": {"bib", "ris"},
     "serialization": {"cbor", "msgpack", "bson", "pbtxt"},
-    "config": {"crontab", "fstab", "ldif", "desktop", "systemd", "sshconfig", "dns"},
-    "telemetry": {"prometheus", "pcap", "logfmt", "influx"},
-    "chemistry": {"sdf", "xyz"},
+    "config": {"crontab", "fstab", "ldif", "desktop", "systemd", "sshconfig", "dns", "reg"},
+    "telemetry": {"prometheus", "pcap", "logfmt", "influx", "statsd", "graphite", "cef", "ltsv", "pcapng"},
+    "chemistry": {"sdf", "xyz", "mol2"},
     "games": {"pgn", "sgf"},
     "webarchive": {"mhtml", "warc"},
+    "crypto": {"pem", "der"},
+    "playlist": {"m3u", "pls", "xspf", "cue"},
 }
 
 ALL_FORMATS: frozenset[str] = frozenset(
@@ -93,18 +96,20 @@ ENGINE_BY_GROUP: dict[str, str] = {
     "subtitle": "Python standard library",
     "geospatial": "Python standard library (xml.etree / json)",
     "structured": "Python standard library (xml.etree / json / config parsers)",
-    "bio": "Python standard library (plain-text sequence and feature parsers)",
-    "markup": "Python standard library (lightweight markup and roff parsers)",
+    "bio": "Python standard library (sequence, feature and alignment parsers)",
+    "markup": "Python standard library (lightweight markup, roff and POD parsers)",
     "ops": "Python standard library (log and host-file parsers)",
     "ml": "Python standard library (dataset format parsers)",
     "mesh": "Python standard library (plain-text 3D mesh and G-code parsers)",
     "citation": "Python standard library (BibTeX and RIS parsers)",
     "serialization": "Python standard library (CBOR, MessagePack, BSON and pbtxt codecs)",
-    "config": "Python standard library (configuration and DNS zone parsers)",
-    "telemetry": "Python standard library (Prometheus, logfmt, InfluxDB and PCAP parsers)",
-    "chemistry": "Python standard library (MDL V2000 and XYZ structure parsers)",
+    "config": "Python standard library (configuration, registry and DNS zone parsers)",
+    "telemetry": "Python standard library (Prometheus, StatsD, Graphite, logfmt, LTSV, CEF, InfluxDB and PCAP/PCAPNG parsers)",
+    "chemistry": "Python standard library (MDL V2000, XYZ and MOL2 structure parsers)",
     "games": "Python standard library (chess PGN and Go SGF parsers)",
     "webarchive": "Python standard library (MIME and WARC archive parsers)",
+    "crypto": "Python standard library (PEM and DER container codecs)",
+    "playlist": "Python standard library (playlist and cue-sheet parsers)",
 }
 
 _MAGIC: list[tuple[bytes, str]] = [
@@ -133,6 +138,7 @@ _MAGIC: list[tuple[bytes, str]] = [
     (b"icns", "icns"),
     (b"TTA1", "tta"),
     (b"\x30\x26\xb2\x75\x8e\x66\xcf\x11", "asf"),
+    (b"\x0a\x0d\x0d\x0a", "pcapng"),
     (b"\xd4\xc3\xb2\xa1", "pcap"),
     (b"\xa1\xb2\xc3\xd4", "pcap"),
     (b"\x4d\x3c\xb2\xa1", "pcap"),
@@ -253,6 +259,12 @@ def sniff(path: str | Path) -> str | None:
         return "ics"
     if text_head.startswith(b"BEGIN:VCARD"):
         return "vcf"
+    if text_head.startswith(b"-----BEGIN "):
+        return "pem"
+    if text_head.startswith(b"#EXTM3U"):
+        return "m3u"
+    if text_head.startswith(b"[PLAYLIST]"):
+        return "pls"
     if text_head.startswith(b"<?XML") and b"<!DOCTYPE PLIST" in head[:400].upper():
         return "plist"
     if text_head.startswith(b"[DESKTOP ENTRY]"):
@@ -268,6 +280,8 @@ def sniff(path: str | Path) -> str | None:
     upper_xml = head[:800].upper()
     if b"<OPML" in upper_xml:
         return "opml"
+    if b"<PLAYLIST" in upper_xml and (b"XSPF" in upper_xml or b"HTTP://XSPF.ORG" in upper_xml):
+        return "xspf"
     if b"<TRAININGCENTERDATABASE" in upper_xml:
         return "tcx"
     if b"<BKTOSTMRSTMT" in upper_xml or b"CAMT.053" in upper_xml:
@@ -395,6 +409,8 @@ def sniff(path: str | Path) -> str | None:
     if b"\\DOCUMENTCLASS" in head[:400].upper() or b"\\BEGIN{DOCUMENT}" in head[:400].upper():
         return "tex"
     first_text_line = head.split(b"\n", 1)[0].strip()
+    if re.match(rb"^=\s+\S.*\s=\s*$", first_text_line):
+        return "creole"
     if (
         first_text_line.startswith(b"=")
         and first_text_line.endswith(b"=")
@@ -505,6 +521,8 @@ def sniff(path: str | Path) -> str | None:
         return "dns"
     # Observability text: logfmt and InfluxDB line protocol.
     first_line_text = head.split(b"\n", 1)[0].strip()
+    if first_line_text.startswith(b"CEF:"):
+        return "cef"
     logfmt_pairs = re.findall(
         rb"(?:^|\s)[A-Za-z_][A-Za-z0-9_.-]*=", first_line_text
     )
@@ -517,6 +535,10 @@ def sniff(path: str | Path) -> str | None:
     ):
         return "influx"
     # Ledger/hledger journals: date header followed by indented postings.
+    if re.search(rb'(?m)^\d{4}-\d{2}-\d{2}\s+[*!]\s+"', head) or re.match(
+        rb'^(?:option|include|plugin)\s+"', first_line_text
+    ):
+        return "beancount"
     ledger_lines = head.split(b"\n")[:4]
     if (
         ledger_lines
@@ -546,7 +568,7 @@ def sniff(path: str | Path) -> str | None:
         ):
             return "gtf"
         break
-    # roff man pages and BBCode markup.
+    # roff man pages, BBCode, Textile, POD, Clustal, Stockholm and registry files.
     if re.search(rb"(?m)^\.TH\s+\S+", head):
         return "man"
     if re.search(
@@ -554,6 +576,43 @@ def sniff(path: str | Path) -> str | None:
         head,
     ):
         return "bbcode"
+    if re.match(rb"^(?:h[1-6]|p|bq|bc|pre|note|table)\.\.?\s", first_line_text):
+        return "textile"
+    if re.search(rb"(?m)^=(?:head[1-6]|pod|over|item|begin)\b", head):
+        return "pod"
+    if first_line_text.upper().startswith((b"CLUSTAL", b"MUSCLE", b"MAFFT")):
+        return "clustal"
+    if text_head.startswith(b"# STOCKHOLM"):
+        return "stockholm"
+    if text_head.startswith(b"WINDOWS REGISTRY EDITOR VERSION") or text_head.startswith(b"REGEDIT4"):
+        return "reg"
+    if text_head.startswith(b"@<TRIPOS>MOLECULE"):
+        return "mol2"
+    # FIX protocol, CEF, LTSV, StatsD and Graphite telemetry lines.
+    if re.match(rb"^8=FIX(?:T)?\.[0-9]+(?:\.[0-9]+)?[\x01|]", head):
+        return "fix"
+    if first_line_text.startswith(b"CEF:"):
+        return "cef"
+    ltsv_fields = first_line_text.split(b"\t")
+    if len(ltsv_fields) >= 2 and all(
+        b":" in field and re.match(rb"^[A-Za-z0-9_.-]+:", field) for field in ltsv_fields
+    ):
+        return "ltsv"
+    if re.match(
+        rb"(?i)^[A-Za-z0-9_.:-]+:[-+]?[0-9.eE+-]+(?::[-+]?[0-9.eE+-]+)*\|(?:c|g|ms|h|s)(?:\|[@#][^\s]+)*\s*$",
+        first_line_text,
+    ):
+        return "statsd"
+    if re.match(
+        rb"^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)+\s+[-+]?(?:\d+(?:\.\d+)?|\.\d+)(?:\s+\d+)?\s*$",
+        first_line_text,
+    ):
+        return "graphite"
+    # CUE sheets: TRACK lines with AUDIO/MODE type plus INDEX or FILE.
+    if re.search(rb"(?mi)^\s*TRACK\s+\d+\s+(?:AUDIO|MODE\d)", head) and (
+        b"INDEX" in head.upper() or b"FILE " in head.upper()
+    ):
+        return "cue"
     return None
 
 
