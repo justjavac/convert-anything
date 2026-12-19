@@ -1,10 +1,11 @@
-"""Personal-finance interchange formats: QIF and OFX.
+"""Personal-finance and bank-statement formats: QIF, OFX, MT940, Ledger and CAMT.
 
-QIF (Quicken Interchange Format) is a line-oriented transaction ledger; OFX
-(Open Financial Exchange) is an XML statement. Both convert to/from JSON and
-CSV so transaction data can flow into the wider graph. Every direction is
-declared explicitly via ``pairs``. Parsing is standard-library only and
-malformed ledgers raise ConversionFailed.
+QIF (Quicken Interchange Format) and Ledger journals are line-oriented
+transaction ledgers; OFX, MT940 and ISO 20022 CAMT.053 are bank statement
+interchange formats. All convert to/from JSON and CSV so transaction data can
+flow into the wider graph. Every direction is declared explicitly via
+``pairs``. Parsing is standard-library only and malformed ledgers raise
+ConversionFailed.
 """
 
 from __future__ import annotations
@@ -576,5 +577,506 @@ class Mt940Converter(Converter):
             raise ConversionFailed(f"unsupported target format: {dst}")
 
 
-for _converter in (QifConverter(), OfxConverter(), Mt940Converter()):
+# -- Ledger / hledger journal --------------------------------------------
+
+_LEDGER_HEADER = re.compile(
+    r"^(?P<date>\d{4}[-/]\d{1,2}[-/]\d{1,2})"
+    r"(?:=(?P<edate>\d{4}[-/]\d{1,2}[-/]\d{1,2}))?\s+(?P<rest>.*)$"
+)
+_LEDGER_NUMBER = re.compile(r"[-+]?(?:\d[\d,]*(?:\.\d+)?|\.\d+)")
+
+
+def _iso_date(text: str) -> str:
+    value = text.strip().replace("/", "-")
+    match = re.fullmatch(r"(\d{4})-(\d{1,2})-(\d{1,2})", value)
+    if not match:
+        raise ConversionFailed(f"invalid date: {text!r}")
+    year, month, day = int(match.group(1)), int(match.group(2)), int(match.group(3))
+    if not (1 <= month <= 12 and 1 <= day <= 31):
+        raise ConversionFailed(f"invalid date: {text!r}")
+    return f"{year:04d}-{month:02d}-{day:02d}"
+
+
+def _parse_ledger_amount(text: str) -> tuple[float, str]:
+    value = re.split(r"\s+[@=]\s+", text, maxsplit=1)[0].strip()
+    if not value:
+        raise ConversionFailed("ledger posting amount is empty")
+    sign = 1.0
+    body = value
+    if body[:1] in "+-":
+        sign = -1.0 if body[0] == "-" else 1.0
+        body = body[1:].strip()
+    match = _LEDGER_NUMBER.search(body)
+    if not match:
+        raise ConversionFailed(f"invalid ledger amount: {text!r}")
+    number = float(match.group(0).replace(",", ""))
+    if body[:1] in "+-":
+        number = abs(number)
+    number *= sign
+    commodity = (body[:match.start()] + " " + body[match.end():]).strip()
+    commodity = " ".join(commodity.split())
+    return number, commodity
+
+
+def _parse_ledger(text: str) -> list[dict[str, object]]:
+    transactions: list[dict[str, object]] = []
+    current: dict[str, object] | None = None
+    for raw in text.splitlines():
+        line = raw.rstrip("\r")
+        stripped = line.strip()
+        if not stripped:
+            continue
+        if stripped.startswith((";", "#")):
+            continue
+        if line[:1].isspace():
+            if current is None:
+                raise ConversionFailed("ledger posting before any transaction header")
+            posting_text = stripped.split(";", 1)[0].strip()
+            if not posting_text:
+                continue
+            parts = re.split(r"\s{2,}|\t", posting_text, maxsplit=1)
+            account = parts[0].strip()
+            amount: float | None = None
+            commodity = ""
+            if len(parts) > 1 and parts[1].strip():
+                amount, commodity = _parse_ledger_amount(parts[1].strip())
+            postings = current.get("postings")
+            if isinstance(postings, list):
+                postings.append({"account": account, "amount": amount, "commodity": commodity})
+            continue
+        header = _LEDGER_HEADER.match(stripped)
+        if not header:
+            raise ConversionFailed(f"invalid ledger line: {stripped!r}")
+        rest = header.group("rest").split(";", 1)[0].strip()
+        status = ""
+        if rest[:1] in {"*", "!"}:
+            status = rest[0]
+            rest = rest[1:].strip()
+        current = {
+            "date": _iso_date(header.group("date")),
+            "status": status,
+            "payee": rest,
+            "postings": [],
+        }
+        transactions.append(current)
+        if len(transactions) > _MAX_TRANSACTIONS:
+            raise ConversionFailed("ledger transaction limit exceeded")
+    transactions = [
+        transaction
+        for transaction in transactions
+        if isinstance(transaction.get("postings"), list) and transaction["postings"]
+    ]
+    if not transactions:
+        raise ConversionFailed("no ledger transactions found")
+    return transactions
+
+
+def _ledger_rows(transactions: list[dict[str, object]]) -> list[dict[str, object]]:
+    rows: list[dict[str, object]] = []
+    for index, transaction in enumerate(transactions, start=1):
+        postings = transaction.get("postings", [])
+        if not isinstance(postings, list) or not postings:
+            raise ConversionFailed("ledger transaction has no postings")
+        for posting in postings:
+            if not isinstance(posting, dict):
+                raise ConversionFailed("ledger posting must be an object")
+            rows.append(
+                {
+                    "transaction": index,
+                    "date": transaction.get("date", ""),
+                    "status": transaction.get("status", ""),
+                    "payee": transaction.get("payee", ""),
+                    "account": posting.get("account", ""),
+                    "amount": "" if posting.get("amount") is None else posting.get("amount"),
+                    "commodity": posting.get("commodity", ""),
+                }
+            )
+    return rows
+
+
+def _ledger_transactions(value: object) -> list[dict[str, object]]:
+    if isinstance(value, dict) and isinstance(value.get("transactions"), list):
+        value = value["transactions"]
+    elif isinstance(value, dict):
+        value = [value]
+    if not isinstance(value, list):
+        raise ConversionFailed("ledger JSON must be a list of transactions")
+    transactions: list[dict[str, object]] = []
+    for item in value:
+        if not isinstance(item, dict):
+            raise ConversionFailed("ledger transaction must be an object")
+        date = _iso_date(_stringify(item.get("date", "")))
+        status = _stringify(item.get("status", "")).strip()
+        if status and status not in {"*", "!"}:
+            raise ConversionFailed(f"invalid ledger transaction status: {status!r}")
+        payee = _stringify(item.get("payee", "")).strip()
+        raw_postings = item.get("postings", [])
+        if not isinstance(raw_postings, list) or not raw_postings:
+            raise ConversionFailed("ledger transaction requires at least one posting")
+        postings: list[dict[str, object]] = []
+        for raw_posting in raw_postings:
+            if not isinstance(raw_posting, dict):
+                raise ConversionFailed("ledger posting must be an object")
+            account = _stringify(raw_posting.get("account", "")).strip()
+            if not account:
+                raise ConversionFailed("ledger posting requires an account")
+            raw_amount = raw_posting.get("amount")
+            amount: float | None = None
+            if raw_amount not in (None, ""):
+                if isinstance(raw_amount, bool):
+                    raise ConversionFailed("ledger posting amount must be numeric")
+                try:
+                    amount = float(str(raw_amount).replace(",", ""))
+                except (ValueError, TypeError) as exc:
+                    raise ConversionFailed(f"invalid ledger amount: {raw_amount!r}") from exc
+            commodity = _stringify(raw_posting.get("commodity", "")).strip()
+            postings.append({"account": account, "amount": amount, "commodity": commodity})
+        transactions.append({"date": date, "status": status, "payee": payee, "postings": postings})
+    if not transactions:
+        raise ConversionFailed("no ledger transactions to write")
+    return transactions
+
+
+def _ledger_from_rows(rows: list[dict[str, object]]) -> list[dict[str, object]]:
+    grouped: dict[str, dict[str, object]] = {}
+    order: list[str] = []
+    for row in rows:
+        if not any(_stringify(value).strip() for value in row.values()):
+            continue
+        date = _iso_date(_stringify(row.get("date", "")))
+        status = _stringify(row.get("status", "")).strip()
+        if status and status not in {"*", "!"}:
+            raise ConversionFailed(f"invalid ledger transaction status: {status!r}")
+        payee = _stringify(row.get("payee", "")).strip()
+        account = _stringify(row.get("account", "")).strip()
+        if not account:
+            raise ConversionFailed("ledger posting requires an account")
+        raw_amount = _stringify(row.get("amount", "")).strip()
+        amount: float | None = None
+        if raw_amount:
+            try:
+                amount = float(raw_amount.replace(",", ""))
+            except ValueError as exc:
+                raise ConversionFailed(f"invalid ledger amount: {raw_amount!r}") from exc
+        commodity = _stringify(row.get("commodity", "")).strip()
+        key = _stringify(row.get("transaction", "")).strip() or f"{date}|{status}|{payee}"
+        if key not in grouped:
+            grouped[key] = {"date": date, "status": status, "payee": payee, "postings": []}
+            order.append(key)
+        postings = grouped[key]["postings"]
+        if isinstance(postings, list):
+            postings.append({"account": account, "amount": amount, "commodity": commodity})
+    if not order:
+        raise ConversionFailed("no ledger rows found")
+    return [grouped[key] for key in order]
+
+
+def _ledger_format_amount(value: float) -> str:
+    if abs(value - round(value, 2)) < 1e-9:
+        return f"{value:.2f}"
+    return f"{value:.6f}".rstrip("0").rstrip(".")
+
+
+def _write_ledger(transactions: list[dict[str, object]]) -> str:
+    lines: list[str] = []
+    for transaction in transactions:
+        header = str(transaction["date"])
+        if transaction.get("status"):
+            header += f" {transaction['status']}"
+        if transaction.get("payee"):
+            header += f" {transaction['payee']}"
+        lines.append(header)
+        postings = transaction.get("postings", [])
+        if not isinstance(postings, list):
+            raise ConversionFailed("invalid ledger postings")
+        for posting in postings:
+            if not isinstance(posting, dict):
+                raise ConversionFailed("invalid ledger posting")
+            line = f"    {posting.get('account', '')}"
+            amount = posting.get("amount")
+            if amount is not None:
+                commodity = str(posting.get("commodity", "") or "").strip()
+                rendered = _ledger_format_amount(float(amount))
+                if commodity:
+                    if len(commodity) == 1 and not commodity.isalnum():
+                        rendered = f"{commodity}{rendered}"
+                    else:
+                        rendered = f"{rendered} {commodity}"
+                line += f"    {rendered}"
+            lines.append(line)
+        lines.append("")
+    if not lines:
+        raise ConversionFailed("no ledger transactions to write")
+    return "\n".join(lines).rstrip() + "\n"
+
+
+class LedgerConverter(Converter):
+    name = "ledger-convert"
+    sources = frozenset({"ledger", "json", "csv", "tsv"})
+    targets = frozenset({"ledger", "json", "csv", "tsv"})
+    cost = 3
+    note = "Convert Ledger/hledger journal transactions to/from JSON, CSV and TSV"
+    pairs = frozenset(
+        (source, target)
+        for source in ("ledger", "json", "csv", "tsv")
+        for target in ("ledger", "json", "csv", "tsv")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "ledger":
+            transactions = _parse_ledger(_read_text(source))
+        elif src == "json":
+            try:
+                transactions = _ledger_transactions(json.loads(_read_text(source)))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            rows = _from_delimited(_read_text(source), "\t" if src == "tsv" else ",")
+            transactions = _ledger_from_rows(rows)
+        if dst == "ledger":
+            _write_text(target, _write_ledger(transactions))
+        elif dst == "json":
+            _write_text(target, json.dumps(transactions, ensure_ascii=False, indent=2) + "\n")
+        else:
+            _write_text(target, _delimited(_ledger_rows(transactions), "\t" if dst == "tsv" else ","))
+
+
+# -- ISO 20022 CAMT.053 bank statements ----------------------------------
+
+def _camt_local(tag: str) -> str:
+    return tag.rsplit("}", 1)[-1]
+
+
+def _camt_first_text(element: ET.Element, name: str) -> str:
+    for child in element.iter():
+        if _camt_local(child.tag) == name:
+            text = "".join(child.itertext()).strip()
+            if text:
+                return text
+    return ""
+
+
+def _camt_date(text: str) -> str:
+    value = text.strip()
+    if "T" in value:
+        value = value.split("T", 1)[0]
+    if re.fullmatch(r"\d{8}", value):
+        value = f"{value[:4]}-{value[4:6]}-{value[6:]}"
+    return _iso_date(value) if value else ""
+
+
+def _camt_date_from(entry: ET.Element, container: str) -> str:
+    for child in entry.iter():
+        if _camt_local(child.tag) != container:
+            continue
+        for sub in child.iter():
+            if _camt_local(sub.tag) in {"Dt", "DtTm"}:
+                text = (sub.text or "").strip()
+                if text:
+                    return _camt_date(text)
+    return ""
+
+
+def _camt_party(entry: ET.Element) -> str:
+    for child in entry.iter():
+        if _camt_local(child.tag) in {"Cdtr", "Dbtr"}:
+            for sub in child.iter():
+                if _camt_local(sub.tag) == "Nm":
+                    text = (sub.text or "").strip()
+                    if text:
+                        return text
+    return ""
+
+
+def _parse_camt(text: str) -> list[dict[str, object]]:
+    try:
+        root = ET.fromstring(text)
+    except ET.ParseError as exc:
+        raise ConversionFailed(f"invalid CAMT XML: {exc}") from exc
+    entries = [element for element in root.iter() if _camt_local(element.tag) == "Ntry"]
+    if not entries:
+        raise ConversionFailed("no CAMT entries found")
+    account = _camt_first_text(root, "IBAN")
+    statement = ""
+    for element in root.iter():
+        if _camt_local(element.tag) == "Stmt":
+            for child in element:
+                if _camt_local(child.tag) == "Id":
+                    statement = (child.text or "").strip()
+                    break
+            break
+    rows: list[dict[str, object]] = []
+    for entry in entries:
+        amount_text = _camt_first_text(entry, "Amt")
+        if not amount_text:
+            raise ConversionFailed("CAMT entry has no amount")
+        try:
+            amount = float(amount_text)
+        except ValueError as exc:
+            raise ConversionFailed(f"invalid CAMT amount: {amount_text!r}") from exc
+        currency = "EUR"
+        for child in entry.iter():
+            if _camt_local(child.tag) == "Amt" and child.get("Ccy"):
+                currency = str(child.get("Ccy")).upper()
+                break
+        direction = _camt_first_text(entry, "CdtDbtInd").upper()
+        if direction == "DBIT" or amount < 0:
+            signed = -abs(amount)
+            credit = False
+        else:
+            signed = abs(amount)
+            credit = True
+        date = _camt_date_from(entry, "BookgDt") or _camt_date_from(entry, "ValDt")
+        if not date:
+            raise ConversionFailed("CAMT entry has no booking date")
+        reference = (
+            _camt_first_text(entry, "AcctSvcrRef")
+            or _camt_first_text(entry, "EndToEndId")
+            or _camt_first_text(entry, "TxId")
+            or _camt_first_text(entry, "InstrId")
+        )
+        description = _camt_first_text(entry, "Ustrd") or _camt_first_text(entry, "AddtlNtryInf")
+        payee = _camt_party(entry)
+        rows.append(
+            {
+                "date": date,
+                "entry_date": "",
+                "amount": signed,
+                "credit": credit,
+                "mark": "C" if credit else "D",
+                "type": direction if direction in {"CRDT", "DBIT"} else ("CRDT" if credit else "DBIT"),
+                "reference": reference,
+                "details": description,
+                "account": account,
+                "currency": currency,
+                "statement": statement,
+                "payee": payee or description,
+                "memo": description,
+            }
+        )
+        if len(rows) > _MAX_TRANSACTIONS:
+            raise ConversionFailed("CAMT entry limit exceeded")
+    if not rows:
+        raise ConversionFailed("no CAMT entries found")
+    return rows
+
+
+def _camt_rows(value: object) -> list[dict[str, object]]:
+    raw_rows = _as_rows(value)
+    rows: list[dict[str, object]] = []
+    for item in raw_rows:
+        date_raw = _stringify(item.get("date", "")).strip()
+        if not date_raw:
+            raise ConversionFailed("CAMT row requires a date")
+        date = _camt_date(date_raw)
+        amount_raw = item.get("amount", "")
+        try:
+            amount = float(str(amount_raw).replace(",", "."))
+        except (ValueError, TypeError) as exc:
+            raise ConversionFailed(f"invalid CAMT amount: {amount_raw!r}") from exc
+        currency = _stringify(item.get("currency", "")).strip().upper() or "EUR"
+        direction = _stringify(item.get("type", "")).strip().upper()
+        if direction not in {"CRDT", "DBIT"}:
+            direction = "CRDT" if amount >= 0 else "DBIT"
+        details = _stringify(item.get("details", item.get("memo", ""))).strip()
+        payee = _stringify(item.get("payee", "")).strip() or details
+        rows.append(
+            {
+                "date": date,
+                "entry_date": _stringify(item.get("entry_date", "")).strip(),
+                "amount": amount,
+                "credit": amount >= 0,
+                "mark": "C" if amount >= 0 else "D",
+                "type": direction,
+                "reference": _stringify(item.get("reference", "")).strip(),
+                "details": details,
+                "account": _stringify(item.get("account", "")).strip(),
+                "currency": currency,
+                "statement": _stringify(item.get("statement", "")).strip(),
+                "payee": payee,
+                "memo": _stringify(item.get("memo", details)).strip(),
+            }
+        )
+    if not rows:
+        raise ConversionFailed("no CAMT entries to write")
+    return rows
+
+
+def _write_camt(rows: list[dict[str, object]]) -> str:
+    uri = "urn:iso:std:iso:20022:tech:xsd:camt.053.001.02"
+    ns = "{" + uri + "}"
+    ET.register_namespace("", uri)
+    root = ET.Element(ns + "Document")
+    report = ET.SubElement(root, ns + "BkToCstmrStmt")
+    statement = ET.SubElement(report, ns + "Stmt")
+    ET.SubElement(statement, ns + "Id").text = str(rows[0].get("statement", "") or "STMT001")
+    account = str(rows[0].get("account", "") or "").strip()
+    if account:
+        acct = ET.SubElement(statement, ns + "Acct")
+        acct_id = ET.SubElement(acct, ns + "Id")
+        ET.SubElement(acct_id, ns + "IBAN").text = account
+    for row in rows:
+        entry = ET.SubElement(statement, ns + "Ntry")
+        amount = float(row.get("amount", 0.0))
+        currency = str(row.get("currency", "") or "EUR")
+        ET.SubElement(entry, ns + "Amt", {"Ccy": currency}).text = f"{abs(amount):.2f}"
+        ET.SubElement(entry, ns + "CdtDbtInd").text = "CRDT" if amount >= 0 else "DBIT"
+        booking = ET.SubElement(entry, ns + "BookgDt")
+        ET.SubElement(booking, ns + "Dt").text = str(row["date"])
+        details_el = ET.SubElement(entry, ns + "NtryDtls")
+        tx = ET.SubElement(details_el, ns + "TxDtls")
+        refs = ET.SubElement(tx, ns + "Refs")
+        ET.SubElement(refs, ns + "AcctSvcrRef").text = str(row.get("reference", ""))
+        if row.get("payee"):
+            parties = ET.SubElement(tx, ns + "RltdPties")
+            creditor = ET.SubElement(parties, ns + "Cdtr")
+            ET.SubElement(creditor, ns + "Nm").text = str(row["payee"])
+        description = str(row.get("details", "") or "")
+        if description:
+            remittance = ET.SubElement(tx, ns + "RmtInf")
+            ET.SubElement(remittance, ns + "Ustrd").text = description
+    try:
+        ET.indent(root, space="  ")
+    except AttributeError:
+        pass
+    return '<?xml version="1.0" encoding="UTF-8"?>\n' + ET.tostring(root, encoding="unicode") + "\n"
+
+
+class CamtConverter(Converter):
+    name = "camt-convert"
+    sources = frozenset({"camt", "json", "csv", "tsv"})
+    targets = frozenset({"camt", "json", "csv", "tsv"})
+    cost = 3
+    note = "Convert ISO 20022 CAMT.053 statements to/from JSON, CSV and TSV"
+    pairs = frozenset(
+        (source, target)
+        for source in ("camt", "json", "csv", "tsv")
+        for target in ("camt", "json", "csv", "tsv")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "camt":
+            rows = _parse_camt(_read_text(source))
+        elif src == "json":
+            try:
+                rows = _camt_rows(json.loads(_read_text(source)))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            rows = _camt_rows(_from_delimited(_read_text(source), "\t" if src == "tsv" else ","))
+        if dst == "camt":
+            _write_text(target, _write_camt(rows))
+        elif dst == "json":
+            _write_text(target, json.dumps(rows, ensure_ascii=False, indent=2) + "\n")
+        else:
+            _write_text(target, _delimited(rows, "\t" if dst == "tsv" else ","))
+
+
+for _converter in (
+    QifConverter(), OfxConverter(), Mt940Converter(), LedgerConverter(), CamtConverter(),
+):
     register(_converter)

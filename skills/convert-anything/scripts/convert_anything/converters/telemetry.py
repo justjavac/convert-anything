@@ -1,9 +1,11 @@
-"""Telemetry and network capture formats: Prometheus exposition text and classic PCAP.
+"""Telemetry and network capture formats.
 
-Prometheus metrics convert to/from JSON, CSV and TSV while keeping metric
-names, labels, sample values and optional timestamps. Classic libpcap captures
-are decoded into packet summary rows (Ethernet/raw IP, IPv4/IPv6, TCP/UDP/ICMP
-and ARP). Standard library only; explicit ``pairs`` declare every direction.
+Covers Prometheus exposition text, logfmt key=value logs, InfluxDB line
+protocol metrics and classic PCAP captures. Prometheus, logfmt and InfluxDB
+convert to/from JSON, CSV and TSV while keeping metric names, labels, sample
+values and timestamps. Classic libpcap captures are decoded into packet summary
+rows (Ethernet/raw IP, IPv4/IPv6, TCP/UDP/ICMP and ARP). Standard library only;
+explicit ``pairs`` declare every direction.
 """
 
 from __future__ import annotations
@@ -572,5 +574,497 @@ class PcapConverter(Converter):
             raise ConversionFailed(f"unsupported target format: {dst}")
 
 
-for _converter in (PrometheusConverter(), PcapConverter()):
+# -- logfmt --------------------------------------------------------------
+
+def _as_rows(value: object, keys: tuple[str, ...] = ("rows", "records", "items", "points")) -> list[dict[str, object]]:
+    if isinstance(value, list):
+        return [row for row in value if isinstance(row, dict)]
+    if isinstance(value, dict):
+        for key in keys:
+            nested = value.get(key)
+            if isinstance(nested, list):
+                return [row for row in nested if isinstance(row, dict)]
+        return [value]
+    raise ConversionFailed("expected a list of records")
+
+
+def _parse_logfmt_quoted(line: str, position: int) -> tuple[str, int]:
+    position += 1
+    chunks: list[str] = []
+    while position < len(line):
+        char = line[position]
+        if char == '"':
+            return "".join(chunks), position + 1
+        if char == "\\" and position + 1 < len(line):
+            nxt = line[position + 1]
+            chunks.append({"n": "\n", "t": "\t", "r": "\r"}.get(nxt, nxt))
+            position += 2
+        else:
+            chunks.append(char)
+            position += 1
+    raise ConversionFailed("unterminated quoted value in logfmt line")
+
+
+def _parse_logfmt(text: str) -> list[dict[str, object]]:
+    rows: list[dict[str, object]] = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        row: dict[str, object] = {}
+        position = 0
+        length = len(line)
+        while position < length:
+            while position < length and line[position].isspace():
+                position += 1
+            if position >= length:
+                break
+            start = position
+            while position < length and not line[position].isspace() and line[position] != "=":
+                position += 1
+            key = line[start:position]
+            if not key:
+                raise ConversionFailed(f"invalid logfmt key in line: {raw!r}")
+            if position < length and line[position] == "=":
+                position += 1
+                if position < length and line[position] == '"':
+                    value, position = _parse_logfmt_quoted(line, position)
+                else:
+                    value_start = position
+                    while position < length and not line[position].isspace():
+                        position += 1
+                    value = line[value_start:position]
+                row[key] = value
+            else:
+                row[key] = ""
+        if not row:
+            raise ConversionFailed("empty logfmt line")
+        rows.append(row)
+        if len(rows) > _MAX_ROWS:
+            raise ConversionFailed("logfmt row limit exceeded")
+    if not rows:
+        raise ConversionFailed("no logfmt rows found")
+    return rows
+
+
+def _logfmt_value(value: object) -> str:
+    text = _stringify(value)
+    if text == "" or any(char.isspace() or char in '"=' for char in text):
+        escaped = (
+            text.replace("\\", "\\\\")
+            .replace('"', '\\"')
+            .replace("\n", "\\n")
+            .replace("\t", "\\t")
+            .replace("\r", "\\r")
+        )
+        return f'"{escaped}"'
+    return text
+
+
+def _write_logfmt(rows: list[dict[str, object]]) -> str:
+    lines: list[str] = []
+    for row in rows:
+        if not isinstance(row, dict):
+            raise ConversionFailed("logfmt row must be an object")
+        pairs: list[str] = []
+        for key, value in row.items():
+            name = str(key)
+            if not name or any(char.isspace() or char in '="' for char in name):
+                raise ConversionFailed(f"invalid logfmt key: {name!r}")
+            pairs.append(f"{name}={_logfmt_value(value)}")
+        if not pairs:
+            continue
+        lines.append(" ".join(pairs))
+    if not lines:
+        raise ConversionFailed("no logfmt rows to write")
+    return "\n".join(lines) + "\n"
+
+
+class LogfmtConverter(Converter):
+    name = "logfmt-convert"
+    sources = frozenset({"logfmt", "json", "csv", "tsv"})
+    targets = frozenset({"logfmt", "json", "csv", "tsv"})
+    cost = 3
+    note = "Convert logfmt key=value logs to/from JSON, CSV and TSV"
+    pairs = frozenset(
+        (source, target)
+        for source in ("logfmt", "json", "csv", "tsv")
+        for target in ("logfmt", "json", "csv", "tsv")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "logfmt":
+            rows = _parse_logfmt(_read_text(source))
+        elif src == "json":
+            try:
+                rows = _as_rows(json.loads(_read_text(source)))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            raw_rows = _from_delimited(_read_text(source), "\t" if src == "tsv" else ",")
+            rows = [
+                {key: value for key, value in row.items() if value != ""}
+                for row in raw_rows
+            ]
+        if dst == "json":
+            _write_text(target, json.dumps(rows, ensure_ascii=False, indent=2) + "\n")
+        elif dst in {"csv", "tsv"}:
+            _write_text(target, _delimited(rows, "\t" if dst == "tsv" else ","))
+        elif dst == "logfmt":
+            _write_text(target, _write_logfmt(rows))
+        else:
+            raise ConversionFailed(f"unsupported target format: {dst}")
+
+
+# -- InfluxDB line protocol ----------------------------------------------
+
+def _influx_split(text: str, separators: str) -> list[str]:
+    parts: list[str] = []
+    current: list[str] = []
+    in_quote = False
+    escape = False
+    for char in text:
+        if escape:
+            current.append(char)
+            escape = False
+            continue
+        if char == "\\":
+            current.append(char)
+            escape = True
+            continue
+        if char == '"':
+            in_quote = not in_quote
+            current.append(char)
+            continue
+        if not in_quote and char in separators:
+            parts.append("".join(current))
+            current = []
+            continue
+        current.append(char)
+    parts.append("".join(current))
+    return parts
+
+
+def _influx_segments(line: str) -> list[str]:
+    segments: list[str] = []
+    current: list[str] = []
+    in_quote = False
+    escape = False
+    for char in line:
+        if escape:
+            current.append(char)
+            escape = False
+            continue
+        if char == "\\":
+            current.append(char)
+            escape = True
+            continue
+        if char == '"':
+            in_quote = not in_quote
+            current.append(char)
+            continue
+        if char == " " and not in_quote:
+            if current:
+                segments.append("".join(current))
+                current = []
+            continue
+        current.append(char)
+    if current:
+        segments.append("".join(current))
+    return segments
+
+
+def _influx_unescape(text: str) -> str:
+    return re.sub(r"\\(.)", lambda match: match.group(1), text)
+
+
+def _influx_split_pair(text: str) -> tuple[str, str]:
+    escape = False
+    for index, char in enumerate(text):
+        if escape:
+            escape = False
+            continue
+        if char == "\\":
+            escape = True
+            continue
+        if char == "=":
+            return text[:index], text[index + 1:]
+    raise ConversionFailed(f"InfluxDB token is missing '=': {text!r}")
+
+
+def _influx_parse_field_value(raw: str) -> object:
+    if len(raw) >= 2 and raw[0] == raw[-1] == '"':
+        return re.sub(
+            r"\\(.)",
+            lambda match: {"n": "\n", "t": "\t", "r": "\r"}.get(match.group(1), match.group(1)),
+            raw[1:-1],
+        )
+    lowered = raw.lower()
+    if lowered in {"t", "true"}:
+        return True
+    if lowered in {"f", "false"}:
+        return False
+    if re.fullmatch(r"[-+]?\d+i", raw):
+        return int(raw[:-1])
+    if re.fullmatch(r"\d+u", raw):
+        return int(raw[:-1])
+    try:
+        return float(raw)
+    except ValueError as exc:
+        raise ConversionFailed(f"invalid InfluxDB field value: {raw!r}") from exc
+
+
+def _parse_influx(text: str) -> list[dict[str, object]]:
+    points: list[dict[str, object]] = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        segments = _influx_segments(line)
+        if len(segments) < 2 or len(segments) > 3:
+            raise ConversionFailed(f"invalid InfluxDB line protocol line: {line!r}")
+        head = _influx_split(segments[0], ",")
+        measurement = _influx_unescape(head[0]).strip()
+        if not measurement:
+            raise ConversionFailed("InfluxDB point is missing a measurement name")
+        tags: dict[str, str] = {}
+        for token in head[1:]:
+            key, value = _influx_split_pair(token)
+            key = _influx_unescape(key).strip()
+            value = _influx_unescape(value).strip()
+            if not key or not value:
+                raise ConversionFailed(f"invalid InfluxDB tag: {token!r}")
+            tags[key] = value
+        fields: dict[str, object] = {}
+        for token in _influx_split(segments[1], ","):
+            if not token:
+                continue
+            key, value = _influx_split_pair(token)
+            key = _influx_unescape(key).strip()
+            if not key:
+                raise ConversionFailed(f"invalid InfluxDB field key: {token!r}")
+            fields[key] = _influx_parse_field_value(value)
+        if not fields:
+            raise ConversionFailed("InfluxDB point has no fields")
+        timestamp: int | None = None
+        if len(segments) == 3:
+            try:
+                timestamp = int(segments[2])
+            except ValueError as exc:
+                raise ConversionFailed(f"invalid InfluxDB timestamp: {segments[2]!r}") from exc
+        points.append(
+            {"measurement": measurement, "tags": tags, "fields": fields, "timestamp": timestamp}
+        )
+        if len(points) > _MAX_ROWS:
+            raise ConversionFailed("InfluxDB point limit exceeded")
+    if not points:
+        raise ConversionFailed("no InfluxDB points found")
+    return points
+
+
+def _influx_coerce_csv(raw: str) -> object:
+    if raw == "":
+        return ""
+    if raw.lower() in {"true", "false"}:
+        return raw.lower() == "true"
+    if re.fullmatch(r"[-+]?\d+", raw):
+        return int(raw)
+    if re.fullmatch(r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?", raw):
+        return float(raw)
+    return raw
+
+
+def _influx_points_from_value(value: object) -> list[dict[str, object]]:
+    raw_points = _as_rows(value, ("points", "rows", "items", "records"))
+    points: list[dict[str, object]] = []
+    for item in raw_points:
+        if not isinstance(item, dict):
+            raise ConversionFailed("InfluxDB point must be an object")
+        measurement = _stringify(item.get("measurement", item.get("measure", ""))).strip()
+        if not measurement:
+            raise ConversionFailed("InfluxDB point requires a measurement")
+        raw_tags = item.get("tags", {})
+        if not isinstance(raw_tags, dict):
+            raise ConversionFailed("InfluxDB tags must be an object")
+        tags = {str(key): _stringify(value) for key, value in raw_tags.items()}
+        raw_fields = item.get("fields", {})
+        if not isinstance(raw_fields, dict):
+            raise ConversionFailed("InfluxDB fields must be an object")
+        fields: dict[str, object] = {}
+        for key, value in raw_fields.items():
+            if isinstance(value, bool):
+                fields[str(key)] = value
+            elif isinstance(value, (int, float)):
+                if isinstance(value, float) and (math.isnan(value) or math.isinf(value)):
+                    raise ConversionFailed("InfluxDB fields cannot store NaN or Infinity")
+                fields[str(key)] = value
+            elif value is None:
+                raise ConversionFailed("InfluxDB field values cannot be null")
+            else:
+                fields[str(key)] = str(value)
+        if not fields:
+            raise ConversionFailed("InfluxDB point has no fields")
+        raw_timestamp = item.get("timestamp")
+        timestamp: int | None = None
+        if raw_timestamp not in (None, ""):
+            timestamp_text = str(raw_timestamp).strip()
+            try:
+                timestamp = int(timestamp_text)
+            except ValueError:
+                try:
+                    timestamp = int(float(timestamp_text))
+                except ValueError as exc:
+                    raise ConversionFailed(f"invalid InfluxDB timestamp: {raw_timestamp!r}") from exc
+        points.append({"measurement": measurement, "tags": tags, "fields": fields, "timestamp": timestamp})
+    if not points:
+        raise ConversionFailed("no InfluxDB points to write")
+    return points
+
+
+def _influx_points_from_rows(rows: list[dict[str, object]]) -> list[dict[str, object]]:
+    points: list[dict[str, object]] = []
+    for row in rows:
+        measurement = _stringify(row.get("measurement", "")).strip()
+        if not measurement:
+            continue
+        tags: dict[str, str] = {}
+        fields: dict[str, object] = {}
+        for key, value in row.items():
+            if key.startswith("tag:"):
+                text_value = _stringify(value)
+                if text_value != "":
+                    tags[key[4:]] = text_value
+            elif key.startswith("field:"):
+                text_value = _stringify(value)
+                if text_value != "":
+                    fields[key[6:]] = _influx_coerce_csv(text_value)
+        raw_timestamp = _stringify(row.get("timestamp", "")).strip()
+        timestamp: int | None = None
+        if raw_timestamp:
+            try:
+                timestamp = int(raw_timestamp)
+            except ValueError:
+                try:
+                    timestamp = int(float(raw_timestamp))
+                except ValueError as exc:
+                    raise ConversionFailed(f"invalid InfluxDB timestamp: {raw_timestamp!r}") from exc
+        if not fields:
+            raise ConversionFailed("InfluxDB row has no field: columns")
+        points.append({"measurement": measurement, "tags": tags, "fields": fields, "timestamp": timestamp})
+    if not points:
+        raise ConversionFailed("no InfluxDB rows found")
+    return points
+
+
+def _influx_rows(points: list[dict[str, object]]) -> list[dict[str, object]]:
+    rows: list[dict[str, object]] = []
+    for point in points:
+        row: dict[str, object] = {"measurement": point["measurement"]}
+        tags = point.get("tags", {})
+        if isinstance(tags, dict):
+            for key, value in tags.items():
+                row[f"tag:{key}"] = value
+        fields = point.get("fields", {})
+        if isinstance(fields, dict):
+            for key, value in fields.items():
+                row[f"field:{key}"] = value
+        row["timestamp"] = "" if point.get("timestamp") is None else point["timestamp"]
+        rows.append(row)
+    return rows
+
+
+def _influx_escape(text: str) -> str:
+    output: list[str] = []
+    for char in text:
+        if char in ", =\\":
+            output.append("\\" + char)
+        else:
+            output.append(char)
+    return "".join(output)
+
+
+def _influx_field_token(key: str, value: object) -> str:
+    name = _influx_escape(key)
+    if isinstance(value, bool):
+        rendered = "true" if value else "false"
+    elif isinstance(value, int):
+        rendered = f"{value}i"
+    elif isinstance(value, float):
+        if math.isnan(value) or math.isinf(value):
+            raise ConversionFailed("InfluxDB fields cannot store NaN or Infinity")
+        rendered = repr(value)
+    else:
+        escaped = (
+            str(value)
+            .replace("\\", "\\\\")
+            .replace('"', '\\"')
+            .replace("\n", "\\n")
+            .replace("\t", "\\t")
+        )
+        rendered = f'"{escaped}"'
+    return f"{name}={rendered}"
+
+
+def _write_influx(points: list[dict[str, object]]) -> str:
+    lines: list[str] = []
+    for point in points:
+        measurement = _influx_escape(str(point["measurement"]))
+        tags = point.get("tags", {})
+        head = measurement
+        if isinstance(tags, dict):
+            for key, value in tags.items():
+                head += f",{_influx_escape(str(key))}={_influx_escape(str(value))}"
+        fields = point.get("fields", {})
+        if not isinstance(fields, dict) or not fields:
+            raise ConversionFailed("InfluxDB point has no fields")
+        field_text = ",".join(_influx_field_token(str(key), value) for key, value in fields.items())
+        line = f"{head} {field_text}"
+        timestamp = point.get("timestamp")
+        if timestamp is not None:
+            line += f" {int(timestamp)}"
+        lines.append(line)
+    if not lines:
+        raise ConversionFailed("no InfluxDB points to write")
+    return "\n".join(lines) + "\n"
+
+
+class InfluxConverter(Converter):
+    name = "influx-convert"
+    sources = frozenset({"influx", "json", "csv", "tsv"})
+    targets = frozenset({"influx", "json", "csv", "tsv"})
+    cost = 3
+    note = "Convert InfluxDB line protocol points to/from JSON, CSV and TSV"
+    pairs = frozenset(
+        (source, target)
+        for source in ("influx", "json", "csv", "tsv")
+        for target in ("influx", "json", "csv", "tsv")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "influx":
+            points = _parse_influx(_read_text(source))
+        elif src == "json":
+            try:
+                value = json.loads(_read_text(source))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+            points = _influx_points_from_value(value)
+        else:
+            rows = _from_delimited(_read_text(source), "\t" if src == "tsv" else ",")
+            points = _influx_points_from_rows(rows)
+        if dst == "influx":
+            _write_text(target, _write_influx(points))
+        elif dst == "json":
+            _write_text(target, json.dumps(points, ensure_ascii=False, indent=2) + "\n")
+        else:
+            _write_text(target, _delimited(_influx_rows(points), "\t" if dst == "tsv" else ","))
+
+
+for _converter in (
+    PrometheusConverter(), PcapConverter(), LogfmtConverter(), InfluxConverter(),
+):
     register(_converter)

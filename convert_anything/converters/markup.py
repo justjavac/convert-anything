@@ -1,9 +1,11 @@
-"""Lightweight markup and diagram text formats: Mermaid, RST and Org-mode.
+"""Lightweight markup and diagram text formats.
 
-Mermaid flowcharts convert to/from Graphviz DOT. reStructuredText and Emacs
-Org-mode convert to/from Markdown and plain text at the structural level
-(headings, emphasis, lists, code blocks). Directions are declared explicitly
-via ``pairs``. Standard library only; malformed input raises ConversionFailed.
+Covers Mermaid diagrams (to/from Graphviz DOT), RST, Org-mode, AsciiDoc,
+MediaWiki, LaTeX, BBCode and roff/man pages. Markup dialects convert to/from
+Markdown and plain text at the structural level (headings, emphasis, lists,
+links, code blocks); roff man pages extract to Markdown/text. Directions are
+declared explicitly via ``pairs``. Standard library only; malformed input
+raises ConversionFailed.
 """
 
 from __future__ import annotations
@@ -895,8 +897,338 @@ class TexConverter(Converter):
         )
 
 
+# -- BBCode --------------------------------------------------------------
+
+def _bbcode_to_markdown(text: str) -> str:
+    def code_block(match: re.Match[str]) -> str:
+        return "```\n" + match.group(1).strip("\n") + "\n```"
+
+    def quote_block(match: re.Match[str]) -> str:
+        content = match.group(1).strip("\n")
+        quoted = "\n".join("> " + line if line else ">" for line in content.splitlines())
+        return "\n" + quoted + "\n"
+
+    def list_block(match: re.Match[str]) -> str:
+        items = re.split(r"\[\*\]", match.group(1), flags=re.IGNORECASE)
+        cleaned = [item.strip() for item in items if item.strip()]
+        return "\n" + "\n".join(f"- {item}" for item in cleaned) + "\n"
+
+    text = re.sub(r"\[code\](.*?)\[/code\]", code_block, text, flags=re.IGNORECASE | re.DOTALL)
+    text = re.sub(
+        r"\[quote(?:=[^\]]*)?\](.*?)\[/quote\]",
+        quote_block,
+        text,
+        flags=re.IGNORECASE | re.DOTALL,
+    )
+    text = re.sub(
+        r"\[list(?:=[^\]]*)?\](.*?)\[/list\]",
+        list_block,
+        text,
+        flags=re.IGNORECASE | re.DOTALL,
+    )
+    text = re.sub(
+        r"\[url=([^\]]+)\](.*?)\[/url\]",
+        lambda match: f"[{match.group(2)}]({match.group(1)})",
+        text,
+        flags=re.IGNORECASE | re.DOTALL,
+    )
+    text = re.sub(
+        r"\[url\](.*?)\[/url\]",
+        lambda match: f"[{match.group(1)}]({match.group(1)})",
+        text,
+        flags=re.IGNORECASE | re.DOTALL,
+    )
+    text = re.sub(
+        r"\[img(?:=[^\]]*)?\](.*?)\[/img\]",
+        lambda match: f"![image]({match.group(1)})",
+        text,
+        flags=re.IGNORECASE | re.DOTALL,
+    )
+    text = re.sub(r"\[b\](.*?)\[/b\]", r"**\1**", text, flags=re.IGNORECASE | re.DOTALL)
+    text = re.sub(r"\[i\](.*?)\[/i\]", r"*\1*", text, flags=re.IGNORECASE | re.DOTALL)
+    text = re.sub(r"\[u\](.*?)\[/u\]", r"\1", text, flags=re.IGNORECASE | re.DOTALL)
+    text = re.sub(r"\[s\](.*?)\[/s\]", r"~~\1~~", text, flags=re.IGNORECASE | re.DOTALL)
+    text = re.sub(
+        r"\[(?:color|size|font|align|center|left|right)(?:=[^\]]*)?\](.*?)\[/[a-z]+\]",
+        r"\1",
+        text,
+        flags=re.IGNORECASE | re.DOTALL,
+    )
+    text = re.sub(r"\[hr\s*\]", "\n---\n", text, flags=re.IGNORECASE)
+    return re.sub(r"\n{3,}", "\n\n", text).strip() + "\n"
+
+
+def _markdown_inline_to_bbcode(line: str) -> str:
+    line = re.sub(r"!\[([^\]]*)\]\(([^)]+)\)", r"[img]\2[/img]", line)
+    line = re.sub(r"\[([^\]]+)\]\(([^)]+)\)", r"[url=\2]\1[/url]", line)
+    line = re.sub(r"\*\*([^*]+)\*\*", r"[b]\1[/b]", line)
+    line = re.sub(r"~~([^~]+)~~", r"[s]\1[/s]", line)
+    line = re.sub(r"`([^`]+)`", r"[code]\1[/code]", line)
+    line = re.sub(r"(?<!\*)\*([^*\n]+)\*(?!\*)", r"[i]\1[/i]", line)
+    return line
+
+
+def _markdown_to_bbcode(text: str) -> str:
+    output: list[str] = []
+    code_lines: list[str] = []
+    list_items: list[str] = []
+    in_code = False
+
+    def flush_list() -> None:
+        if not list_items:
+            return
+        output.append("[list]")
+        output.extend(f"[*]{item}" for item in list_items)
+        output.append("[/list]")
+        list_items.clear()
+
+    for line in text.splitlines():
+        if line.strip().startswith("```"):
+            flush_list()
+            if in_code:
+                output.append("[code]" + "\n".join(code_lines) + "[/code]")
+                code_lines.clear()
+                in_code = False
+            else:
+                in_code = True
+            continue
+        if in_code:
+            code_lines.append(line)
+            continue
+        heading = re.match(r"^#{1,6}\s+(.*)$", line)
+        if heading:
+            flush_list()
+            output.append(f"[b]{heading.group(1)}[/b]")
+            continue
+        bullet = re.match(r"^\s*[-*+]\s+(.*)$", line)
+        if bullet:
+            list_items.append(bullet.group(1))
+            continue
+        if line.startswith(">"):
+            flush_list()
+            output.append(f"[quote]{line[1:].strip()}[/quote]")
+            continue
+        flush_list()
+        output.append(_markdown_inline_to_bbcode(line))
+    flush_list()
+    if in_code and code_lines:
+        output.append("[code]" + "\n".join(code_lines) + "[/code]")
+    return "\n".join(output).strip() + "\n"
+
+
+def _convert_bbcode(src: str, dst: str, text: str) -> str:
+    if src == "bbcode":
+        markdown = _bbcode_to_markdown(text)
+    elif src == "txt":
+        markdown = _plain(text)
+    else:
+        markdown = text if text.endswith("\n") else text + "\n"
+    if dst == "md":
+        return markdown if markdown.endswith("\n") else markdown + "\n"
+    if dst == "bbcode":
+        return _markdown_to_bbcode(markdown)
+    if dst == "txt":
+        return _markdown_to_plain(markdown)
+    raise ConversionFailed(f"unsupported target format: {dst}")
+
+
+class BbcodeConverter(Converter):
+    name = "bbcode-convert"
+    sources = frozenset({"bbcode", "md", "txt"})
+    targets = frozenset({"bbcode", "md", "txt"})
+    cost = 3
+    note = "Convert BBCode forum markup to/from Markdown and plain text"
+    pairs = frozenset(
+        (source, target)
+        for source in ("bbcode", "md", "txt")
+        for target in ("bbcode", "md", "txt")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        _write_text(
+            target,
+            _convert_bbcode(ctx.source_ext(source), ctx.target_ext(target), _read_text(source)),
+        )
+
+
+# -- roff / man pages ----------------------------------------------------
+
+def _roff_inline(text: str) -> str:
+    text = re.sub(r'\\".*$', "", text)
+    output: list[str] = []
+    bold = False
+    italic = False
+    index = 0
+    length = len(text)
+    while index < length:
+        char = text[index]
+        if char == "\\" and index + 1 < length:
+            nxt = text[index + 1]
+            if nxt == "f" and index + 2 < length:
+                font = text[index + 2]
+                if bold:
+                    output.append("**")
+                    bold = False
+                if italic:
+                    output.append("*")
+                    italic = False
+                if font == "B":
+                    output.append("**")
+                    bold = True
+                elif font == "I":
+                    output.append("*")
+                    italic = True
+                elif font == "C":
+                    output.append("`")
+                index += 3
+                continue
+            if nxt == "(" and index + 3 < length:
+                name = text[index + 2:index + 4]
+                output.append({"em": "—", "en": "–", "lq": '"', "rq": '"', "bu": "•"}.get(name, ""))
+                index += 4
+                continue
+            if nxt == "-":
+                output.append("-")
+            elif nxt == "&":
+                pass
+            elif nxt == "e":
+                output.append("\\")
+            elif nxt == " ":
+                output.append(" ")
+            elif nxt == "\\":
+                output.append("\\")
+            else:
+                output.append(nxt)
+            index += 2
+            continue
+        output.append(char)
+        index += 1
+    if bold:
+        output.append("**")
+    if italic:
+        output.append("*")
+    return "".join(output)
+
+
+def _roff_quote(text: str) -> str:
+    if len(text) >= 2 and text[0] == text[-1] and text[0] in "\"'":
+        return text[1:-1]
+    return text
+
+
+def _roff_alternating(arg: str, first: str, second: str) -> str:
+    pieces: list[str] = []
+    for index, item in enumerate(arg.split()):
+        font = first if index % 2 == 0 else second
+        rendered = _roff_inline(item)
+        if font == "B":
+            pieces.append(f"**{rendered}**")
+        elif font == "I":
+            pieces.append(f"*{rendered}*")
+        else:
+            pieces.append(rendered)
+    return "".join(pieces)
+
+
+def _roff_to_markdown(text: str) -> str:
+    output: list[str] = []
+    code_lines: list[str] = []
+    in_code = False
+
+    def flush_code() -> None:
+        if code_lines:
+            output.append("```")
+            output.extend(code_lines)
+            output.append("```")
+            code_lines.clear()
+
+    for raw in text.splitlines():
+        line = raw.rstrip("\r")
+        if in_code:
+            if line.startswith(".fi"):
+                in_code = False
+                flush_code()
+            else:
+                code_lines.append(line)
+            continue
+        if line.startswith("."):
+            parts = line.split(None, 1)
+            macro = parts[0][1:] if parts else ""
+            arg = parts[1].strip() if len(parts) > 1 else ""
+            if macro == "TH":
+                args = arg.split()
+                title = _roff_inline(_roff_quote(args[0])) if args else ""
+                section = args[1] if len(args) > 1 else ""
+                if title:
+                    output.append(f"# {title}" + (f"({section})" if section else ""))
+                continue
+            if macro == "SH":
+                output.extend(["", "## " + _roff_inline(_roff_quote(arg)), ""])
+                continue
+            if macro == "SS":
+                output.extend(["", "### " + _roff_inline(_roff_quote(arg)), ""])
+                continue
+            if macro in {"PP", "P", "LP", "sp", "br"}:
+                output.append("")
+                continue
+            if macro == "nf":
+                in_code = True
+                code_lines.clear()
+                continue
+            if macro == "fi":
+                continue
+            if macro in {"B", "I"}:
+                rendered = _roff_inline(arg)
+                output.append(f"**{rendered}**" if macro == "B" else f"*{rendered}*")
+                continue
+            if macro in {"BR", "RB"}:
+                output.append(
+                    _roff_alternating(arg, "B" if macro == "BR" else "R", "R" if macro == "BR" else "B")
+                )
+                continue
+            if macro in {"BI", "IB"}:
+                output.append(
+                    _roff_alternating(arg, "B" if macro == "BI" else "I", "I" if macro == "BI" else "B")
+                )
+                continue
+            continue
+        if not line.strip():
+            output.append("")
+            continue
+        output.append(_roff_inline(line))
+    if in_code:
+        flush_code()
+    rendered_text = re.sub(r"\n{3,}", "\n\n", "\n".join(output)).strip()
+    return rendered_text + "\n" if rendered_text else ""
+
+
+class ManConverter(Converter):
+    name = "man-convert"
+    sources = frozenset({"man"})
+    targets = frozenset({"md", "txt"})
+    cost = 3
+    note = "Convert roff man pages to Markdown or plain text"
+    pairs = frozenset({("man", "md"), ("man", "txt")})
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src != "man":
+            raise ConversionFailed(f"unsupported source format: {src}")
+        markdown = _roff_to_markdown(_read_text(source))
+        if not markdown:
+            raise ConversionFailed("man page contains no text")
+        if dst == "md":
+            _write_text(target, markdown)
+        elif dst == "txt":
+            _write_text(target, _markdown_to_plain(markdown))
+        else:
+            raise ConversionFailed(f"unsupported target format: {dst}")
+
+
 for _converter in (
     MermaidConverter(), RstConverter(), OrgConverter(),
     AdocConverter(), MediawikiConverter(), TexConverter(),
+    BbcodeConverter(), ManConverter(),
 ):
     register(_converter)

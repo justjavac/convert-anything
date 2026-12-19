@@ -1925,5 +1925,642 @@ class ExpandedFormatTests(unittest.TestCase):
                 self.assertTrue(find_route(source, target))
 
 
+class ExtendedFormatTests(unittest.TestCase):
+    """JSONC, pbtxt, config, observability, finance, bio, games, GPS and archive formats."""
+
+    def setUp(self) -> None:
+        self.temp = tempfile.TemporaryDirectory(prefix="ca-extended-test-")
+        self.work = Path(self.temp.name)
+
+    def tearDown(self) -> None:
+        self.temp.cleanup()
+
+    def write(self, name: str, text: str | None = None, data: bytes | None = None) -> Path:
+        path = self.work / name
+        if data is not None:
+            path.write_bytes(data)
+        else:
+            path.write_text(text or "", encoding="utf-8")
+        return path
+
+    def test_jsonc_and_pbtxt(self) -> None:
+        jsonc = self.write(
+            "config.jsonc",
+            "{\n"
+            "  // line comment\n"
+            '  "name": "demo",\n'
+            "  'items': [1, 2, 3,],\n"
+            "  unquoted: true,\n"
+            "  /* block\n"
+            "     comment */\n"
+            '  "nested": {"a": null,},\n'
+            "}\n",
+        )
+        data = json.loads(convert(jsonc, self.work / "config.json").target.read_text(encoding="utf-8"))
+        self.assertEqual(data, {"name": "demo", "items": [1, 2, 3], "unquoted": True, "nested": {"a": None}})
+        back = convert(self.work / "config.json", self.work / "back.jsonc").target
+        self.assertEqual(
+            json.loads(convert(back, self.work / "back-config.json").target.read_text(encoding="utf-8")),
+            data,
+        )
+        bad = self.write("broken.jsonc", "{unterminated: [1, 2}\n")
+        with self.assertRaises(ConversionFailed):
+            convert(bad, self.work / "broken.json")
+
+        pbtxt = self.write(
+            "model.pbtxt",
+            'name: "demo"\n'
+            "version: 2\n"
+            "ratio: 0.5\n"
+            'items { id: 1 name: "a" }\n'
+            'items { id: 2 name: "b" }\n'
+            "flags: [true, false]\n"
+            'nested < key: "v" >\n',
+        )
+        message = json.loads(convert(pbtxt, self.work / "model.json").target.read_text(encoding="utf-8"))
+        self.assertEqual(message["name"], "demo")
+        self.assertEqual(message["version"], 2)
+        self.assertEqual(message["ratio"], 0.5)
+        self.assertEqual(message["items"], [{"id": 1, "name": "a"}, {"id": 2, "name": "b"}])
+        self.assertEqual(message["flags"], [True, False])
+        self.assertEqual(message["nested"], {"key": "v"})
+        back = convert(self.work / "model.json", self.work / "back.pbtxt").target
+        self.assertEqual(
+            json.loads(convert(back, self.work / "back-pbtxt.json").target.read_text(encoding="utf-8")),
+            message,
+        )
+
+    def test_systemd_sshconfig_and_dns(self) -> None:
+        systemd = self.write(
+            "demo.service",
+            "[Unit]\n"
+            "Description=Demo Service\n"
+            "After=network.target\n"
+            "\n"
+            "[Service]\n"
+            "ExecStart=/usr/bin/demo --flag\n"
+            "ExecStartPre=/bin/echo start\n"
+            "ExecStartPre=/bin/echo prep\n"
+            "Restart=on-failure\n"
+            'Environment="A=1" "B=2"\n'
+            "\n"
+            "[Install]\n"
+            "WantedBy=multi-user.target\n",
+        )
+        sections = json.loads(convert(systemd, self.work / "systemd.json").target.read_text(encoding="utf-8"))
+        self.assertEqual(sections["Unit"]["Description"], "Demo Service")
+        self.assertEqual(sections["Service"]["ExecStartPre"], ["/bin/echo start", "/bin/echo prep"])
+        back = convert(self.work / "systemd.json", self.work / "back.systemd").target
+        self.assertEqual(
+            json.loads(convert(back, self.work / "back-systemd.json").target.read_text(encoding="utf-8")),
+            sections,
+        )
+        csv_text = convert(systemd, self.work / "systemd.csv").target
+        csv_back = convert(csv_text, self.work / "from-csv.systemd").target
+        self.assertEqual(
+            json.loads(convert(csv_back, self.work / "from-csv-systemd.json").target.read_text(encoding="utf-8")),
+            sections,
+        )
+
+        ssh = self.write(
+            "config.sshconfig",
+            "# global options\n"
+            "ServerAliveInterval 60\n"
+            "\n"
+            "Host example.com *.example.com\n"
+            "    HostName example.com\n"
+            "    User alice\n"
+            "    IdentityFile ~/.ssh/id_a\n"
+            "    IdentityFile ~/.ssh/id_b\n"
+            "\n"
+            "Host internal\n"
+            "    HostName 10.0.0.5\n"
+            "    User bob\n",
+        )
+        blocks = json.loads(convert(ssh, self.work / "ssh.json").target.read_text(encoding="utf-8"))
+        self.assertEqual(blocks[0]["match"], "Global")
+        self.assertEqual(blocks[0]["options"]["ServerAliveInterval"], "60")
+        self.assertEqual(blocks[1]["patterns"], ["example.com", "*.example.com"])
+        self.assertEqual(blocks[1]["options"]["IdentityFile"], ["~/.ssh/id_a", "~/.ssh/id_b"])
+        back = convert(self.work / "ssh.json", self.work / "back.sshconfig").target
+        self.assertEqual(
+            json.loads(convert(back, self.work / "back-ssh.json").target.read_text(encoding="utf-8")),
+            blocks,
+        )
+
+        dns = self.write(
+            "example.zone",
+            "$ORIGIN example.com.\n"
+            "$TTL 3600\n"
+            "@ IN SOA ns1.example.com. hostmaster.example.com. (\n"
+            "    2024010101 7200 3600 1209600 3600 )\n"
+            "@ IN NS ns1.example.com.\n"
+            "@ IN MX 10 mail\n"
+            "www 300 IN A 192.0.2.10\n"
+            "mail IN A 192.0.2.20\n"
+            'txt IN TXT "v=spf1 -all"\n',
+        )
+        records = json.loads(convert(dns, self.work / "dns.json").target.read_text(encoding="utf-8"))
+        self.assertEqual(records[0]["type"], "SOA")
+        self.assertEqual(records[0]["name"], "example.com.")
+        self.assertTrue(records[0]["data"].startswith("ns1.example.com. hostmaster.example.com. 2024010101"))
+        self.assertEqual(records[2]["data"], "10 mail.example.com.")
+        self.assertEqual(records[3]["ttl"], 300)
+        self.assertEqual(records[5]["data"], "v=spf1 -all")
+        back = convert(self.work / "dns.json", self.work / "back.zone").target
+        self.assertEqual(
+            json.loads(convert(back, self.work / "back-dns.json").target.read_text(encoding="utf-8")),
+            records,
+        )
+        csv_text = convert(dns, self.work / "dns.csv").target
+        csv_back = convert(csv_text, self.work / "from-csv.zone").target
+        self.assertEqual(
+            json.loads(convert(csv_back, self.work / "from-csv-dns.json").target.read_text(encoding="utf-8")),
+            records,
+        )
+
+    def test_logfmt_and_influx(self) -> None:
+        logfmt = self.write(
+            "app.logfmt",
+            'level=info msg="server started" port=8080\n'
+            'level=error msg="failed to connect" err="dial tcp: timeout" code=500\n',
+        )
+        rows = json.loads(convert(logfmt, self.work / "logfmt.json").target.read_text(encoding="utf-8"))
+        self.assertEqual(rows[0], {"level": "info", "msg": "server started", "port": "8080"})
+        back = convert(self.work / "logfmt.json", self.work / "back.logfmt").target
+        self.assertEqual(
+            json.loads(convert(back, self.work / "back-logfmt.json").target.read_text(encoding="utf-8")),
+            rows,
+        )
+        csv_text = convert(logfmt, self.work / "logfmt.csv").target
+        csv_back = convert(csv_text, self.work / "from-csv.logfmt").target
+        self.assertEqual(
+            json.loads(convert(csv_back, self.work / "from-csv-logfmt.json").target.read_text(encoding="utf-8")),
+            rows,
+        )
+
+        influx = self.write(
+            "metrics.influx",
+            "cpu,host=server01,region=us usage=0.64,count=42i,active=true 1700000000000000000\n"
+            "cpu,host=server02 usage=0.31 1700000000000000001\n"
+            'weather,location=us-midwest temperature="too warm",ok=true\n',
+        )
+        points = json.loads(convert(influx, self.work / "influx.json").target.read_text(encoding="utf-8"))
+        self.assertEqual(points[0]["measurement"], "cpu")
+        self.assertEqual(points[0]["tags"], {"host": "server01", "region": "us"})
+        self.assertEqual(points[0]["fields"], {"usage": 0.64, "count": 42, "active": True})
+        self.assertEqual(points[0]["timestamp"], 1700000000000000000)
+        self.assertEqual(points[2]["fields"]["temperature"], "too warm")
+        back = convert(self.work / "influx.json", self.work / "back.influx").target
+        self.assertEqual(
+            json.loads(convert(back, self.work / "back-influx.json").target.read_text(encoding="utf-8")),
+            points,
+        )
+        csv_text = convert(influx, self.work / "influx.csv").target
+        csv_back = convert(csv_text, self.work / "from-csv.influx").target
+        self.assertEqual(
+            json.loads(convert(csv_back, self.work / "from-csv-influx.json").target.read_text(encoding="utf-8")),
+            points,
+        )
+
+    def test_ledger_and_camt(self) -> None:
+        ledger = self.write(
+            "journal.ledger",
+            "2024-01-05 * Store\n"
+            "    Expenses:Food    $19.99\n"
+            "    Assets:Checking\n"
+            "\n"
+            "2024-01-06 ! Employer\n"
+            "    Assets:Checking    1000.00 USD\n"
+            "    Income:Salary    -1000.00 USD\n",
+        )
+        transactions = json.loads(convert(ledger, self.work / "ledger.json").target.read_text(encoding="utf-8"))
+        self.assertEqual(len(transactions), 2)
+        self.assertEqual(transactions[0]["status"], "*")
+        self.assertEqual(transactions[0]["payee"], "Store")
+        self.assertEqual(
+            transactions[0]["postings"][0],
+            {"account": "Expenses:Food", "amount": 19.99, "commodity": "$"},
+        )
+        self.assertIsNone(transactions[0]["postings"][1]["amount"])
+        self.assertEqual(transactions[1]["postings"][1]["amount"], -1000.0)
+        back = convert(self.work / "ledger.json", self.work / "back.ledger").target
+        self.assertEqual(
+            json.loads(convert(back, self.work / "back-ledger.json").target.read_text(encoding="utf-8")),
+            transactions,
+        )
+        csv_text = convert(ledger, self.work / "ledger.csv").target
+        csv_back = convert(csv_text, self.work / "from-csv.ledger").target
+        self.assertEqual(
+            json.loads(convert(csv_back, self.work / "from-csv-ledger.json").target.read_text(encoding="utf-8")),
+            transactions,
+        )
+
+        camt = self.write(
+            "statement.xml",
+            '<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.02">\n'
+            "  <BkToCstmrStmt>\n"
+            "    <Stmt>\n"
+            "      <Id>STMT001</Id>\n"
+            "      <Acct><Id><IBAN>DE89370400440532013000</IBAN></Id></Acct>\n"
+            "      <Ntry>\n"
+            '        <Amt Ccy="EUR">19.99</Amt>\n'
+            "        <CdtDbtInd>DBIT</CdtDbtInd>\n"
+            "        <BookgDt><Dt>2024-01-05</Dt></BookgDt>\n"
+            "        <NtryDtls><TxDtls>\n"
+            "          <Refs><AcctSvcrRef>INV-1</AcctSvcrRef></Refs>\n"
+            "          <RltdPties><Cdtr><Nm>Store</Nm></Cdtr></RltdPties>\n"
+            "          <RmtInf><Ustrd>Store purchase</Ustrd></RmtInf>\n"
+            "        </TxDtls></NtryDtls>\n"
+            "      </Ntry>\n"
+            "      <Ntry>\n"
+            '        <Amt Ccy="EUR">100.00</Amt>\n'
+            "        <CdtDbtInd>CRDT</CdtDbtInd>\n"
+            "        <BookgDt><Dt>2024-01-06</Dt></BookgDt>\n"
+            "        <NtryDtls><TxDtls>\n"
+            "          <Refs><AcctSvcrRef>SAL-1</AcctSvcrRef></Refs>\n"
+            "          <RmtInf><Ustrd>Salary</Ustrd></RmtInf>\n"
+            "        </TxDtls></NtryDtls>\n"
+            "      </Ntry>\n"
+            "    </Stmt>\n"
+            "  </BkToCstmrStmt>\n"
+            "</Document>\n",
+        )
+        rows = json.loads(convert(camt, self.work / "camt.json").target.read_text(encoding="utf-8"))
+        self.assertEqual(rows[0]["amount"], -19.99)
+        self.assertEqual(rows[0]["currency"], "EUR")
+        self.assertEqual(rows[0]["reference"], "INV-1")
+        self.assertEqual(rows[0]["details"], "Store purchase")
+        self.assertEqual(rows[0]["account"], "DE89370400440532013000")
+        back = convert(self.work / "camt.json", self.work / "back.camt").target
+        self.assertEqual(
+            json.loads(convert(back, self.work / "back-camt.json").target.read_text(encoding="utf-8")),
+            rows,
+        )
+        mt940 = convert(camt, self.work / "from-camt.mt940").target.read_text(encoding="utf-8")
+        self.assertIn(":20:STMT001", mt940)
+        self.assertIn("D19,99", mt940)
+        qif = convert(camt, self.work / "from-camt.qif").target.read_text(encoding="utf-8")
+        self.assertIn("T-19.99", qif)
+
+    def test_gtf_xyz_and_gcode(self) -> None:
+        gtf = self.write(
+            "genes.gtf",
+            "#!genome-build test\n"
+            'chr1\tsource\tgene\t100\t500\t.\t+\t.\tgene_id "G1"; gene_name "ABC";\n'
+            'chr1\tsource\texon\t100\t200\t.\t+\t.\tgene_id "G1"; transcript_id "T1";\n',
+        )
+        rows = json.loads(convert(gtf, self.work / "gtf.json").target.read_text(encoding="utf-8"))
+        self.assertEqual(rows[0]["attributes"], {"gene_id": "G1", "gene_name": "ABC"})
+        self.assertEqual(rows[1]["start"], "100")
+        back = convert(self.work / "gtf.json", self.work / "back.gtf").target
+        self.assertEqual(
+            json.loads(convert(back, self.work / "back-gtf.json").target.read_text(encoding="utf-8")),
+            rows,
+        )
+        gff = convert(gtf, self.work / "genes.gff").target.read_text(encoding="utf-8")
+        self.assertIn("##gff-version 3", gff)
+        gtf_from_gff = convert(self.work / "genes.gff", self.work / "from-gff.gtf").target.read_text(encoding="utf-8")
+        self.assertIn('gene_id "G1"', gtf_from_gff)
+
+        xyz = self.write(
+            "water.xyz",
+            "3\n"
+            "Water molecule\n"
+            "O 0.000000 0.000000 0.117300\n"
+            "H 0.000000 0.757200 -0.469200\n"
+            "H 0.000000 -0.757200 -0.469200\n",
+        )
+        molecules = json.loads(convert(xyz, self.work / "xyz.json").target.read_text(encoding="utf-8"))
+        self.assertEqual(molecules[0]["title"], "Water molecule")
+        self.assertEqual(len(molecules[0]["atoms"]), 3)
+        self.assertEqual(molecules[0]["atoms"][0]["element"], "O")
+        back = convert(self.work / "xyz.json", self.work / "back.xyz").target
+        self.assertEqual(
+            json.loads(convert(back, self.work / "back-xyz.json").target.read_text(encoding="utf-8")),
+            molecules,
+        )
+        csv_text = convert(xyz, self.work / "xyz.csv").target
+        csv_back = convert(csv_text, self.work / "from-csv.xyz").target
+        self.assertEqual(
+            json.loads(convert(csv_back, self.work / "from-csv-xyz.json").target.read_text(encoding="utf-8")),
+            molecules,
+        )
+
+        gcode = self.write(
+            "part.gcode",
+            "; header comment\n"
+            "G21 ; millimeters\n"
+            "G90\n"
+            "G1 X10.5 Y20.0 F1200 ; move\n"
+            "M104 S200\n"
+            "G1 X0 Y0 E1.5\n",
+        )
+        commands = json.loads(convert(gcode, self.work / "gcode.json").target.read_text(encoding="utf-8"))
+        self.assertEqual(commands[1]["command"], "G21")
+        self.assertEqual(commands[1]["comment"], "millimeters")
+        self.assertEqual(commands[3]["params"], {"X": 10.5, "Y": 20.0, "F": 1200})
+        back = convert(self.work / "gcode.json", self.work / "back.gcode").target
+        self.assertEqual(
+            json.loads(convert(back, self.work / "back-gcode.json").target.read_text(encoding="utf-8")),
+            commands,
+        )
+        csv_text = convert(gcode, self.work / "gcode.csv").target
+        csv_back = convert(csv_text, self.work / "from-csv.gcode").target
+        self.assertEqual(
+            json.loads(convert(csv_back, self.work / "from-csv-gcode.json").target.read_text(encoding="utf-8")),
+            commands,
+        )
+
+    def test_pgn_and_sgf(self) -> None:
+        pgn = self.write(
+            "game.pgn",
+            '[Event "Test Match"]\n'
+            '[Site "Local"]\n'
+            '[Date "2024.01.05"]\n'
+            '[White "Alice"]\n'
+            '[Black "Bob"]\n'
+            '[Result "1-0"]\n'
+            "\n"
+            "1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 1-0\n",
+        )
+        games = json.loads(convert(pgn, self.work / "pgn.json").target.read_text(encoding="utf-8"))
+        self.assertEqual(games[0]["tags"]["White"], "Alice")
+        self.assertEqual(games[0]["moves"], ["e4", "e5", "Nf3", "Nc6", "Bb5", "a6"])
+        self.assertEqual(games[0]["result"], "1-0")
+        back = convert(self.work / "pgn.json", self.work / "back.pgn").target
+        self.assertEqual(
+            json.loads(convert(back, self.work / "back-pgn.json").target.read_text(encoding="utf-8")),
+            games,
+        )
+
+        sgf = self.write("game.sgf", "(;FF[4]GM[1]SZ[19]PB[Black]PW[White];B[pd];W[dd];B[qp])\n")
+        sgf_games = json.loads(convert(sgf, self.work / "sgf.json").target.read_text(encoding="utf-8"))
+        self.assertEqual(sgf_games[0]["properties"]["SZ"], ["19"])
+        self.assertEqual(sgf_games[0]["nodes"], [{"B": ["pd"]}, {"W": ["dd"]}, {"B": ["qp"]}])
+        back = convert(self.work / "sgf.json", self.work / "back.sgf").target
+        self.assertEqual(
+            json.loads(convert(back, self.work / "back-sgf.json").target.read_text(encoding="utf-8")),
+            sgf_games,
+        )
+
+    def test_tcx_nmea_and_opml(self) -> None:
+        tcx = self.write(
+            "run.tcx",
+            '<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<TrainingCenterDatabase xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2">\n'
+            '  <Activities><Activity Sport="Running"><Id>2024-01-05T08:00:00Z</Id>\n'
+            '    <Lap StartTime="2024-01-05T08:00:00Z"><Track>\n'
+            "      <Trackpoint><Time>2024-01-05T08:00:00Z</Time>"
+            "<Position><LatitudeDegrees>51.5</LatitudeDegrees><LongitudeDegrees>-0.1</LongitudeDegrees></Position>"
+            "<AltitudeMeters>10.0</AltitudeMeters><DistanceMeters>0</DistanceMeters>"
+            "<HeartRateBpm><Value>120</Value></HeartRateBpm></Trackpoint>\n"
+            "      <Trackpoint><Time>2024-01-05T08:00:10Z</Time>"
+            "<Position><LatitudeDegrees>51.501</LatitudeDegrees><LongitudeDegrees>-0.101</LongitudeDegrees></Position>"
+            "<AltitudeMeters>11.0</AltitudeMeters><DistanceMeters>20</DistanceMeters>"
+            "<HeartRateBpm><Value>125</Value></HeartRateBpm></Trackpoint>\n"
+            "    </Track></Lap>\n"
+            "  </Activity></Activities>\n"
+            "</TrainingCenterDatabase>\n",
+        )
+        rows = json.loads(convert(tcx, self.work / "tcx.json").target.read_text(encoding="utf-8"))
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(rows[0]["lat"], "51.5")
+        self.assertEqual(rows[0]["hr"], "120")
+        self.assertEqual(rows[0]["sport"], "Running")
+        back = convert(self.work / "tcx.json", self.work / "back.tcx").target
+        self.assertEqual(
+            json.loads(convert(back, self.work / "back-tcx.json").target.read_text(encoding="utf-8")),
+            rows,
+        )
+        gpx = convert(tcx, self.work / "run.gpx").target.read_text(encoding="utf-8")
+        self.assertIn("<trkpt", gpx)
+        self.assertIn("51.5", gpx)
+
+        nmea = self.write(
+            "track.nmea",
+            "$GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,*47\n"
+            "$GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W*6A\n",
+        )
+        rows = json.loads(convert(nmea, self.work / "nmea.json").target.read_text(encoding="utf-8"))
+        self.assertTrue(rows[0]["checksum_ok"])
+        self.assertEqual(rows[0]["type"], "GGA")
+        self.assertAlmostEqual(rows[0]["lat"], 48.1173, places=3)
+        self.assertAlmostEqual(rows[0]["lon"], 11.5167, places=3)
+        self.assertEqual(rows[1]["status"], "A")
+        self.assertEqual(rows[1]["date"], "230394")
+        back = convert(self.work / "nmea.json", self.work / "back.nmea").target
+        self.assertEqual(
+            json.loads(convert(back, self.work / "back-nmea.json").target.read_text(encoding="utf-8")),
+            rows,
+        )
+        csv_text = convert(nmea, self.work / "nmea.csv").target
+        csv_back = convert(csv_text, self.work / "from-csv.nmea").target
+        self.assertEqual(
+            json.loads(convert(csv_back, self.work / "from-csv-nmea.json").target.read_text(encoding="utf-8")),
+            rows,
+        )
+
+        opml = self.write(
+            "feeds.opml",
+            '<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<opml version="2.0">\n'
+            "  <head><title>My Feeds</title></head>\n"
+            "  <body>\n"
+            '    <outline text="Tech">\n'
+            '      <outline type="rss" text="Example" xmlUrl="https://example.com/feed.xml" htmlUrl="https://example.com/"/>\n'
+            "    </outline>\n"
+            '    <outline type="rss" text="News" xmlUrl="https://news.example.com/rss"/>\n'
+            "  </body>\n"
+            "</opml>\n",
+        )
+        document = json.loads(convert(opml, self.work / "opml.json").target.read_text(encoding="utf-8"))
+        self.assertEqual(document["title"], "My Feeds")
+        self.assertEqual(document["outlines"][0]["children"][0]["xmlUrl"], "https://example.com/feed.xml")
+        back = convert(self.work / "opml.json", self.work / "back.opml").target
+        self.assertEqual(
+            json.loads(convert(back, self.work / "back-opml.json").target.read_text(encoding="utf-8")),
+            document,
+        )
+        csv_text = convert(opml, self.work / "opml.csv").target
+        csv_back = convert(csv_text, self.work / "from-csv.opml").target
+        self.assertEqual(
+            json.loads(convert(csv_back, self.work / "from-csv-opml.json").target.read_text(encoding="utf-8"))["outlines"],
+            document["outlines"],
+        )
+
+    def test_mhtml_and_warc(self) -> None:
+        mhtml_bytes = (
+            "MIME-Version: 1.0\r\n"
+            'Content-Type: multipart/related; boundary="----=_NextPart_01"; type="text/html"\r\n'
+            "Subject: Test Page\r\n"
+            "\r\n"
+            "------=_NextPart_01\r\n"
+            'Content-Type: text/html; charset="utf-8"\r\n'
+            "Content-Transfer-Encoding: quoted-printable\r\n"
+            "Content-Location: https://example.com/index.html\r\n"
+            "\r\n"
+            "<html><body><h1>Hello</h1><p>Welcome to <b>MHTML</b>.</p></body></html>\r\n"
+            "\r\n"
+            "------=_NextPart_01--\r\n"
+        ).encode("utf-8")
+        mhtml = self.write("page.mhtml", data=mhtml_bytes)
+        html_out = convert(mhtml, self.work / "page.html").target.read_text(encoding="utf-8")
+        self.assertIn("<h1>Hello</h1>", html_out)
+        markdown = convert(mhtml, self.work / "page.md").target.read_text(encoding="utf-8")
+        self.assertIn("Hello", markdown)
+        self.assertIn("MHTML", markdown)
+        text_out = convert(mhtml, self.work / "page.txt").target.read_text(encoding="utf-8")
+        self.assertIn("Welcome to", text_out)
+        document = json.loads(convert(mhtml, self.work / "mhtml.json").target.read_text(encoding="utf-8"))
+        self.assertEqual(document["subject"], "Test Page")
+        self.assertEqual(document["parts"][0]["content_type"], "text/html")
+        self.assertEqual(document["parts"][0]["location"], "https://example.com/index.html")
+
+        body = b"<html><body>Hello WARC</body></html>"
+        warc_bytes = (
+            b"WARC/1.0\r\n"
+            b"WARC-Type: response\r\n"
+            b"WARC-Target-URI: https://example.com/\r\n"
+            b"Content-Type: text/html\r\n"
+            + f"Content-Length: {len(body)}\r\n".encode("ascii")
+            + b"\r\n"
+            + body
+            + b"\r\n\r\n"
+        )
+        warc = self.write("capture.warc", data=warc_bytes)
+        records = json.loads(convert(warc, self.work / "warc.json").target.read_text(encoding="utf-8"))
+        self.assertEqual(records[0]["headers"]["WARC-Type"], "response")
+        self.assertEqual(records[0]["headers"]["Content-Length"], str(len(body)))
+        back = convert(self.work / "warc.json", self.work / "back.warc").target
+        self.assertEqual(
+            json.loads(convert(back, self.work / "back-warc.json").target.read_text(encoding="utf-8")),
+            records,
+        )
+        self.assertEqual(back.read_bytes(), warc_bytes)
+
+    def test_bbcode_and_man(self) -> None:
+        bbcode = self.write(
+            "post.bbcode",
+            "[b]Bold[/b] and [i]italic[/i] with [url=https://example.com]link[/url].\n"
+            "[list]\n"
+            "[*]One\n"
+            "[*]Two\n"
+            "[/list]\n"
+            "[quote]Quoted text[/quote]\n"
+            '[code]print("hi")[/code]\n',
+        )
+        markdown = convert(bbcode, self.work / "post.md").target.read_text(encoding="utf-8")
+        self.assertIn("**Bold**", markdown)
+        self.assertIn("*italic*", markdown)
+        self.assertIn("[link](https://example.com)", markdown)
+        self.assertIn("- One", markdown)
+        self.assertIn("> Quoted text", markdown)
+        self.assertIn("```", markdown)
+        back = convert(self.work / "post.md", self.work / "back.bbcode").target.read_text(encoding="utf-8")
+        self.assertIn("[b]Bold[/b]", back)
+        self.assertIn("[i]italic[/i]", back)
+        self.assertIn("[url=https://example.com]link[/url]", back)
+        self.assertIn("[list]", back)
+        self.assertIn("[quote]Quoted text[/quote]", back)
+        self.assertIn("[code]", back)
+
+        man = self.write(
+            "demo.man",
+            '.TH DEMO 1 "January 2024" "demo 1.0"\n'
+            ".SH NAME\n"
+            "demo \\- demonstrate conversions\n"
+            ".SH SYNOPSIS\n"
+            ".B demo\n"
+            "[\\fB\\-\\-verbose\\fR] \\fIfile\\fR\n"
+            ".SH DESCRIPTION\n"
+            "This is a \\fBbold\\fR and \\fIitalic\\fR word.\n"
+            ".PP\n"
+            "Another paragraph.\n"
+            ".SH EXAMPLES\n"
+            ".nf\n"
+            "demo --verbose input.txt\n"
+            ".fi\n",
+        )
+        man_md = convert(man, self.work / "demo.md").target.read_text(encoding="utf-8")
+        self.assertIn("# DEMO(1)", man_md)
+        self.assertIn("## NAME", man_md)
+        self.assertIn("**demo**", man_md)
+        self.assertIn("**bold**", man_md)
+        self.assertIn("*italic*", man_md)
+        self.assertIn("```", man_md)
+        self.assertIn("demo --verbose input.txt", man_md)
+        man_txt = convert(man, self.work / "demo.txt").target.read_text(encoding="utf-8")
+        self.assertIn("demonstrate conversions", man_txt)
+
+    def test_new_formats_sniff_and_aliases(self) -> None:
+        samples = {
+            "systemd": "[Unit]\nDescription=Demo\n[Service]\nExecStart=/bin/true\n",
+            "sshconfig": "Host example.com\n    HostName example.com\n    User alice\n",
+            "dns": "$ORIGIN example.com.\nwww IN A 192.0.2.10\n",
+            "logfmt": 'level=info msg="hello world" port=8080\n',
+            "influx": "cpu,host=server01 usage=0.64 1700000000000000000\n",
+            "ledger": "2024-01-05 * Store\n    Expenses:Food    $19.99\n    Assets:Checking\n",
+            "camt": '<Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.02"><BkToCstmrStmt><Stmt><Id>S</Id><Ntry><Amt Ccy="EUR">1.00</Amt><CdtDbtInd>CRDT</CdtDbtInd><BookgDt><Dt>2024-01-05</Dt></BookgDt></Ntry></Stmt></BkToCstmrStmt></Document>',
+            "gtf": 'chr1\tsrc\tgene\t1\t10\t.\t+\t.\tgene_id "G1";\n',
+            "xyz": "1\nWater\nO 0.0 0.0 0.1\n",
+            "pgn": '[Event "Test"]\n[White "A"]\n[Black "B"]\n\n1. e4 e5 1-0\n',
+            "sgf": "(;FF[4]GM[1]SZ[19];B[pd];W[dd])\n",
+            "tcx": '<TrainingCenterDatabase xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2"><Activities><Activity Sport="Running"><Id>x</Id></Activity></Activities></TrainingCenterDatabase>',
+            "nmea": "$GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,*47\n",
+            "opml": '<opml version="2.0"><head><title>T</title></head><body><outline text="A"/></body></opml>',
+            "gcode": "; header\nG21\nG1 X10 Y20\n",
+            "bbcode": "[b]Bold[/b] and [i]italic[/i]\n",
+            "man": ".TH DEMO 1\n.SH NAME\ndemo \\- test\n",
+        }
+        for expected, text in samples.items():
+            with self.subTest(format=expected):
+                path = self.write(f"sniff-{expected}.txt", text)
+                self.assertEqual(sniff(path), expected)
+        mhtml_bytes = (
+            "MIME-Version: 1.0\r\n"
+            'Content-Type: multipart/related; boundary="b"\r\n\r\n'
+            "--b\r\nContent-Type: text/html\r\nContent-Location: https://example.com/\r\n\r\n<p>Hi</p>\r\n--b--\r\n"
+        ).encode("utf-8")
+        self.assertEqual(sniff(self.write("sniff-mhtml.bin", data=mhtml_bytes)), "mhtml")
+        self.assertEqual(sniff(self.write("sniff-warc.bin", data=b"WARC/1.0\r\nWARC-Type: warcinfo\r\nContent-Length: 0\r\n\r\n\r\n\r\n")), "warc")
+
+        for alias, canonical in (
+            ("json5", "jsonc"), ("textproto", "pbtxt"), ("service", "systemd"),
+            ("ssh_config", "sshconfig"), ("zone", "dns"), ("influxdb", "influx"),
+            ("hledger", "ledger"), ("camt053", "camt"), ("roff", "man"),
+            ("mht", "mhtml"), ("g-code", "gcode"), ("nmea0183", "nmea"),
+            ("gtf", "gtf"), ("xyz", "xyz"), ("opml", "opml"), ("man", "man"),
+        ):
+            with self.subTest(alias=alias):
+                self.assertEqual(normalize(alias), canonical)
+
+    def test_new_pairs_are_routable(self) -> None:
+        for source, target in (
+            ("jsonc", "json"), ("json", "jsonc"), ("pbtxt", "json"), ("json", "pbtxt"),
+            ("systemd", "json"), ("json", "systemd"), ("systemd", "csv"),
+            ("sshconfig", "json"), ("json", "sshconfig"),
+            ("dns", "json"), ("json", "dns"), ("csv", "dns"),
+            ("logfmt", "json"), ("json", "logfmt"), ("logfmt", "csv"),
+            ("influx", "json"), ("json", "influx"), ("csv", "influx"),
+            ("ledger", "json"), ("json", "ledger"), ("ledger", "csv"),
+            ("camt", "json"), ("json", "camt"), ("camt", "mt940"), ("camt", "qif"),
+            ("gtf", "json"), ("gtf", "gff"), ("gff", "gtf"), ("gtf", "csv"),
+            ("xyz", "json"), ("json", "xyz"), ("xyz", "csv"),
+            ("pgn", "json"), ("json", "pgn"), ("sgf", "json"), ("json", "sgf"),
+            ("tcx", "json"), ("json", "tcx"), ("tcx", "gpx"),
+            ("nmea", "json"), ("json", "nmea"), ("nmea", "csv"),
+            ("opml", "json"), ("json", "opml"), ("opml", "csv"),
+            ("gcode", "json"), ("json", "gcode"), ("gcode", "csv"),
+            ("mhtml", "html"), ("mhtml", "md"), ("mhtml", "json"),
+            ("warc", "json"), ("json", "warc"),
+            ("bbcode", "md"), ("md", "bbcode"), ("bbcode", "txt"),
+            ("man", "md"), ("man", "txt"),
+        ):
+            with self.subTest(source=source, target=target):
+                self.assertTrue(find_route(source, target))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -13,6 +13,8 @@ from __future__ import annotations
 import base64
 import binascii
 import json
+import math
+import re
 import struct
 from pathlib import Path
 from typing import Any
@@ -700,5 +702,529 @@ class BsonConverter(Converter):
         )
 
 
-for _converter in (CborConverter(), MsgpackConverter(), BsonConverter()):
+# -- JSONC / JSON5 -------------------------------------------------------
+
+class _JsoncParser:
+    """Recursive-descent parser for JSON with comments and JSON5 conveniences."""
+
+    def __init__(self, text: str) -> None:
+        self.text = text.lstrip("\ufeff")
+        self.pos = 0
+        self.length = len(self.text)
+
+    def _error(self, message: str) -> ConversionFailed:
+        line = self.text.count("\n", 0, self.pos) + 1
+        return ConversionFailed(f"invalid JSONC at line {line}: {message}")
+
+    def _skip_space(self) -> None:
+        text, length = self.text, self.length
+        while self.pos < length:
+            char = text[self.pos]
+            if char in " \t\r\n\ufeff":
+                self.pos += 1
+            elif char == "/" and self.pos + 1 < length and text[self.pos + 1] == "/":
+                end = text.find("\n", self.pos)
+                self.pos = length if end < 0 else end + 1
+            elif char == "/" and self.pos + 1 < length and text[self.pos + 1] == "*":
+                end = text.find("*/", self.pos + 2)
+                if end < 0:
+                    raise self._error("unterminated block comment")
+                self.pos = end + 2
+            else:
+                break
+
+    def parse(self) -> Any:
+        self._skip_space()
+        value = self._parse_value()
+        self._skip_space()
+        if self.pos != self.length:
+            raise self._error("trailing characters after JSON value")
+        return value
+
+    def _parse_value(self) -> Any:
+        self._skip_space()
+        if self.pos >= self.length:
+            raise self._error("unexpected end of input")
+        char = self.text[self.pos]
+        if char == "{":
+            return self._parse_object()
+        if char == "[":
+            return self._parse_array()
+        if char in "\"'":
+            return self._parse_string()
+        if char in "-+." or char.isdigit():
+            return self._parse_number()
+        identifier = self._parse_identifier()
+        if identifier == "true":
+            return True
+        if identifier == "false":
+            return False
+        if identifier == "null":
+            return None
+        raise self._error(f"unexpected identifier {identifier!r}")
+
+    def _parse_identifier(self) -> str:
+        match = re.match(r"[A-Za-z_$][A-Za-z0-9_$]*", self.text[self.pos:])
+        if not match:
+            raise self._error("expected a value or identifier")
+        self.pos += match.end()
+        return match.group(0)
+
+    def _parse_object(self) -> dict[str, Any]:
+        self.pos += 1
+        result: dict[str, Any] = {}
+        self._skip_space()
+        if self.pos < self.length and self.text[self.pos] == "}":
+            self.pos += 1
+            return result
+        while True:
+            self._skip_space()
+            if self.pos >= self.length:
+                raise self._error("unterminated object")
+            char = self.text[self.pos]
+            if char in "\"'":
+                key = self._parse_string()
+            else:
+                key = self._parse_identifier()
+            self._skip_space()
+            if self.pos >= self.length or self.text[self.pos] != ":":
+                raise self._error(f"expected ':' after object key {key!r}")
+            self.pos += 1
+            result[key] = self._parse_value()
+            self._skip_space()
+            if self.pos >= self.length:
+                raise self._error("unterminated object")
+            if self.text[self.pos] == ",":
+                self.pos += 1
+                self._skip_space()
+                if self.pos < self.length and self.text[self.pos] == "}":
+                    self.pos += 1
+                    return result
+                continue
+            if self.text[self.pos] == "}":
+                self.pos += 1
+                return result
+            raise self._error("expected ',' or '}' in object")
+
+    def _parse_array(self) -> list[Any]:
+        self.pos += 1
+        result: list[Any] = []
+        self._skip_space()
+        if self.pos < self.length and self.text[self.pos] == "]":
+            self.pos += 1
+            return result
+        while True:
+            result.append(self._parse_value())
+            self._skip_space()
+            if self.pos >= self.length:
+                raise self._error("unterminated array")
+            if self.text[self.pos] == ",":
+                self.pos += 1
+                self._skip_space()
+                if self.pos < self.length and self.text[self.pos] == "]":
+                    self.pos += 1
+                    return result
+                continue
+            if self.text[self.pos] == "]":
+                self.pos += 1
+                return result
+            raise self._error("expected ',' or ']' in array")
+
+    def _parse_string(self) -> str:
+        quote = self.text[self.pos]
+        self.pos += 1
+        chunks: list[str] = []
+        while self.pos < self.length:
+            char = self.text[self.pos]
+            if char == quote:
+                self.pos += 1
+                return "".join(chunks)
+            if char == "\\":
+                self.pos += 1
+                if self.pos >= self.length:
+                    raise self._error("unterminated string escape")
+                escape = self.text[self.pos]
+                self.pos += 1
+                simple = {
+                    "b": "\b", "f": "\f", "n": "\n", "r": "\r", "t": "\t",
+                    "v": "\v", "0": "\0", "\\": "\\", "/": "/", '"': '"', "'": "'",
+                }
+                if escape in simple:
+                    chunks.append(simple[escape])
+                elif escape == "\n":
+                    continue
+                elif escape == "\r":
+                    if self.pos < self.length and self.text[self.pos] == "\n":
+                        self.pos += 1
+                    continue
+                elif escape in {"x", "u"}:
+                    digits = 2 if escape == "x" else 4
+                    raw = self.text[self.pos:self.pos + digits]
+                    if len(raw) != digits or not re.fullmatch(r"[0-9a-fA-F]+", raw):
+                        raise self._error("invalid unicode escape in string")
+                    self.pos += digits
+                    code = int(raw, 16)
+                    if (
+                        escape == "u"
+                        and 0xD800 <= code <= 0xDBFF
+                        and self.text[self.pos:self.pos + 2] == "\\u"
+                    ):
+                        low_raw = self.text[self.pos + 2:self.pos + 6]
+                        if len(low_raw) == 4 and re.fullmatch(r"[0-9a-fA-F]+", low_raw):
+                            low = int(low_raw, 16)
+                            if 0xDC00 <= low <= 0xDFFF:
+                                self.pos += 6
+                                code = 0x10000 + ((code - 0xD800) << 10) + (low - 0xDC00)
+                    chunks.append(chr(code))
+                else:
+                    chunks.append(escape)
+                continue
+            if char in "\r\n":
+                raise self._error("unescaped newline in string")
+            chunks.append(char)
+            self.pos += 1
+        raise self._error("unterminated string")
+
+    def _parse_number(self) -> int | float:
+        match = re.match(
+            r"[-+]?(?:0[xX][0-9a-fA-F]+|(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)",
+            self.text[self.pos:],
+        )
+        if not match:
+            raise self._error("invalid number")
+        token = match.group(0)
+        self.pos += match.end()
+        if "x" in token.lower():
+            return int(token, 16)
+        if any(char in token for char in ".eE"):
+            return float(token)
+        return int(token)
+
+
+def _parse_jsonc(text: str) -> Any:
+    return _JsoncParser(text).parse()
+
+
+def _dump_json(value: Any) -> str:
+    try:
+        return json.dumps(value, ensure_ascii=False, indent=2, allow_nan=False) + "\n"
+    except (TypeError, ValueError) as exc:
+        raise ConversionFailed(f"value cannot be represented as JSON: {exc}") from exc
+
+
+class JsoncConverter(Converter):
+    name = "jsonc-convert"
+    sources = frozenset({"jsonc", "json"})
+    targets = frozenset({"jsonc", "json"})
+    cost = 2
+    note = "Convert JSONC/JSON5 (comments, trailing commas, unquoted keys) to/from JSON"
+    pairs = frozenset({("jsonc", "json"), ("json", "jsonc")})
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        text = source.read_text(encoding="utf-8-sig", errors="replace")
+        if src == "jsonc":
+            value = _parse_jsonc(text)
+        elif src == "json":
+            try:
+                value = json.loads(text)
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON input: {exc}") from exc
+        else:
+            raise ConversionFailed(f"unsupported source format: {src}")
+        if dst in {"json", "jsonc"}:
+            target.write_text(_dump_json(value), encoding="utf-8")
+        else:
+            raise ConversionFailed(f"unsupported target format: {dst}")
+
+
+# -- Protocol Buffers text format ---------------------------------------
+
+_PBTXT_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_.]*")
+_PBTXT_KEY = re.compile(r"[A-Za-z_][A-Za-z0-9_.]*")
+
+
+class _PbtxtParser:
+    def __init__(self, text: str) -> None:
+        self.text = text.lstrip("\ufeff")
+        self.pos = 0
+        self.length = len(self.text)
+
+    def _error(self, message: str) -> ConversionFailed:
+        line = self.text.count("\n", 0, self.pos) + 1
+        return ConversionFailed(f"invalid pbtxt at line {line}: {message}")
+
+    def _skip_space(self) -> None:
+        while self.pos < self.length:
+            char = self.text[self.pos]
+            if char.isspace():
+                self.pos += 1
+            elif char == "#":
+                end = self.text.find("\n", self.pos)
+                self.pos = self.length if end < 0 else end + 1
+            else:
+                break
+
+    def parse(self) -> dict[str, Any]:
+        result = self._parse_message(None)
+        self._skip_space()
+        if self.pos != self.length:
+            raise self._error("trailing characters after message")
+        return result
+
+    def _parse_message(self, terminator: str | None) -> dict[str, Any]:
+        result: dict[str, Any] = {}
+        while True:
+            self._skip_space()
+            if self.pos >= self.length:
+                if terminator is not None:
+                    raise self._error(f"unterminated message, expected {terminator!r}")
+                return result
+            char = self.text[self.pos]
+            if terminator is not None and char == terminator:
+                self.pos += 1
+                return result
+            if char in ",;":
+                self.pos += 1
+                continue
+            name = self._parse_field_name()
+            self._skip_space()
+            has_colon = False
+            if self.pos < self.length and self.text[self.pos] == ":":
+                has_colon = True
+                self.pos += 1
+                self._skip_space()
+            if self.pos < self.length and self.text[self.pos] in "{<":
+                value = self._parse_nested()
+            else:
+                if not has_colon:
+                    raise self._error(f"expected ':' after field {name!r}")
+                value = self._parse_value()
+            if name in result:
+                existing = result[name]
+                if isinstance(existing, list):
+                    existing.append(value)
+                else:
+                    result[name] = [existing, value]
+            else:
+                result[name] = value
+
+    def _parse_field_name(self) -> str:
+        if self.pos < self.length and self.text[self.pos] == "[":
+            end = self.text.find("]", self.pos)
+            if end < 0:
+                raise self._error("unterminated extension field name")
+            name = self.text[self.pos + 1:end].strip()
+            if not name:
+                raise self._error("empty extension field name")
+            self.pos = end + 1
+            return name
+        match = _PBTXT_NAME.match(self.text, self.pos)
+        if not match:
+            raise self._error("expected a field name")
+        self.pos = match.end()
+        return match.group(0)
+
+    def _parse_nested(self) -> dict[str, Any]:
+        opener = self.text[self.pos]
+        self.pos += 1
+        return self._parse_message("}" if opener == "{" else ">")
+
+    def _parse_value(self) -> Any:
+        self._skip_space()
+        if self.pos >= self.length:
+            raise self._error("missing value")
+        char = self.text[self.pos]
+        if char == "[":
+            self.pos += 1
+            items: list[Any] = []
+            while True:
+                self._skip_space()
+                if self.pos >= self.length:
+                    raise self._error("unterminated list")
+                if self.text[self.pos] == "]":
+                    self.pos += 1
+                    return items
+                if self.text[self.pos] in "{<":
+                    items.append(self._parse_nested())
+                else:
+                    items.append(self._parse_scalar())
+                self._skip_space()
+                if self.pos < self.length and self.text[self.pos] in ",;":
+                    self.pos += 1
+        if char in "{<":
+            return self._parse_nested()
+        return self._parse_scalar()
+
+    def _parse_scalar(self) -> Any:
+        self._skip_space()
+        if self.pos >= self.length:
+            raise self._error("missing scalar value")
+        if self.text[self.pos] in "\"'":
+            return self._parse_string()
+        start = self.pos
+        while (
+            self.pos < self.length
+            and self.text[self.pos] not in " \t\r\n,;]}>#"
+        ):
+            self.pos += 1
+        token = self.text[start:self.pos]
+        if not token:
+            raise self._error("invalid scalar value")
+        lowered = token.lower()
+        if lowered in {"true", "t"}:
+            return True
+        if lowered in {"false", "f"}:
+            return False
+        if lowered in {"nan", "inf", "+inf", "infinity", "+infinity"}:
+            return float(token)
+        if lowered in {"-inf", "-infinity"}:
+            return float(token)
+        if re.fullmatch(r"[-+]?0[xX][0-9a-fA-F]+", token):
+            return int(token, 16)
+        if re.fullmatch(r"[-+]?\d+", token):
+            return int(token)
+        if re.fullmatch(r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?", token):
+            return float(token)
+        return token
+
+    def _parse_string(self) -> str:
+        quote = self.text[self.pos]
+        self.pos += 1
+        chunks: list[str] = []
+        escapes = {
+            "n": "\n", "t": "\t", "r": "\r", "a": "\a", "b": "\b",
+            "f": "\f", "v": "\v", "\\": "\\", '"': '"', "'": "'", "?": "?",
+        }
+        while self.pos < self.length:
+            char = self.text[self.pos]
+            if char == quote:
+                self.pos += 1
+                return "".join(chunks)
+            if char == "\\":
+                self.pos += 1
+                if self.pos >= self.length:
+                    raise self._error("unterminated string escape")
+                escape = self.text[self.pos]
+                self.pos += 1
+                if escape in escapes:
+                    chunks.append(escapes[escape])
+                elif escape in {"x", "u", "U"}:
+                    digits = {"x": 2, "u": 4, "U": 8}[escape]
+                    raw = self.text[self.pos:self.pos + digits]
+                    if len(raw) != digits or not re.fullmatch(r"[0-9a-fA-F]+", raw):
+                        raise self._error("invalid unicode escape in string")
+                    self.pos += digits
+                    chunks.append(chr(int(raw, 16)))
+                elif escape in "01234567":
+                    raw = escape
+                    for _ in range(2):
+                        if self.pos < self.length and self.text[self.pos] in "01234567":
+                            raw += self.text[self.pos]
+                            self.pos += 1
+                    chunks.append(chr(int(raw, 8)))
+                else:
+                    chunks.append(escape)
+                continue
+            if char == "\n":
+                raise self._error("unescaped newline in string")
+            chunks.append(char)
+            self.pos += 1
+        raise self._error("unterminated string")
+
+
+def _parse_pbtxt(text: str) -> dict[str, Any]:
+    return _PbtxtParser(text).parse()
+
+
+def _pbtxt_scalar(value: Any) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, float):
+        if math.isnan(value):
+            return "nan"
+        if math.isinf(value):
+            return "inf" if value > 0 else "-inf"
+        return repr(value)
+    if isinstance(value, str):
+        return json.dumps(value, ensure_ascii=False)
+    if value is None:
+        raise ConversionFailed("pbtxt cannot represent null values")
+    raise ConversionFailed(f"pbtxt cannot represent value of type {type(value).__name__}")
+
+
+def _pbtxt_lines(value: dict[str, Any], indent: int) -> list[str]:
+    pad = "  " * indent
+    lines: list[str] = []
+    for key, item in value.items():
+        name = str(key)
+        if _PBTXT_KEY.fullmatch(name):
+            field = name
+        elif re.fullmatch(r"[A-Za-z0-9_./-]+", name):
+            field = f"[{name}]"
+        else:
+            raise ConversionFailed(f"invalid pbtxt field name: {name!r}")
+        if isinstance(item, list):
+            for element in item:
+                if isinstance(element, dict):
+                    lines.append(f"{pad}{field} {{")
+                    lines.extend(_pbtxt_lines(element, indent + 1))
+                    lines.append(f"{pad}}}")
+                else:
+                    lines.append(f"{pad}{field}: {_pbtxt_scalar(element)}")
+        elif isinstance(item, dict):
+            lines.append(f"{pad}{field} {{")
+            lines.extend(_pbtxt_lines(item, indent + 1))
+            lines.append(f"{pad}}}")
+        else:
+            lines.append(f"{pad}{field}: {_pbtxt_scalar(item)}")
+    return lines
+
+
+def _write_pbtxt(value: Any) -> str:
+    if isinstance(value, list) and value and all(isinstance(item, dict) for item in value):
+        value = value[0]
+    if not isinstance(value, dict):
+        raise ConversionFailed("pbtxt JSON must be an object")
+    lines = _pbtxt_lines(value, 0)
+    if not lines:
+        raise ConversionFailed("pbtxt message is empty")
+    return "\n".join(lines) + "\n"
+
+
+class PbtxtConverter(Converter):
+    name = "pbtxt-convert"
+    sources = frozenset({"pbtxt", "json"})
+    targets = frozenset({"pbtxt", "json"})
+    cost = 3
+    note = "Convert Protocol Buffers text-format messages to/from JSON"
+    pairs = frozenset({("pbtxt", "json"), ("json", "pbtxt")})
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        text = source.read_text(encoding="utf-8-sig", errors="replace")
+        if src == "pbtxt":
+            message = _parse_pbtxt(text)
+        elif src == "json":
+            try:
+                value = json.loads(text)
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON input: {exc}") from exc
+            message = value
+        else:
+            raise ConversionFailed(f"unsupported source format: {src}")
+        if dst == "json":
+            target.write_text(_dump_json(message), encoding="utf-8")
+        elif dst == "pbtxt":
+            target.write_text(_write_pbtxt(message), encoding="utf-8")
+        else:
+            raise ConversionFailed(f"unsupported target format: {dst}")
+
+
+for _converter in (
+    CborConverter(), MsgpackConverter(), BsonConverter(),
+    JsoncConverter(), PbtxtConverter(),
+):
     register(_converter)

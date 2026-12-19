@@ -1,9 +1,10 @@
-"""System and directory configuration formats: crontab, fstab, LDIF and desktop entries.
+"""System and network configuration formats.
 
-These line-oriented formats are parsed into JSON/CSV/TSV records so system
-configuration can be inspected, diffed and regenerated. Parsers are standard
-library only and declare explicit ``pairs``; malformed input raises
-ConversionFailed instead of emitting a syntactically invalid file.
+Covers crontab, fstab, LDIF, desktop entries, systemd units, SSH client
+configuration and DNS zone files. These line-oriented formats are parsed into
+JSON/CSV/TSV records so configuration can be inspected, diffed and regenerated.
+Parsers are standard library only and declare explicit ``pairs``; malformed
+input raises ConversionFailed instead of emitting a syntactically invalid file.
 """
 
 from __future__ import annotations
@@ -12,6 +13,7 @@ import base64
 import binascii
 import json
 import re
+import shlex
 from pathlib import Path
 
 from ..errors import ConversionFailed
@@ -629,5 +631,568 @@ class DesktopConverter(Converter):
             _write_text(target, _delimited(_desktop_rows(sections), "\t" if dst == "tsv" else ","))
 
 
-for _converter in (CrontabConverter(), FstabConverter(), LdifConverter(), DesktopConverter()):
+# -- systemd units -------------------------------------------------------
+
+_SYSTEMD_SECTION = re.compile(r"^\[([^\[\]]+)\]$")
+_SYSTEMD_ASSIGN = re.compile(r"^([A-Za-z0-9_.@-]+)\s*=\s*(.*)$")
+
+
+def _systemd_add(section: dict[str, object], key: str, value: str) -> None:
+    if key in section:
+        existing = section[key]
+        if isinstance(existing, list):
+            existing.append(value)
+        else:
+            section[key] = [existing, value]
+    else:
+        section[key] = value
+
+
+def _parse_systemd(text: str) -> dict[str, dict[str, object]]:
+    logical: list[str] = []
+    buffer = ""
+    for raw in text.splitlines():
+        line = raw.rstrip("\r").strip()
+        buffer = f"{buffer} {line}".strip() if buffer else line
+        if buffer.endswith("\\"):
+            buffer = buffer[:-1].rstrip()
+            continue
+        logical.append(buffer)
+        buffer = ""
+    if buffer:
+        logical.append(buffer)
+    sections: dict[str, dict[str, object]] = {}
+    current: dict[str, object] | None = None
+    for line in logical:
+        if not line or line.startswith(("#", ";")):
+            continue
+        section_match = _SYSTEMD_SECTION.match(line)
+        if section_match:
+            name = section_match.group(1).strip()
+            current = sections.setdefault(name, {})
+            continue
+        assign = _SYSTEMD_ASSIGN.match(line)
+        if not assign:
+            raise ConversionFailed(f"invalid systemd unit line: {line!r}")
+        if current is None:
+            raise ConversionFailed("systemd assignment before the first section")
+        _systemd_add(current, assign.group(1), assign.group(2))
+    if not sections:
+        raise ConversionFailed("no systemd sections found")
+    return sections
+
+
+def _systemd_sections(value: object) -> dict[str, dict[str, object]]:
+    if not isinstance(value, dict):
+        raise ConversionFailed("systemd JSON must be an object of sections")
+    sections: dict[str, dict[str, object]] = {}
+    for section, fields in value.items():
+        if not isinstance(fields, dict):
+            raise ConversionFailed(f"systemd section {section!r} must be an object")
+        normalized: dict[str, object] = {}
+        for key, item in fields.items():
+            if isinstance(item, list):
+                normalized[str(key)] = ["" if element is None else str(element) for element in item]
+            elif item is None:
+                normalized[str(key)] = ""
+            elif isinstance(item, dict):
+                raise ConversionFailed(f"systemd key {key!r} cannot hold an object")
+            else:
+                normalized[str(key)] = str(item)
+        sections[str(section)] = normalized
+    if not sections:
+        raise ConversionFailed("no systemd sections to write")
+    return sections
+
+
+def _systemd_rows(sections: dict[str, dict[str, object]]) -> list[dict[str, object]]:
+    rows: list[dict[str, object]] = []
+    for section, fields in sections.items():
+        for key, value in fields.items():
+            if isinstance(value, list):
+                for item in value:
+                    rows.append({"section": section, "key": key, "value": item})
+            else:
+                rows.append({"section": section, "key": key, "value": value})
+    return rows
+
+
+def _systemd_from_rows(rows: list[dict[str, object]]) -> dict[str, dict[str, object]]:
+    sections: dict[str, dict[str, object]] = {}
+    for row in rows:
+        section = _stringify(row.get("section", "")).strip()
+        key = _stringify(row.get("key", "")).strip()
+        if not section or not key:
+            continue
+        value = _stringify(row.get("value", ""))
+        _systemd_add(sections.setdefault(section, {}), key, value)
+    if not sections:
+        raise ConversionFailed("no systemd rows found")
+    return sections
+
+
+def _write_systemd(sections: dict[str, dict[str, object]]) -> str:
+    blocks: list[str] = []
+    for section, fields in sections.items():
+        lines = [f"[{section}]"]
+        for key, value in fields.items():
+            if isinstance(value, list):
+                for item in value:
+                    lines.append(f"{key}={item}")
+            else:
+                lines.append(f"{key}={value}")
+        blocks.append("\n".join(lines))
+    return "\n\n".join(blocks) + "\n"
+
+
+class SystemdConverter(Converter):
+    name = "systemd-convert"
+    sources = frozenset({"systemd", "json", "csv", "tsv"})
+    targets = frozenset({"systemd", "json", "csv", "tsv"})
+    cost = 3
+    note = "Convert systemd unit files to/from JSON, CSV and TSV"
+    pairs = frozenset(
+        (source, target)
+        for source in ("systemd", "json", "csv", "tsv")
+        for target in ("systemd", "json", "csv", "tsv")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "systemd":
+            sections = _parse_systemd(_read_text(source))
+        elif src == "json":
+            try:
+                sections = _systemd_sections(json.loads(_read_text(source)))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            rows = _from_delimited(_read_text(source), "\t" if src == "tsv" else ",")
+            sections = _systemd_from_rows(rows)
+        if dst == "systemd":
+            _write_text(target, _write_systemd(sections))
+        elif dst == "json":
+            _write_text(target, json.dumps(sections, ensure_ascii=False, indent=2) + "\n")
+        else:
+            _write_text(target, _delimited(_systemd_rows(sections), "\t" if dst == "tsv" else ","))
+
+
+# -- SSH client configuration --------------------------------------------
+
+def _parse_sshconfig(text: str) -> list[dict[str, object]]:
+    blocks: list[dict[str, object]] = []
+    current: dict[str, object] | None = None
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        match = re.match(r"^(\S+)(?:\s*=\s*|\s+)(.*)$", line)
+        if match:
+            keyword, rest = match.group(1), match.group(2).strip()
+        else:
+            keyword, rest = line, ""
+        lowered = keyword.lower()
+        if lowered in {"host", "match"}:
+            patterns = rest.split()
+            if lowered == "host" and not patterns:
+                raise ConversionFailed("SSH config Host requires at least one pattern")
+            if lowered == "match" and not patterns:
+                raise ConversionFailed("SSH config Match requires a criterion")
+            current = {
+                "match": "Host" if lowered == "host" else "Match",
+                "patterns": patterns,
+                "options": {},
+            }
+            blocks.append(current)
+            continue
+        if current is None:
+            current = {"match": "Global", "patterns": [], "options": {}}
+            blocks.append(current)
+        value = rest.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+            value = value[1:-1]
+        options = current["options"]
+        if isinstance(options, dict):
+            if keyword in options:
+                existing = options[keyword]
+                if isinstance(existing, list):
+                    existing.append(value)
+                else:
+                    options[keyword] = [existing, value]
+            else:
+                options[keyword] = value
+    if not blocks:
+        raise ConversionFailed("no SSH config blocks found")
+    return blocks
+
+
+def _sshconfig_blocks(value: object) -> list[dict[str, object]]:
+    if isinstance(value, dict):
+        if isinstance(value.get("blocks"), list):
+            value = value["blocks"]
+        elif "options" in value or "match" in value:
+            value = [value]
+        else:
+            raise ConversionFailed("SSH config JSON needs a list of blocks")
+    if not isinstance(value, list):
+        raise ConversionFailed("SSH config JSON must be a list of blocks")
+    blocks: list[dict[str, object]] = []
+    for item in value:
+        if not isinstance(item, dict):
+            raise ConversionFailed("SSH config block must be an object")
+        match = str(item.get("match", "Host")).strip() or "Global"
+        normalized = {"host": "Host", "match": "Match", "global": "Global"}.get(match.lower())
+        if normalized is None:
+            raise ConversionFailed(f"invalid SSH config block kind: {match!r}")
+        raw_patterns = item.get("patterns", [])
+        if isinstance(raw_patterns, str):
+            raw_patterns = raw_patterns.split()
+        if not isinstance(raw_patterns, list):
+            raise ConversionFailed("SSH config patterns must be a list")
+        patterns = [str(pattern).strip() for pattern in raw_patterns if str(pattern).strip()]
+        if normalized == "Host" and not patterns:
+            raise ConversionFailed("SSH config Host block requires patterns")
+        raw_options = item.get("options", {})
+        if not isinstance(raw_options, dict):
+            raise ConversionFailed("SSH config options must be an object")
+        options: dict[str, object] = {}
+        for key, option in raw_options.items():
+            name = str(key).strip()
+            if not name:
+                continue
+            if isinstance(option, list):
+                options[name] = ["" if element is None else str(element) for element in option]
+            elif option is None:
+                options[name] = ""
+            else:
+                options[name] = str(option)
+        blocks.append({"match": normalized, "patterns": patterns, "options": options})
+    if not blocks:
+        raise ConversionFailed("no SSH config blocks to write")
+    return blocks
+
+
+def _write_sshconfig(blocks: list[dict[str, object]]) -> str:
+    lines: list[str] = []
+    for index, block in enumerate(blocks):
+        match = str(block.get("match", "Global"))
+        if match != "Global":
+            patterns = block.get("patterns", [])
+            if not isinstance(patterns, list) or not patterns:
+                raise ConversionFailed(f"SSH config {match} block requires patterns")
+            lines.append(f"{match} {' '.join(str(pattern) for pattern in patterns)}")
+        options = block.get("options", {})
+        if not isinstance(options, dict):
+            raise ConversionFailed("invalid SSH config options")
+        for key, value in options.items():
+            if isinstance(value, list):
+                for item in value:
+                    lines.append(f"    {key} {item}")
+            else:
+                lines.append(f"    {key} {value}")
+        if index != len(blocks) - 1:
+            lines.append("")
+    if not lines:
+        raise ConversionFailed("no SSH config blocks to write")
+    return "\n".join(lines).strip("\n") + "\n"
+
+
+class SshConfigConverter(Converter):
+    name = "sshconfig-convert"
+    sources = frozenset({"sshconfig", "json"})
+    targets = frozenset({"sshconfig", "json"})
+    cost = 3
+    note = "Convert OpenSSH client configuration to/from JSON"
+    pairs = frozenset({("sshconfig", "json"), ("json", "sshconfig")})
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "sshconfig":
+            blocks = _parse_sshconfig(_read_text(source))
+        elif src == "json":
+            try:
+                blocks = _sshconfig_blocks(json.loads(_read_text(source)))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            raise ConversionFailed(f"unsupported source format: {src}")
+        if dst == "json":
+            _write_text(target, json.dumps(blocks, ensure_ascii=False, indent=2) + "\n")
+        elif dst == "sshconfig":
+            _write_text(target, _write_sshconfig(blocks))
+        else:
+            raise ConversionFailed(f"unsupported target format: {dst}")
+
+
+# -- DNS zone files ------------------------------------------------------
+
+_DNS_TTL_UNITS = {"s": 1, "m": 60, "h": 3600, "d": 86400, "w": 604800}
+_DNS_RR_NAME_TYPES = {"CNAME", "NS", "PTR", "DNAME"}
+
+
+def _dns_ttl(token: str) -> int:
+    value = token.strip().lower()
+    if value.isdigit():
+        return int(value)
+    total = 0
+    position = 0
+    for match in re.finditer(r"(\d+)([smhdw])", value):
+        if match.start() != position:
+            raise ConversionFailed(f"invalid DNS TTL: {token!r}")
+        total += int(match.group(1)) * _DNS_TTL_UNITS[match.group(2)]
+        position = match.end()
+    if position != len(value) or position == 0:
+        raise ConversionFailed(f"invalid DNS TTL: {token!r}")
+    return total
+
+
+def _dns_strip(text: str) -> str:
+    output: list[str] = []
+    in_quote = False
+    in_comment = False
+    escape = False
+    depth = 0
+    for char in text:
+        if in_comment:
+            if char == "\n":
+                in_comment = False
+                if depth == 0:
+                    output.append("\n")
+            continue
+        if escape:
+            output.append(char)
+            escape = False
+            continue
+        if char == "\\":
+            output.append(char)
+            escape = True
+            continue
+        if char == '"':
+            in_quote = not in_quote
+            output.append(char)
+            continue
+        if not in_quote:
+            if char == ";":
+                in_comment = True
+                continue
+            if char == "(":
+                depth += 1
+                output.append(" ")
+                continue
+            if char == ")":
+                depth = max(depth - 1, 0)
+                output.append(" ")
+                continue
+            if char == "\r":
+                continue
+            if char == "\n":
+                output.append(" " if depth > 0 else "\n")
+                continue
+        output.append(char)
+    return "".join(output)
+
+
+def _dns_fqdn(name: str, origin: str) -> str:
+    if name == "@":
+        return origin or "@"
+    if name.endswith(".") or not origin:
+        return name
+    return f"{name}.{origin}"
+
+
+def _dns_qualify(name: str, origin: str) -> str:
+    if name == "@":
+        return origin or "@"
+    if name.endswith(".") or not origin:
+        return name
+    return f"{name}.{origin}"
+
+
+def _dns_rdata(rtype: str, tokens: list[str], origin: str) -> str:
+    if rtype == "TXT":
+        return " ".join(tokens)
+    if rtype in _DNS_RR_NAME_TYPES and tokens:
+        return _dns_qualify(tokens[0], origin)
+    if rtype == "MX" and len(tokens) >= 2:
+        return f"{tokens[0]} {_dns_qualify(tokens[1], origin)}"
+    if rtype == "SRV" and len(tokens) >= 4:
+        return f"{tokens[0]} {tokens[1]} {tokens[2]} {_dns_qualify(tokens[3], origin)}"
+    if rtype == "SOA" and len(tokens) >= 2:
+        qualified = [_dns_qualify(tokens[0], origin), _dns_qualify(tokens[1], origin)]
+        return " ".join(qualified + tokens[2:])
+    return " ".join(tokens)
+
+
+def _parse_dns(text: str) -> list[dict[str, object]]:
+    origin = ""
+    default_ttl: int | None = None
+    last_name = ""
+    records: list[dict[str, object]] = []
+    for line in _dns_strip(text).splitlines():
+        if not line.strip():
+            continue
+        try:
+            tokens = shlex.split(line, comments=False, posix=True)
+        except ValueError as exc:
+            raise ConversionFailed(f"invalid DNS zone line: {line!r}") from exc
+        if not tokens:
+            continue
+        if tokens[0].startswith("$"):
+            directive = tokens[0].upper()
+            if directive == "$ORIGIN" and len(tokens) >= 2:
+                origin = tokens[1] if tokens[1].endswith(".") else tokens[1] + "."
+            elif directive == "$TTL" and len(tokens) >= 2:
+                default_ttl = _dns_ttl(tokens[1])
+            elif directive == "$INCLUDE":
+                raise ConversionFailed("$INCLUDE is not supported in DNS zone files")
+            else:
+                raise ConversionFailed(f"unsupported DNS zone directive: {tokens[0]!r}")
+            continue
+        inherited = line[:1].isspace()
+        index = 0
+        if inherited:
+            if not last_name:
+                raise ConversionFailed("DNS record inherits an owner before any record")
+            name = last_name
+        else:
+            name = tokens[index]
+            index += 1
+        ttl: int | None = None
+        rclass = "IN"
+        for _ in range(2):
+            if index >= len(tokens):
+                break
+            token = tokens[index]
+            if re.fullmatch(r"\d+[smhdwSMHDW]?(?:\d+[smhdwSMHDW]?)*", token):
+                ttl = _dns_ttl(token)
+                index += 1
+            elif token.upper() in {"IN", "CH", "HS", "CS"}:
+                rclass = token.upper()
+                index += 1
+            else:
+                break
+        if index >= len(tokens):
+            raise ConversionFailed(f"DNS record is missing a record type: {line!r}")
+        rtype = tokens[index].upper()
+        index += 1
+        if not re.fullmatch(r"[A-Z][A-Z0-9]*", rtype):
+            raise ConversionFailed(f"invalid DNS record type: {rtype!r}")
+        rdata = tokens[index:]
+        if not rdata:
+            raise ConversionFailed(f"DNS record {rtype} has no data: {line!r}")
+        if ttl is None:
+            ttl = default_ttl
+        name = _dns_fqdn(name, origin)
+        records.append(
+            {
+                "name": name,
+                "ttl": ttl,
+                "class": rclass,
+                "type": rtype,
+                "data": _dns_rdata(rtype, rdata, origin),
+            }
+        )
+        last_name = name
+        if len(records) > _MAX_ROWS:
+            raise ConversionFailed("DNS record limit exceeded")
+    if not records:
+        raise ConversionFailed("no DNS records found")
+    return records
+
+
+def _dns_records(value: object) -> list[dict[str, object]]:
+    raw_rows = _as_list(value, ("records", "rows", "items"))
+    records: list[dict[str, object]] = []
+    for row in raw_rows:
+        if not isinstance(row, dict):
+            raise ConversionFailed("DNS record must be an object")
+        name = _stringify(row.get("name", "")).strip()
+        rtype = _stringify(row.get("type", "")).strip().upper()
+        data = _stringify(row.get("data", "")).strip()
+        if not name or not rtype or not data:
+            raise ConversionFailed("DNS record requires name, type and data")
+        if not re.fullmatch(r"[A-Z][A-Z0-9]*", rtype):
+            raise ConversionFailed(f"invalid DNS record type: {rtype!r}")
+        raw_ttl = row.get("ttl")
+        ttl: int | None = None
+        if raw_ttl not in (None, ""):
+            try:
+                ttl = _dns_ttl(str(raw_ttl))
+            except ConversionFailed:
+                raise
+        rclass = _stringify(row.get("class", "")).strip().upper() or "IN"
+        if rclass not in {"IN", "CH", "HS", "CS"}:
+            raise ConversionFailed(f"invalid DNS class: {rclass!r}")
+        records.append({"name": name, "ttl": ttl, "class": rclass, "type": rtype, "data": data})
+    if not records:
+        raise ConversionFailed("no DNS records to write")
+    return records
+
+
+def _write_dns(records: list[dict[str, object]]) -> str:
+    lines: list[str] = []
+    for record in records:
+        parts = [str(record["name"])]
+        if record.get("ttl") is not None:
+            parts.append(str(int(record["ttl"])))
+        parts.append(str(record.get("class", "IN")))
+        rtype = str(record["type"])
+        data = str(record["data"])
+        parts.append(rtype)
+        if rtype == "TXT":
+            escaped = data.replace("\\", "\\\\").replace('"', '\\"')
+            parts.append(f'"{escaped}"')
+        elif rtype == "CAA":
+            fields = data.split(None, 2)
+            if len(fields) == 3:
+                value = fields[2]
+                if not (len(value) >= 2 and value[0] == value[-1] == '"'):
+                    value = '"' + value.replace('"', '\\"') + '"'
+                parts.extend(fields[:2])
+                parts.append(value)
+            else:
+                parts.append(data)
+        else:
+            parts.append(data)
+        lines.append(" ".join(parts))
+    return "\n".join(lines) + "\n"
+
+
+class DnsConverter(Converter):
+    name = "dns-convert"
+    sources = frozenset({"dns", "json", "csv", "tsv"})
+    targets = frozenset({"dns", "json", "csv", "tsv"})
+    cost = 3
+    note = "Convert DNS zone files to/from JSON, CSV and TSV"
+    pairs = frozenset(
+        (source, target)
+        for source in ("dns", "json", "csv", "tsv")
+        for target in ("dns", "json", "csv", "tsv")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "dns":
+            records = _parse_dns(_read_text(source))
+        elif src == "json":
+            try:
+                records = _dns_records(json.loads(_read_text(source)))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            records = _dns_records(_from_delimited(_read_text(source), "\t" if src == "tsv" else ","))
+        if dst == "dns":
+            _write_text(target, _write_dns(records))
+        elif dst == "json":
+            _write_text(target, json.dumps(records, ensure_ascii=False, indent=2) + "\n")
+        else:
+            _write_text(target, _delimited(records, "\t" if dst == "tsv" else ","))
+
+
+for _converter in (
+    CrontabConverter(), FstabConverter(), LdifConverter(), DesktopConverter(),
+    SystemdConverter(), SshConfigConverter(), DnsConverter(),
+):
     register(_converter)

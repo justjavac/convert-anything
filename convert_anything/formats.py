@@ -25,7 +25,7 @@ ALIASES: dict[str, str] = {**EXTENSION_ALIASES, **_CORE_ALIASES}
 
 GROUPS: dict[str, set[str]] = {
     "text": {
-        "txt", "md", "html", "xml", "json", "csv", "tsv", "yaml",
+        "txt", "md", "html", "xml", "json", "jsonc", "csv", "tsv", "yaml",
         "base64", "hex", "url", "log", "ini", "jsonl", "toml",
         "plist", "properties",
     },
@@ -53,20 +53,22 @@ GROUPS: dict[str, set[str]] = {
     },
     "subtitle": {"srt", "vtt", "ass", "ssa", "sbv", "lrc", "ttml", "sub", "smi"},
     "structured": {
-        "rss", "atom", "sitemap", "har", "junit", "dot", "dotenv",
-        "mermaid", "qif", "ofx", "patch", "mt940",
+        "rss", "atom", "sitemap", "opml", "har", "junit", "dot", "dotenv",
+        "mermaid", "qif", "ofx", "patch", "mt940", "ledger", "camt",
     },
-    "bio": {"fasta", "fastq", "bed", "gff", "genbank", "pdb", "sam", "newick"},
-    "markup": {"rst", "org", "adoc", "mediawiki", "tex"},
+    "bio": {"fasta", "fastq", "bed", "gff", "gtf", "genbank", "pdb", "sam", "newick"},
+    "markup": {"rst", "org", "adoc", "mediawiki", "tex", "bbcode", "man"},
     "ops": {"syslog", "accesslog", "hosts"},
     "ml": {"arff", "libsvm"},
-    "mesh": {"obj", "stl", "ply", "off"},
-    "geospatial": {"gpx", "kml", "geojson", "wkt", "osm"},
+    "mesh": {"obj", "stl", "ply", "off", "gcode"},
+    "geospatial": {"gpx", "kml", "geojson", "wkt", "osm", "tcx", "nmea"},
     "citation": {"bib", "ris"},
-    "serialization": {"cbor", "msgpack", "bson"},
-    "config": {"crontab", "fstab", "ldif", "desktop"},
-    "telemetry": {"prometheus", "pcap"},
-    "chemistry": {"sdf"},
+    "serialization": {"cbor", "msgpack", "bson", "pbtxt"},
+    "config": {"crontab", "fstab", "ldif", "desktop", "systemd", "sshconfig", "dns"},
+    "telemetry": {"prometheus", "pcap", "logfmt", "influx"},
+    "chemistry": {"sdf", "xyz"},
+    "games": {"pgn", "sgf"},
+    "webarchive": {"mhtml", "warc"},
 }
 
 ALL_FORMATS: frozenset[str] = frozenset(
@@ -92,15 +94,17 @@ ENGINE_BY_GROUP: dict[str, str] = {
     "geospatial": "Python standard library (xml.etree / json)",
     "structured": "Python standard library (xml.etree / json / config parsers)",
     "bio": "Python standard library (plain-text sequence and feature parsers)",
-    "markup": "Python standard library (lightweight markup conversion)",
+    "markup": "Python standard library (lightweight markup and roff parsers)",
     "ops": "Python standard library (log and host-file parsers)",
     "ml": "Python standard library (dataset format parsers)",
-    "mesh": "Python standard library (plain-text 3D mesh parsers)",
+    "mesh": "Python standard library (plain-text 3D mesh and G-code parsers)",
     "citation": "Python standard library (BibTeX and RIS parsers)",
-    "serialization": "Python standard library (CBOR, MessagePack and BSON codecs)",
-    "config": "Python standard library (configuration file parsers)",
-    "telemetry": "Python standard library (Prometheus and PCAP parsers)",
-    "chemistry": "Python standard library (MDL V2000 structure parser)",
+    "serialization": "Python standard library (CBOR, MessagePack, BSON and pbtxt codecs)",
+    "config": "Python standard library (configuration and DNS zone parsers)",
+    "telemetry": "Python standard library (Prometheus, logfmt, InfluxDB and PCAP parsers)",
+    "chemistry": "Python standard library (MDL V2000 and XYZ structure parsers)",
+    "games": "Python standard library (chess PGN and Go SGF parsers)",
+    "webarchive": "Python standard library (MIME and WARC archive parsers)",
 }
 
 _MAGIC: list[tuple[bytes, str]] = [
@@ -261,6 +265,13 @@ def sniff(path: str | Path) -> str | None:
     # distinctive root element, so they can be separated without a namespace
     # parser or an external dependency.
     xml_head = head[:400].upper()
+    upper_xml = head[:800].upper()
+    if b"<OPML" in upper_xml:
+        return "opml"
+    if b"<TRAININGCENTERDATABASE" in upper_xml:
+        return "tcx"
+    if b"<BKTOSTMRSTMT" in upper_xml or b"CAMT.053" in upper_xml:
+        return "camt"
     if b"<OSM" in xml_head:
         return "osm"
     if b"<KML" in xml_head:
@@ -448,6 +459,101 @@ def sniff(path: str | Path) -> str | None:
         and head[2:3] in {b"\x00", b"\x01"}
     ):
         return "pcx"
+    # Game records: PGN tag pairs and SGF game trees.
+    if re.search(rb'\[(?:Event|White|Black|Result)\s+"', head):
+        return "pgn"
+    sgf_head = head.lstrip()
+    if sgf_head.startswith(b"(;") and any(
+        token in head[:400] for token in (b"FF[", b"GM[", b"SZ[", b";B[", b";W[")
+    ):
+        return "sgf"
+    # WARC and MHTML web archives.
+    if head.startswith(b"WARC/1."):
+        return "warc"
+    upper_head_mime = head[:800].upper()
+    if upper_head_mime.startswith(b"MIME-VERSION:") and (
+        b"MULTIPART/" in upper_head_mime or b"CONTENT-LOCATION:" in upper_head_mime
+    ):
+        return "mhtml"
+    if b"CONTENT-LOCATION:" in upper_head_mime and b"MULTIPART/RELATED" in upper_head_mime:
+        return "mhtml"
+    # GPS NMEA 0183 sentences.
+    if re.match(rb"^\$(?:GP|GN|GL|GA|GB|BD|GQ)[A-Z]{3},", head):
+        return "nmea"
+    # G-code toolpaths: command letter + number at the start of a code line.
+    gcode_first = b""
+    for raw_line in head.split(b"\n"):
+        candidate = raw_line.strip()
+        if not candidate or candidate.startswith((b";", b"(")) or candidate == b"%":
+            continue
+        gcode_first = candidate
+        break
+    if re.match(rb"^(?:N\d+\s*)?[GMT]\d+(?:\.\d+)?\b", gcode_first):
+        return "gcode"
+    # Configuration dialects: systemd units, SSH client config, DNS zones.
+    if re.search(
+        rb"(?m)^\s*\[(?:Unit|Service|Install|Socket|Timer|Mount|Automount|Path|Scope|Slice|Journal|Manager|Match)\]",
+        head,
+    ):
+        return "systemd"
+    if re.search(rb"(?im)^\s*Host\s+\S+", head):
+        return "sshconfig"
+    if re.search(rb"(?m)^\$(?:ORIGIN|TTL)\s+\S+", head) or re.search(
+        rb"(?m)^\S+\s+(?:\d+\s+)?(?:IN\s+)?(?:A|AAAA|CNAME|MX|NS|PTR|TXT|SOA|SRV|CAA)\s+\S+",
+        head,
+    ):
+        return "dns"
+    # Observability text: logfmt and InfluxDB line protocol.
+    first_line_text = head.split(b"\n", 1)[0].strip()
+    logfmt_pairs = re.findall(
+        rb"(?:^|\s)[A-Za-z_][A-Za-z0-9_.-]*=", first_line_text
+    )
+    if len(logfmt_pairs) >= 2:
+        return "logfmt"
+    if re.match(
+        rb"^[A-Za-z_][A-Za-z0-9_.-]*(?:,[^ \n]+=[^ \n]+)*\s+"
+        rb"[A-Za-z_][A-Za-z0-9_.-]*=[^ \n]+(?:\s+\d+)?\s*$",
+        first_line_text,
+    ):
+        return "influx"
+    # Ledger/hledger journals: date header followed by indented postings.
+    ledger_lines = head.split(b"\n")[:4]
+    if (
+        ledger_lines
+        and re.match(rb"^\d{4}[-/]\d{1,2}[-/]\d{1,2}\s+(?:[*!]\s+)?\S", ledger_lines[0])
+        and any(line[:1] in {b" ", b"\t"} and line.strip() for line in ledger_lines[1:])
+    ):
+        return "ledger"
+    # XYZ molecular coordinates: atom count, title line, element x y z rows.
+    xyz_lines = head.split(b"\n")
+    if (
+        len(xyz_lines) >= 3
+        and xyz_lines[0].strip().isdigit()
+        and re.match(
+            rb"^[A-Za-z]{1,3}\s+[-+]?\d+(?:\.\d+)?\s+[-+]?\d+(?:\.\d+)?\s+[-+]?\d+(?:\.\d+)?\s*$",
+            xyz_lines[2].strip(),
+        )
+    ):
+        return "xyz"
+    # GTF: 9 tab-separated columns with quoted key "value" attributes.
+    for raw_line in head.split(b"\n"):
+        gtf_line = raw_line.strip()
+        if not gtf_line or gtf_line.startswith(b"#"):
+            continue
+        gtf_columns = gtf_line.split(b"\t")
+        if len(gtf_columns) == 9 and re.search(
+            rb'[A-Za-z_][A-Za-z0-9_.-]*\s+"', gtf_columns[8]
+        ):
+            return "gtf"
+        break
+    # roff man pages and BBCode markup.
+    if re.search(rb"(?m)^\.TH\s+\S+", head):
+        return "man"
+    if re.search(
+        rb"(?i)\[(?:b|i|u|url|img|quote|code)\b[^\]]*\][^\n]*?\[/(?:b|i|u|url|img|quote|code)\]",
+        head,
+    ):
+        return "bbcode"
     return None
 
 

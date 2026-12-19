@@ -1,14 +1,17 @@
-"""Plain-text 3D mesh formats: Wavefront OBJ, ASCII STL, PLY and OFF.
+"""Plain-text 3D mesh formats (OBJ, STL, PLY, OFF) and G-code toolpaths.
 
 Each parser extracts vertices and faces into a common JSON structure so the
-formats can be exchanged with each other and with JSON/CSV. Every converter
-declares explicit ``pairs``. Binary STL/PLY are out of scope; malformed input
-raises ConversionFailed rather than writing an invalid mesh.
+formats can be exchanged with each other and with JSON/CSV. G-code lines are
+parsed into commands with letter parameters and optional comments, then
+round-tripped through JSON/CSV/TSV. Every converter declares explicit ``pairs``.
+Binary STL/PLY are out of scope; malformed input raises ConversionFailed rather
+than writing an invalid mesh.
 """
 
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 from ..errors import ConversionFailed
@@ -23,6 +26,39 @@ def _read_text(path: Path) -> str:
 
 def _write_text(path: Path, text: str) -> None:
     path.write_text(text, encoding="utf-8")
+
+
+def _stringify(value: object) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, (dict, list)):
+        return json.dumps(value, ensure_ascii=False)
+    return str(value)
+
+
+def _delimited(rows: list[dict[str, object]], delimiter: str = ",") -> str:
+    import csv
+    import io
+
+    fields: list[str] = []
+    for row in rows:
+        for key in row:
+            if key not in fields:
+                fields.append(key)
+    fields = fields or ["value"]
+    buffer = io.StringIO(newline="")
+    writer = csv.DictWriter(buffer, fieldnames=fields, delimiter=delimiter)
+    writer.writeheader()
+    for row in rows:
+        writer.writerow({key: _stringify(row.get(key, "")) for key in fields})
+    return buffer.getvalue().replace("\r\n", "\n")
+
+
+def _from_delimited(text: str, delimiter: str = ",") -> list[dict[str, str]]:
+    import csv
+    import io
+
+    return list(csv.DictReader(io.StringIO(text), delimiter=delimiter))
 
 
 def _as_mesh(value: object) -> dict[str, object]:
@@ -299,4 +335,227 @@ def _mesh_from_csv(text: str) -> dict[str, object]:
     return {"vertices": vertices, "faces": faces}
 
 
+# -- G-code --------------------------------------------------------------
+
+_GCODE_PAREN_COMMENT = re.compile(r"\([^)]*\)")
+_GCODE_TOKEN = re.compile(r"([A-Za-z])\s*([-+]?(?:\d+\.?\d*|\.\d+))")
+
+
+def _strip_gcode_comments(line: str) -> tuple[str, str]:
+    comments: list[str] = []
+
+    def collect(match: re.Match[str]) -> str:
+        text = match.group(0)[1:-1].strip()
+        if text:
+            comments.append(text)
+        return " "
+
+    cleaned = _GCODE_PAREN_COMMENT.sub(collect, line)
+    if ";" in cleaned:
+        cleaned, _, trailing = cleaned.partition(";")
+        if trailing.strip():
+            comments.append(trailing.strip())
+    return cleaned.strip(), " ".join(comments)
+
+
+def _gcode_value(token: str) -> object:
+    try:
+        number = float(token)
+    except ValueError:
+        return token
+    if number.is_integer() and "." not in token:
+        return int(number)
+    return number
+
+
+def _parse_gcode_tokens(text: str, label: str) -> list[tuple[str, str]]:
+    tokens = _GCODE_TOKEN.findall(text)
+    consumed = "".join(f"{letter}{value}" for letter, value in tokens)
+    if re.sub(r"\s+", "", text) != re.sub(r"\s+", "", consumed):
+        raise ConversionFailed(f"invalid G-code {label}: {text!r}")
+    return tokens
+
+
+def _parse_gcode(text: str) -> list[dict[str, object]]:
+    rows: list[dict[str, object]] = []
+    for number, raw in enumerate(text.splitlines(), start=1):
+        code, comment = _strip_gcode_comments(raw.rstrip("\r"))
+        if not code:
+            if comment:
+                rows.append({"line": number, "command": "", "params": {}, "comment": comment})
+            continue
+        if code.strip() == "%":
+            continue
+        tokens = _parse_gcode_tokens(code, f"line {number}")
+        if tokens and tokens[0][0].upper() == "N":
+            tokens = tokens[1:]
+        if not tokens:
+            raise ConversionFailed(f"G-code line {number} has no command: {raw!r}")
+        command = ""
+        params: dict[str, object] = {}
+        for letter, value in tokens:
+            upper = letter.upper()
+            if not command:
+                if upper not in {"G", "M", "T"}:
+                    raise ConversionFailed(f"G-code line {number} must start with G, M or T: {raw!r}")
+                command = f"{upper}{_num(_gcode_value(value))}"
+            else:
+                params[upper] = _gcode_value(value)
+        rows.append({"line": number, "command": command, "params": params, "comment": comment})
+        if len(rows) > _MAX_ELEMENTS:
+            raise ConversionFailed("G-code command limit exceeded")
+    if not rows:
+        raise ConversionFailed("no G-code commands found")
+    return rows
+
+
+def _gcode_commands(value: object) -> list[dict[str, object]]:
+    if isinstance(value, dict) and isinstance(value.get("commands"), list):
+        value = value["commands"]
+    elif isinstance(value, dict) and ("command" in value or "params" in value):
+        value = [value]
+    if not isinstance(value, list):
+        raise ConversionFailed("G-code JSON must be a list of commands")
+    rows: list[dict[str, object]] = []
+    for index, item in enumerate(value, start=1):
+        if not isinstance(item, dict):
+            raise ConversionFailed("G-code command must be an object")
+        command = _stringify(item.get("command", "")).strip().upper()
+        if command and not re.fullmatch(r"[GMT]\d+(?:\.\d+)?", command):
+            raise ConversionFailed(f"invalid G-code command: {command!r}")
+        raw_params = item.get("params", {})
+        if not isinstance(raw_params, dict):
+            raise ConversionFailed("G-code params must be an object")
+        params: dict[str, object] = {}
+        for key, param in raw_params.items():
+            letter = str(key).strip().upper()
+            if not re.fullmatch(r"[A-Z]", letter):
+                raise ConversionFailed(f"invalid G-code parameter letter: {key!r}")
+            if isinstance(param, bool) or param is None or isinstance(param, (dict, list)):
+                raise ConversionFailed(f"invalid G-code parameter value for {letter!r}")
+            params[letter] = param
+        comment = _stringify(item.get("comment", "")).strip()
+        if not command and not comment:
+            continue
+        rows.append(
+            {
+                "line": item.get("line", index),
+                "command": command,
+                "params": params,
+                "comment": comment,
+            }
+        )
+    if not rows:
+        raise ConversionFailed("no G-code commands to write")
+    return rows
+
+
+def _gcode_rows(rows: list[dict[str, object]]) -> list[dict[str, object]]:
+    result: list[dict[str, object]] = []
+    for row in rows:
+        params = row.get("params", {})
+        if isinstance(params, dict):
+            rendered = " ".join(f"{key}{_num(value)}" for key, value in params.items())
+        else:
+            rendered = _stringify(params)
+        result.append(
+            {
+                "line": row.get("line", ""),
+                "command": row.get("command", ""),
+                "params": rendered,
+                "comment": row.get("comment", ""),
+            }
+        )
+    return result
+
+
+def _gcode_from_rows(rows: list[dict[str, object]]) -> list[dict[str, object]]:
+    commands: list[dict[str, object]] = []
+    for index, row in enumerate(rows, start=1):
+        if not any(_stringify(value).strip() for value in row.values()):
+            continue
+        command = _stringify(row.get("command", "")).strip().upper()
+        if command and not re.fullmatch(r"[GMT]\d+(?:\.\d+)?", command):
+            raise ConversionFailed(f"invalid G-code command: {command!r}")
+        raw_params = _stringify(row.get("params", "")).strip()
+        params: dict[str, object] = {}
+        if raw_params:
+            for letter, value in _parse_gcode_tokens(raw_params, "params"):
+                params[letter.upper()] = _gcode_value(value)
+        comment = _stringify(row.get("comment", "")).strip()
+        if not command and not comment:
+            continue
+        raw_line = _stringify(row.get("line", "")).strip()
+        if raw_line.isdigit():
+            line_value: object = int(raw_line)
+        elif raw_line:
+            line_value = raw_line
+        else:
+            line_value = index
+        commands.append(
+            {"line": line_value, "command": command, "params": params, "comment": comment}
+        )
+    if not commands:
+        raise ConversionFailed("no G-code rows found")
+    return commands
+
+
+def _write_gcode(rows: list[dict[str, object]]) -> str:
+    lines: list[str] = []
+    for row in rows:
+        command = _stringify(row.get("command", "")).strip().upper()
+        params = row.get("params", {})
+        if not isinstance(params, dict):
+            raise ConversionFailed("G-code params must be an object")
+        parts: list[str] = []
+        if command:
+            parts.append(command)
+        for key, value in params.items():
+            letter = str(key).strip().upper()
+            if not re.fullmatch(r"[A-Z]", letter):
+                raise ConversionFailed(f"invalid G-code parameter letter: {key!r}")
+            parts.append(f"{letter}{_num(value)}")
+        code = " ".join(parts)
+        comment = _stringify(row.get("comment", "")).strip()
+        line = f"{code} ; {comment}".strip() if comment else code
+        if line:
+            lines.append(line)
+    if not lines:
+        raise ConversionFailed("no G-code commands to write")
+    return "\n".join(lines) + "\n"
+
+
+class GcodeConverter(Converter):
+    name = "gcode-convert"
+    sources = frozenset({"gcode", "json", "csv", "tsv"})
+    targets = frozenset({"gcode", "json", "csv", "tsv"})
+    cost = 3
+    note = "Convert G-code toolpaths to/from JSON, CSV and TSV"
+    pairs = frozenset(
+        (source, target)
+        for source in ("gcode", "json", "csv", "tsv")
+        for target in ("gcode", "json", "csv", "tsv")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "gcode":
+            rows = _parse_gcode(_read_text(source))
+        elif src == "json":
+            try:
+                rows = _gcode_commands(json.loads(_read_text(source)))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            rows = _gcode_from_rows(_from_delimited(_read_text(source), "\t" if src == "tsv" else ","))
+        if dst == "gcode":
+            _write_text(target, _write_gcode(rows))
+        elif dst == "json":
+            _write_text(target, json.dumps(rows, ensure_ascii=False, indent=2) + "\n")
+        else:
+            _write_text(target, _delimited(_gcode_rows(rows), "\t" if dst == "tsv" else ","))
+
+
 register(MeshConverter())
+register(GcodeConverter())
