@@ -57,22 +57,22 @@ GROUPS: dict[str, set[str]] = {
     "structured": {
         "rss", "atom", "sitemap", "opml", "har", "junit", "dot", "dotenv",
         "mermaid", "qif", "ofx", "patch", "mt940", "ledger", "camt",
-        "beancount", "fix", "po", "spdx", "gedcom",
+        "beancount", "fix", "po", "spdx", "gedcom", "debcontrol",
     },
-    "bio": {"fasta", "fastq", "bed", "gff", "gtf", "genbank", "pdb", "sam", "newick", "clustal", "stockholm", "phylip", "wig"},
+    "bio": {"fasta", "fastq", "bed", "gff", "gtf", "genbank", "pdb", "sam", "newick", "clustal", "stockholm", "phylip", "wig", "nexus", "mmcif"},
     "markup": {"rst", "org", "adoc", "mediawiki", "tex", "bbcode", "man", "textile", "creole", "pod", "rdoc"},
-    "ops": {"syslog", "accesslog", "hosts", "errorlog", "w3clog", "netflow", "nmap"},
+    "ops": {"syslog", "accesslog", "hosts", "errorlog", "w3clog", "netflow", "nmap", "zeek", "snort"},
     "ml": {"arff", "libsvm", "npy"},
     "mesh": {"obj", "stl", "ply", "off", "gcode"},
     "geospatial": {"gpx", "kml", "geojson", "wkt", "osm", "tcx", "nmea"},
     "citation": {"bib", "ris"},
-    "serialization": {"cbor", "msgpack", "bson", "pbtxt", "sexp", "bencode"},
-    "config": {"crontab", "fstab", "ldif", "desktop", "systemd", "sshconfig", "dns", "reg", "xresources", "dockerfile", "pkgconfig", "wireguard", "robots"},
-    "telemetry": {"prometheus", "pcap", "logfmt", "influx", "statsd", "graphite", "cef", "ltsv", "pcapng"},
-    "chemistry": {"sdf", "xyz", "mol2", "cml"},
+    "serialization": {"cbor", "msgpack", "bson", "pbtxt", "sexp", "bencode", "edn", "gml", "ntriples"},
+    "config": {"crontab", "fstab", "ldif", "desktop", "systemd", "sshconfig", "dns", "reg", "xresources", "dockerfile", "pkgconfig", "wireguard", "robots", "hcl", "nginx", "apacheconf", "gitconfig", "makefile", "netrc", "resolv", "sysctl"},
+    "telemetry": {"prometheus", "pcap", "logfmt", "influx", "statsd", "graphite", "cef", "ltsv", "pcapng", "leef"},
+    "chemistry": {"sdf", "xyz", "mol2", "cml", "smiles"},
     "games": {"pgn", "sgf"},
     "webarchive": {"mhtml", "warc"},
-    "crypto": {"pem", "der", "jwt"},
+    "crypto": {"pem", "der", "jwt", "sshpubkey", "knownhosts"},
     "playlist": {"m3u", "pls", "xspf", "cue"},
 }
 
@@ -97,20 +97,20 @@ ENGINE_BY_GROUP: dict[str, str] = {
     ),
     "subtitle": "Python standard library",
     "geospatial": "Python standard library (xml.etree / json)",
-    "structured": "Python standard library (xml.etree / json / config and localization parsers)",
-    "bio": "Python standard library (sequence, feature, alignment, PHYLIP and WIG parsers)",
+    "structured": "Python standard library (xml.etree / json / config, control-file and localization parsers)",
+    "bio": "Python standard library (sequence, feature, alignment, PHYLIP, WIG, NEXUS and mmCIF parsers)",
     "markup": "Python standard library (lightweight markup, roff, RDoc and POD parsers)",
-    "ops": "Python standard library (log, host, W3C, NetFlow and Nmap parsers)",
+    "ops": "Python standard library (log, host, W3C, NetFlow, Nmap, Zeek and Snort parsers)",
     "ml": "Python standard library (dataset and NumPy array parsers)",
     "mesh": "Python standard library (plain-text 3D mesh and G-code parsers)",
     "citation": "Python standard library (BibTeX and RIS parsers)",
-    "serialization": "Python standard library (CBOR, MessagePack, BSON, pbtxt, S-expression and bencode codecs)",
-    "config": "Python standard library (configuration, registry, Xresources, Dockerfile, pkg-config, WireGuard, robots and DNS zone parsers)",
-    "telemetry": "Python standard library (Prometheus, StatsD, Graphite, logfmt, LTSV, CEF, InfluxDB and PCAP/PCAPNG parsers)",
-    "chemistry": "Python standard library (MDL V2000, XYZ, MOL2 and CML structure parsers)",
+    "serialization": "Python standard library (CBOR, MessagePack, BSON, pbtxt, S-expression, bencode, EDN, GML and N-Triples codecs)",
+    "config": "Python standard library (configuration, registry, Xresources, Dockerfile, pkg-config, WireGuard, robots, HCL, nginx, Apache, gitconfig, Makefile, netrc, resolv.conf, sysctl and DNS zone parsers)",
+    "telemetry": "Python standard library (Prometheus, StatsD, Graphite, logfmt, LTSV, CEF, LEEF, InfluxDB and PCAP/PCAPNG parsers)",
+    "chemistry": "Python standard library (MDL V2000, XYZ, MOL2, CML and SMILES structure parsers)",
     "games": "Python standard library (chess PGN and Go SGF parsers)",
     "webarchive": "Python standard library (MIME and WARC archive parsers)",
-    "crypto": "Python standard library (PEM, DER and JWT container codecs)",
+    "crypto": "Python standard library (PEM, DER, JWT, OpenSSH public key and known_hosts codecs)",
     "playlist": "Python standard library (playlist and cue-sheet parsers)",
 }
 
@@ -282,14 +282,36 @@ def sniff(path: str | Path) -> str | None:
         return "vcf"
     if text_head.startswith(b"-----BEGIN "):
         return "pem"
+    if re.search(
+        rb"(?m)^(?:@(?:cert-authority|revoked)\s+)?"
+        rb"(?:\|1\|[A-Za-z0-9+/=]+\|[A-Za-z0-9+/=]+|"
+        rb"\[?[A-Za-z0-9_.*:-]+\]?(?::\d+)?(?:,\[?[A-Za-z0-9_.*:-]+\]?(?::\d+)?)*)"
+        rb"\s+(?:ssh-(?:rsa|dss|ed25519)|ecdsa-sha2-nistp(?:256|384|521)|"
+        rb"sk-(?:ssh-ed25519|ecdsa-sha2-nistp256)@openssh\.com)\s+[A-Za-z0-9+/=]{20,}",
+        head,
+    ):
+        return "knownhosts"
+    if re.search(
+        rb"(?m)^(?:\S.*?\s+)?(?:ssh-(?:rsa|dss|ed25519)|"
+        rb"ecdsa-sha2-nistp(?:256|384|521)|"
+        rb"sk-(?:ssh-ed25519|ecdsa-sha2-nistp256)@openssh\.com)\s+[A-Za-z0-9+/=]{20,}",
+        head,
+    ):
+        return "sshpubkey"
     if text_head.startswith(b"#EXTM3U"):
         return "m3u"
+    if text_head.startswith(b"#NEXUS"):
+        return "nexus"
+    if text_head.startswith(b"LEEF:"):
+        return "leef"
     if text_head.startswith(b"[PLAYLIST]"):
         return "pls"
     if _looks_like_jwt(head):
         return "jwt"
     if text_head.startswith(b"SPDXVERSION:"):
         return "spdx"
+    if re.search(rb"(?m)^#separator\s+", head) and re.search(rb"(?m)^#fields\s+", head):
+        return "zeek"
     if re.search(rb"(?im)^#Fields:\s*\S+", head):
         return "w3clog"
     if re.search(rb'(?m)^msgid\s+"', head) and re.search(
@@ -352,6 +374,8 @@ def sniff(path: str | Path) -> str | None:
     ):
         if compact_head.startswith(token):
             return "wkt"
+    if re.match(rb"(?i)^\s*graph\s*\[", head):
+        return "gml"
     # Mermaid must be checked before DOT: "graph TD" also starts with GRAPH.
     if text_head.startswith(
         (
@@ -384,6 +408,10 @@ def sniff(path: str | Path) -> str | None:
         return "genbank"
     if re.search(rb"^(?:ATOM  |HETATM)", head, re.MULTILINE):
         return "pdb"
+    if re.search(rb"(?m)^data_\S+", head) and re.search(
+        rb"(?m)^_(?:atom_site|entry|struct|cell|entity)\.\S+", head
+    ):
+        return "mmcif"
     if first_line.startswith((b"@HD", b"@SQ", b"@RG", b"@PG", b"@CO")):
         return "sam"
     for sam_line in head.split(b"\n")[:3]:
@@ -449,6 +477,11 @@ def sniff(path: str | Path) -> str | None:
         head,
     ):
         return "errorlog"
+    if re.match(
+        rb"^\d{2}/\d{2}-\d{2}:\d{2}:\d{2}(?:\.\d+)?\s+\[\*\*\]\s+\[\d+:\d+:\d+\]",
+        head,
+    ):
+        return "snort"
     # Chemistry structures (MDL V2000).
     if b"M  END" in head[:2000].upper() or (
         b"V2000" in head[:400].upper() and b"$$$$" in head[:4000]
@@ -480,10 +513,12 @@ def sniff(path: str | Path) -> str | None:
     if b"# HELP " in upper_head or b"# TYPE " in upper_head:
         return "prometheus"
     if re.match(
-        rb"^[A-Za-z_:][A-Za-z0-9_:]*(?:\{[^}\n]*\})?\s+[+-]?(?:\d+(?:\.\d+)?|NaN|Inf)\b",
+        rb"^[A-Za-z_:][A-Za-z0-9_:]*(?:\{[^}\n]*\})?\s+[+-]?(?:\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|NaN|Inf)(?:\s|$)",
         head.lstrip(),
     ):
         return "prometheus"
+    if re.match(rb"^\s*(?:\{\s*:|\[\s*:|#\{|:[A-Za-z])", head):
+        return "edn"
     # Newick phylogenetic trees.
     stripped_head = head.lstrip()
     if (
@@ -570,6 +605,68 @@ def sniff(path: str | Path) -> str | None:
         break
     if re.match(rb"^(?:N\d+\s*)?[GMT]\d+(?:\.\d+)?\b", gcode_first):
         return "gcode"
+    # Developer and system configuration dialects: HCL, nginx, Apache,
+    # gitconfig, Makefiles, Debian control, netrc, resolv.conf and sysctl.
+    if re.search(
+        rb"(?m)^\s*(?:resource|variable|provider|module|terraform|locals|output|data|backend|dynamic)\b[^\n]*\{",
+        head,
+    ):
+        return "hcl"
+    if re.search(rb"(?m)^\s*(?:events|http|stream)\s*\{", head) or (
+        re.search(rb"(?m)^\s*(?:server|location|upstream|http|events|stream)\b[^{}\n]*\{", head)
+        and re.search(
+            rb"(?m)^\s*(?:listen|server_name|proxy_pass|root|index|return|worker_processes)\s+[^;\n]+;",
+            head,
+        )
+    ):
+        return "nginx"
+    apache_hits = re.findall(
+        rb"(?m)^\s*(?:LoadModule|ServerRoot|DocumentRoot|Listen|ServerName|ErrorLog|CustomLog|DirectoryIndex|AllowOverride|Require|ProxyPass)\s+\S+",
+        head,
+    )
+    if re.search(
+        rb"(?m)^\s*<(?:VirtualHost|Directory|IfModule|Location|Files|Proxy)\b[^>]*>", head
+    ) or len(apache_hits) >= 2:
+        return "apacheconf"
+    if re.search(
+        rb'(?m)^\s*\[(?:core|remote|branch|user|alias|url|color|credential|http|https|merge|pull|push|include|submodule|diff|log|status|commit|tag|gpg|init|pack|receive|sendemail|advice|safe|protocol|filter|rerere|worktree|maintenance|gc|index|apply|checkout|clone|fetch|format|help|i18n|man|notes|sequence|showbranch|splitindex|transfer|uploadpack)(?:\s+"[^"]*")?\]\s*$',
+        head,
+    ):
+        return "gitconfig"
+    if re.search(rb"(?m)^\.PHONY\s*:", head) or (
+        re.search(rb"(?m)^[A-Za-z0-9_./%$-]+(?:\s+[A-Za-z0-9_./%$-]+)*:\s*(?:\S.*)?$", head)
+        and re.search(rb"(?m)^\t\S", head)
+    ):
+        return "makefile"
+    deb_fields = set(
+        re.findall(
+            rb"(?m)^(Package|Source|Version|Architecture|Maintainer|Description|Depends|Section|Priority|Standards-Version|Homepage):",
+            head,
+        )
+    )
+    if len(deb_fields) >= 2 and deb_fields & {b"Package", b"Source"}:
+        return "debcontrol"
+    if re.search(rb"(?m)^\s*machine\s+\S+", head) and re.search(
+        rb"(?m)^\s*(?:login|password|account)\s+\S+", head
+    ):
+        return "netrc"
+    if re.search(rb"(?m)^\s*nameserver\s+\S+", head) and all(
+        not line.strip()
+        or line.strip().startswith((b"#", b";"))
+        or re.match(rb"^\s*(?:nameserver|search|domain|options|sortlist)\b", line)
+        for line in head.split(b"\n")[:10]
+    ):
+        return "resolv"
+    sysctl_lines = [
+        line.strip()
+        for line in head.split(b"\n")
+        if line.strip() and not line.strip().startswith((b"#", b";"))
+    ][:6]
+    if len(sysctl_lines) >= 2 and all(
+        re.match(rb"^-?[A-Za-z0-9_]+\.[A-Za-z0-9_.-]+\s*=", line)
+        for line in sysctl_lines
+    ):
+        return "sysctl"
     # Configuration dialects: robots.txt, Xresources, WireGuard, pkg-config,
     # Dockerfiles, systemd units, SSH client config and DNS zones.
     if re.search(rb"(?im)^\s*user-agent\s*:\s*\S", head) and re.search(
@@ -737,6 +834,42 @@ def sniff(path: str | Path) -> str | None:
         or re.match(rb"^i-?\d+e", head)
     ):
         return "bencode"
+    smiles_lines = [
+        line.strip()
+        for line in head.split(b"\n")
+        if line.strip() and not line.strip().startswith(b"#")
+    ][:5]
+    smiles_pattern = re.compile(
+        rb"^(?:[BCNOPSFI][A-Za-z0-9@+\-\[\]\(\)=#$:/\.%*]*|"
+        rb"Cl[A-Za-z0-9@+\-\[\]\(\)=#$:/\.%*]+|"
+        rb"Br[A-Za-z0-9@+\-\[\]\(\)=#$:/\.%*]+|"
+        rb"\[[^\]]+\][A-Za-z0-9@+\-\[\]\(\)=#$:/\.%*]*|"
+        rb"(?:c1|n1|o1|s1|b1|p1)[A-Za-z0-9@+\-\[\]\(\)=#$:/\.%*]*)"
+        rb"(?:\s+\S.*)?$"
+    )
+    if (
+        smiles_lines
+        and not head.lstrip().startswith((b"{", b"["))
+        and all(smiles_pattern.match(line) for line in smiles_lines)
+        and any(
+            re.search(rb"[\(\)=\[\]@#]", line.split(None, 1)[0])
+            for line in smiles_lines
+        )
+    ):
+        return "smiles"
+    nt_lines = [
+        line.strip()
+        for line in head.split(b"\n")
+        if line.strip() and not line.strip().startswith(b"#")
+    ][:5]
+    if nt_lines and all(
+        re.match(
+            rb"^(?:<[^>\s]+>|_:[A-Za-z0-9_.-]+)\s+<[^>\s]+>\s+.+\s+\.\s*$",
+            line,
+        )
+        for line in nt_lines
+    ):
+        return "ntriples"
     return None
 
 

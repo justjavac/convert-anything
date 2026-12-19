@@ -1586,3 +1586,749 @@ for _converter in (
     JsoncConverter(), PbtxtConverter(), SexpConverter(), BencodeConverter(),
 ):
     register(_converter)
+
+
+# -- shared helpers for EDN, GML and N-Triples ---------------------------
+
+def _ser_read(path: Path) -> str:
+    return path.read_text(encoding="utf-8-sig", errors="replace")
+
+
+def _ser_write(path: Path, text: str) -> None:
+    path.write_text(text, encoding="utf-8")
+
+
+def _ser_stringify(value: object) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, (dict, list)):
+        return json.dumps(value, ensure_ascii=False)
+    return str(value)
+
+
+def _ser_delimited(rows: list[dict[str, object]], delimiter: str) -> str:
+    import csv
+    import io
+
+    fields: list[str] = []
+    for row in rows:
+        for key in row:
+            if key not in fields:
+                fields.append(key)
+    fields = fields or ["value"]
+    buffer = io.StringIO(newline="")
+    writer = csv.DictWriter(buffer, fieldnames=fields, delimiter=delimiter)
+    writer.writeheader()
+    for row in rows:
+        writer.writerow({key: _ser_stringify(row.get(key, "")) for key in fields})
+    return buffer.getvalue().replace("\r\n", "\n")
+
+
+def _ser_rows_from_delimited(text: str, delimiter: str) -> list[dict[str, str]]:
+    import csv
+    import io
+
+    return list(csv.DictReader(io.StringIO(text), delimiter=delimiter))
+
+
+def _ser_as_rows(
+    value: object,
+    keys: tuple[str, ...] = ("records", "rows", "items", "entries", "triples"),
+) -> list[dict[str, object]]:
+    if isinstance(value, list):
+        return [row for row in value if isinstance(row, dict)]
+    if isinstance(value, dict):
+        for key in keys:
+            nested = value.get(key)
+            if isinstance(nested, list):
+                return [row for row in nested if isinstance(row, dict)]
+        return [value]
+    return [{"value": value}]
+
+
+# -- EDN (Extensible Data Notation) --------------------------------------
+
+_EDN_KEYWORD = re.compile(r":[A-Za-z0-9*+!\-_?$&=<>.]+(?:/[A-Za-z0-9*+!\-_?$&=<>.]+)?")
+
+
+def _edn_skip(text: str, position: int) -> int:
+    length = len(text)
+    while position < length:
+        char = text[position]
+        if char in " \t\r\n,":
+            position += 1
+            continue
+        if char == ";":
+            newline = text.find("\n", position)
+            position = length if newline < 0 else newline + 1
+            continue
+        break
+    return position
+
+
+def _edn_string(text: str, position: int) -> tuple[str, int]:
+    out: list[str] = []
+    length = len(text)
+    while position < length:
+        char = text[position]
+        if char == '"':
+            return "".join(out), position + 1
+        if char == "\\":
+            if position + 1 >= length:
+                raise ConversionFailed("unterminated EDN string escape")
+            nxt = text[position + 1]
+            mapping = {
+                "n": "\n", "t": "\t", "r": "\r", '"': '"', "\\": "\\",
+                "b": "\b", "f": "\f", "/": "/",
+            }
+            if nxt in mapping:
+                out.append(mapping[nxt])
+                position += 2
+                continue
+            if nxt == "u":
+                digits = text[position + 2:position + 6]
+                if len(digits) != 4 or not re.fullmatch(r"[0-9A-Fa-f]{4}", digits):
+                    raise ConversionFailed("invalid EDN unicode escape")
+                out.append(chr(int(digits, 16)))
+                position += 6
+                continue
+            raise ConversionFailed(f"invalid EDN escape: \\{nxt}")
+        out.append(char)
+        position += 1
+    raise ConversionFailed("unterminated EDN string")
+
+
+def _edn_value(text: str, position: int, depth: int) -> tuple[Any, int]:
+    if depth > _MAX_DEPTH:
+        raise ConversionFailed("EDN nesting too deep")
+    if position >= len(text):
+        raise ConversionFailed("unexpected end of EDN input")
+    char = text[position]
+    if char in "[(":
+        closing = "]" if char == "[" else ")"
+        items: list[Any] = []
+        position = _edn_skip(text, position + 1)
+        while True:
+            if position >= len(text):
+                raise ConversionFailed(f"unterminated EDN collection (expected {closing!r})")
+            if text[position] == closing:
+                return items, position + 1
+            item, position = _edn_value(text, position, depth + 1)
+            items.append(item)
+            position = _edn_skip(text, position)
+    if char == "{":
+        result: dict[str, Any] = {}
+        position = _edn_skip(text, position + 1)
+        while True:
+            if position >= len(text):
+                raise ConversionFailed("unterminated EDN map")
+            if text[position] == "}":
+                return result, position + 1
+            key, position = _edn_value(text, position, depth + 1)
+            key_text = _edn_key(key)
+            position = _edn_skip(text, position)
+            if position >= len(text) or text[position] == "}":
+                raise ConversionFailed("EDN map has an odd number of elements")
+            value, position = _edn_value(text, position, depth + 1)
+            if key_text in result:
+                raise ConversionFailed(f"duplicate EDN map key: {key_text!r}")
+            result[key_text] = value
+            position = _edn_skip(text, position)
+    if text.startswith("#{", position):
+        items = []
+        position = _edn_skip(text, position + 2)
+        while True:
+            if position >= len(text):
+                raise ConversionFailed("unterminated EDN set")
+            if text[position] == "}":
+                return {"$set": items}, position + 1
+            item, position = _edn_value(text, position, depth + 1)
+            items.append(item)
+            position = _edn_skip(text, position)
+    if text.startswith("#_", position):
+        _, position = _edn_value(text, _edn_skip(text, position + 2), depth + 1)
+        return _edn_value(text, _edn_skip(text, position), depth)
+    if char == "#":
+        match = re.match(r"#([A-Za-z][A-Za-z0-9_.-]*)", text[position:])
+        if not match:
+            raise ConversionFailed("invalid EDN dispatch form")
+        tag = match.group(1)
+        position = _edn_skip(text, position + match.end())
+        value, position = _edn_value(text, position, depth + 1)
+        return {"$tag": tag, "value": value}, position
+    if char == '"':
+        return _edn_string(text, position + 1)
+    if char == ":":
+        match = _EDN_KEYWORD.match(text, position)
+        if not match:
+            raise ConversionFailed("invalid EDN keyword")
+        return match.group(0), match.end()
+    match = re.match(r"[^\s,\[\]{}()\";]+", text[position:])
+    if not match:
+        raise ConversionFailed(f"invalid EDN token at position {position}")
+    token = match.group(0)
+    end = position + match.end()
+    if token == "nil":
+        return None, end
+    if token == "true":
+        return True, end
+    if token == "false":
+        return False, end
+    if token.startswith("\\"):
+        return token, end
+    if re.fullmatch(r"[+-]?\d+N?", token):
+        return int(token.rstrip("N")), end
+    if re.fullmatch(r"[+-]?(?:\d+\.\d*|\.\d+|\d+)(?:[eE][+-]?\d+)?M?", token) and any(
+        mark in token for mark in ".eEM"
+    ):
+        return float(token.rstrip("M")), end
+    return token, end
+
+
+def _edn_key(key: Any) -> str:
+    if isinstance(key, str):
+        return key
+    return _edn_write(key, 0)
+
+
+def _edn_write(value: Any, depth: int) -> str:
+    if depth > _MAX_DEPTH:
+        raise ConversionFailed("EDN nesting too deep")
+    if value is None:
+        return "nil"
+    if value is True:
+        return "true"
+    if value is False:
+        return "false"
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, float):
+        if math.isnan(value) or math.isinf(value):
+            raise ConversionFailed("EDN cannot represent NaN or Infinity")
+        return repr(value)
+    if isinstance(value, str):
+        if _EDN_KEYWORD.fullmatch(value):
+            return value
+        return json.dumps(value, ensure_ascii=False)
+    if isinstance(value, list):
+        return "[" + " ".join(_edn_write(item, depth + 1) for item in value) + "]"
+    if isinstance(value, dict):
+        keys = list(value.keys())
+        if keys == ["$set"] and isinstance(value["$set"], list):
+            return "#{" + " ".join(_edn_write(item, depth + 1) for item in value["$set"]) + "}"
+        if set(keys) == {"$tag", "value"} and isinstance(value["$tag"], str):
+            return f"#{value['$tag']} {_edn_write(value['value'], depth + 1)}"
+        if keys == ["$forms"] and isinstance(value["$forms"], list):
+            return "\n".join(_edn_write(item, depth + 1) for item in value["$forms"])
+        parts: list[str] = []
+        for key, item in value.items():
+            key_text = _edn_write(str(key), depth + 1)
+            parts.append(f"{key_text} {_edn_write(item, depth + 1)}")
+        return "{" + " ".join(parts) + "}"
+    raise ConversionFailed(f"EDN cannot represent value type: {type(value).__name__}")
+
+
+def _parse_edn(text: str) -> Any:
+    position = _edn_skip(text, 0)
+    values: list[Any] = []
+    while position < len(text):
+        value, position = _edn_value(text, position, 0)
+        values.append(value)
+        position = _edn_skip(text, position)
+    if not values:
+        raise ConversionFailed("no EDN values found")
+    return values[0] if len(values) == 1 else {"$forms": values}
+
+
+class EdnConverter(Converter):
+    name = "edn-convert"
+    sources = frozenset({"edn", "json"})
+    targets = frozenset({"edn", "json"})
+    cost = 3
+    note = "Convert EDN (Extensible Data Notation) to/from JSON"
+    pairs = frozenset({("edn", "json"), ("json", "edn")})
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "edn":
+            value = _parse_edn(_ser_read(source))
+        elif src == "json":
+            try:
+                value = json.loads(_ser_read(source))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            raise ConversionFailed(f"unsupported source format: {src}")
+        if dst == "json":
+            _ser_write(target, json.dumps(value, ensure_ascii=False, indent=2) + "\n")
+        elif dst == "edn":
+            _ser_write(target, _edn_write(value, 0) + "\n")
+        else:
+            raise ConversionFailed(f"unsupported target format: {dst}")
+
+
+# -- GML (Graph Modeling Language) ---------------------------------------
+
+def _gml_tokens(text: str) -> list[tuple[str, Any]]:
+    tokens: list[tuple[str, Any]] = []
+    index = 0
+    length = len(text)
+    while index < length:
+        char = text[index]
+        if char in " \t\r\n":
+            index += 1
+            continue
+        if char == "#":
+            newline = text.find("\n", index)
+            index = length if newline < 0 else newline + 1
+            continue
+        if char in "[]":
+            tokens.append((char, char))
+            index += 1
+            continue
+        if char == '"':
+            index += 1
+            buffer: list[str] = []
+            while index < length and text[index] != '"':
+                if text[index] == "\\" and index + 1 < length:
+                    nxt = text[index + 1]
+                    buffer.append({"n": "\n", "t": "\t", "r": "\r"}.get(nxt, nxt))
+                    index += 2
+                else:
+                    buffer.append(text[index])
+                    index += 1
+            if index >= length:
+                raise ConversionFailed("unterminated string in GML")
+            index += 1
+            tokens.append(("string", "".join(buffer)))
+            continue
+        start = index
+        while index < length and text[index] not in ' \t\r\n[]"#':
+            index += 1
+        word = text[start:index]
+        if re.fullmatch(r"[+-]?\d+", word):
+            tokens.append(("int", int(word)))
+        elif re.fullmatch(r"[+-]?(?:\d+\.\d*|\.\d+)(?:[eE][+-]?\d+)?", word):
+            tokens.append(("float", float(word)))
+        else:
+            tokens.append(("word", word))
+    return tokens
+
+
+def _parse_gml(text: str) -> dict[str, object]:
+    tokens = _gml_tokens(text)
+    position = 0
+
+    def parse_pairs(depth: int, stop_bracket: bool) -> list[tuple[str, Any]]:
+        nonlocal position
+        if depth > _MAX_DEPTH:
+            raise ConversionFailed("GML nesting too deep")
+        pairs: list[tuple[str, Any]] = []
+        while position < len(tokens):
+            kind, value = tokens[position]
+            if kind == "]":
+                if stop_bracket:
+                    position += 1
+                    return pairs
+                raise ConversionFailed("unexpected ']' in GML")
+            if kind not in {"word", "string"}:
+                raise ConversionFailed(f"expected GML key, found {value!r}")
+            key = str(value)
+            position += 1
+            if position >= len(tokens):
+                raise ConversionFailed(f"GML key {key!r} is missing a value")
+            next_kind, next_value = tokens[position]
+            if next_kind == "[":
+                position += 1
+                pairs.append((key, parse_pairs(depth + 1, True)))
+            elif next_kind in {"word", "string", "int", "float"}:
+                position += 1
+                pairs.append((key, next_value))
+            else:
+                raise ConversionFailed(f"invalid GML value for key {key!r}")
+        if stop_bracket:
+            raise ConversionFailed("unterminated GML block")
+        return pairs
+
+    pairs = parse_pairs(0, False)
+    if not pairs:
+        raise ConversionFailed("no GML content found")
+
+    def block_value(raw_pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        result: dict[str, Any] = {}
+        repeated: set[str] = set()
+        for key, value in raw_pairs:
+            converted = block_value(value) if isinstance(value, list) else value
+            if key in result:
+                if key not in repeated:
+                    result[key] = [result[key]]
+                    repeated.add(key)
+                result[key].append(converted)
+            else:
+                result[key] = converted
+        return result
+
+    doc: dict[str, Any] = {}
+    graph = None
+    for key, value in pairs:
+        if key.lower() == "graph" and isinstance(value, list):
+            graph = block_value(value)
+        else:
+            doc[key.lower()] = value
+    if graph is None:
+        raise ConversionFailed("GML document has no graph block")
+    doc["graph"] = graph
+    return doc
+
+
+def _gml_value(value: Any) -> str:
+    if isinstance(value, bool):
+        return "1" if value else "0"
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, float):
+        if math.isnan(value) or math.isinf(value):
+            raise ConversionFailed("GML cannot represent NaN or Infinity")
+        return repr(value)
+    if isinstance(value, str):
+        escaped = (
+            value.replace("\\", "\\\\")
+            .replace('"', '\\"')
+            .replace("\n", "\\n")
+            .replace("\r", "\\r")
+        )
+        return f'"{escaped}"'
+    raise ConversionFailed(f"GML cannot represent value type: {type(value).__name__}")
+
+
+def _gml_lines(key: str, value: Any, level: int) -> list[str]:
+    pad = "  " * level
+    if isinstance(value, dict):
+        lines = [f"{pad}{key} ["]
+        for child_key, child_value in value.items():
+            lines.extend(_gml_lines(str(child_key), child_value, level + 1))
+        lines.append(f"{pad}]")
+        return lines
+    if isinstance(value, list):
+        lines = []
+        for item in value:
+            lines.extend(_gml_lines(key, item, level))
+        return lines
+    return [f"{pad}{key} {_gml_value(value)}"]
+
+
+def _gml_document(value: Any, depth: int = 0) -> dict[str, Any]:
+    if depth > _MAX_DEPTH:
+        raise ConversionFailed("GML JSON nesting too deep")
+    if not isinstance(value, dict):
+        raise ConversionFailed("GML JSON must be an object")
+    graph = value.get("graph")
+    if graph is None:
+        if "node" in value or "edge" in value:
+            graph = value
+            extras: dict[str, Any] = {}
+        else:
+            raise ConversionFailed("GML JSON must contain a graph object")
+    else:
+        extras = {key: item for key, item in value.items() if key != "graph"}
+    if not isinstance(graph, dict) or not graph:
+        raise ConversionFailed("GML graph must be a non-empty object")
+
+    def check(item: Any, level: int) -> Any:
+        if level > _MAX_DEPTH:
+            raise ConversionFailed("GML JSON nesting too deep")
+        if item is None or isinstance(item, (bool, int, float, str)):
+            if isinstance(item, float) and (math.isnan(item) or math.isinf(item)):
+                raise ConversionFailed("GML cannot represent NaN or Infinity")
+            return item
+        if isinstance(item, list):
+            return [check(child, level + 1) for child in item]
+        if isinstance(item, dict):
+            return {str(key): check(child, level + 1) for key, child in item.items()}
+        raise ConversionFailed(f"GML cannot represent value type: {type(item).__name__}")
+
+    result: dict[str, Any] = {str(key): check(item, depth + 1) for key, item in extras.items()}
+    result["graph"] = {str(key): check(item, depth + 1) for key, item in graph.items()}
+    return result
+
+
+def _write_gml(doc: dict[str, Any]) -> str:
+    lines: list[str] = []
+    for key, value in doc.items():
+        if key == "graph":
+            continue
+        lines.extend(_gml_lines(str(key), value, 0))
+    lines.append("graph [")
+    for key, value in doc["graph"].items():
+        lines.extend(_gml_lines(str(key), value, 1))
+    lines.append("]")
+    return "\n".join(lines) + "\n"
+
+
+class GmlConverter(Converter):
+    name = "gml-convert"
+    sources = frozenset({"gml", "json"})
+    targets = frozenset({"gml", "json"})
+    cost = 3
+    note = "Convert Graph Modeling Language (GML) graphs to/from JSON"
+    pairs = frozenset({("gml", "json"), ("json", "gml")})
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "gml":
+            doc = _parse_gml(_ser_read(source))
+        elif src == "json":
+            try:
+                doc = _gml_document(json.loads(_ser_read(source)))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            raise ConversionFailed(f"unsupported source format: {src}")
+        if dst == "json":
+            _ser_write(target, json.dumps(doc, ensure_ascii=False, indent=2) + "\n")
+        elif dst == "gml":
+            _ser_write(target, _write_gml(doc))
+        else:
+            raise ConversionFailed(f"unsupported target format: {dst}")
+
+
+# -- RDF N-Triples -------------------------------------------------------
+
+def _nt_unescape(text: str) -> str:
+    def replace(match: re.Match[str]) -> str:
+        token = match.group(1)
+        mapping = {"t": "\t", "n": "\n", "r": "\r", '"': '"', "\\": "\\"}
+        if token in mapping:
+            return mapping[token]
+        if token.startswith("u") and len(token) == 5:
+            return chr(int(token[1:], 16))
+        if token.startswith("U") and len(token) == 9:
+            return chr(int(token[1:], 16))
+        raise ConversionFailed(f"invalid N-Triples escape: \\{token}")
+
+    return re.sub(r"\\(u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}|.)", replace, text)
+
+
+def _nt_escape(text: str) -> str:
+    out: list[str] = []
+    for char in text:
+        if char == "\\":
+            out.append("\\\\")
+        elif char == '"':
+            out.append('\\"')
+        elif char == "\n":
+            out.append("\\n")
+        elif char == "\r":
+            out.append("\\r")
+        elif char == "\t":
+            out.append("\\t")
+        elif ord(char) < 32:
+            out.append(f"\\u{ord(char):04x}")
+        else:
+            out.append(char)
+    return "".join(out)
+
+
+def _nt_parse_term(text: str, allow_literal: bool) -> tuple[dict[str, str], str]:
+    if text.startswith("<"):
+        end = text.find(">")
+        if end < 0:
+            raise ConversionFailed("unterminated N-Triples IRI")
+        iri = text[1:end]
+        if not iri or any(char.isspace() for char in iri):
+            raise ConversionFailed(f"invalid N-Triples IRI: {iri!r}")
+        return {"kind": "iri", "value": iri, "language": "", "datatype": ""}, text[end + 1:]
+    if text.startswith("_:"):
+        match = re.match(r"_:[A-Za-z0-9_.-]+", text)
+        if not match:
+            raise ConversionFailed("invalid N-Triples blank node")
+        return {"kind": "bnode", "value": match.group(0), "language": "", "datatype": ""}, text[match.end():]
+    if allow_literal and text.startswith('"'):
+        position = 1
+        raw: list[str] = []
+        length = len(text)
+        while position < length:
+            char = text[position]
+            if char == "\\":
+                if position + 1 >= length:
+                    raise ConversionFailed("unterminated N-Triples escape")
+                raw.append(char)
+                raw.append(text[position + 1])
+                position += 2
+                continue
+            if char == '"':
+                position += 1
+                break
+            raw.append(char)
+            position += 1
+        else:
+            raise ConversionFailed("unterminated N-Triples literal")
+        value = _nt_unescape("".join(raw))
+        language = ""
+        datatype = ""
+        if position < length and text[position] == "@":
+            match = re.match(r"@([A-Za-z]+(?:-[A-Za-z0-9]+)*)", text[position:])
+            if not match:
+                raise ConversionFailed("invalid N-Triples language tag")
+            language = match.group(1)
+            position += match.end()
+        elif text.startswith("^^", position):
+            match = re.match(r"\^\^<([^>]*)>", text[position:])
+            if not match or not match.group(1):
+                raise ConversionFailed("invalid N-Triples datatype")
+            datatype = match.group(1)
+            position += match.end()
+        return {
+            "kind": "literal",
+            "value": value,
+            "language": language,
+            "datatype": datatype,
+        }, text[position:]
+    raise ConversionFailed(f"invalid N-Triples term: {text[:40]!r}")
+
+
+def _ntriples_row(
+    subject: dict[str, str], predicate: dict[str, str], obj: dict[str, str]
+) -> dict[str, object]:
+    return {
+        "subject": subject["value"],
+        "subject_type": subject["kind"],
+        "predicate": predicate["value"],
+        "object": obj["value"],
+        "object_type": obj["kind"],
+        "language": obj["language"],
+        "datatype": obj["datatype"],
+    }
+
+
+def _parse_ntriples(text: str) -> list[dict[str, object]]:
+    rows: list[dict[str, object]] = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        subject, rest = _nt_parse_term(line, allow_literal=False)
+        rest = rest.lstrip()
+        predicate, rest = _nt_parse_term(rest, allow_literal=False)
+        if predicate["kind"] != "iri":
+            raise ConversionFailed("N-Triples predicate must be an IRI")
+        rest = rest.lstrip()
+        obj, rest = _nt_parse_term(rest, allow_literal=True)
+        if rest.strip() != ".":
+            raise ConversionFailed(f"N-Triples statement must end with '.': {line[:60]!r}")
+        rows.append(_ntriples_row(subject, predicate, obj))
+        if len(rows) > 200_000:
+            raise ConversionFailed("N-Triples statement limit exceeded")
+    if not rows:
+        raise ConversionFailed("no N-Triples statements found")
+    return rows
+
+
+def _ntriples_rows(value: object) -> list[dict[str, object]]:
+    raw_rows = _ser_as_rows(value)
+    rows: list[dict[str, object]] = []
+    for item in raw_rows:
+        if not isinstance(item, dict):
+            raise ConversionFailed("N-Triples statement must be an object")
+        subject = _ser_stringify(item.get("subject", "")).strip()
+        subject_type = _ser_stringify(item.get("subject_type", "iri")).strip() or "iri"
+        predicate = _ser_stringify(item.get("predicate", "")).strip()
+        obj = _ser_stringify(item.get("object", ""))
+        object_type = _ser_stringify(item.get("object_type", "literal")).strip() or "literal"
+        language = _ser_stringify(item.get("language", "")).strip()
+        datatype = _ser_stringify(item.get("datatype", "")).strip()
+        if not subject or subject_type not in {"iri", "bnode"}:
+            raise ConversionFailed("N-Triples statement requires a valid subject")
+        if subject_type == "bnode" and not subject.startswith("_:"):
+            subject = "_:" + subject
+        if subject_type == "iri" and (subject.startswith("<") or any(char.isspace() for char in subject)):
+            raise ConversionFailed(f"invalid N-Triples subject IRI: {subject!r}")
+        if not predicate or any(char.isspace() for char in predicate):
+            raise ConversionFailed(f"invalid N-Triples predicate: {predicate!r}")
+        if object_type not in {"iri", "literal", "bnode"}:
+            raise ConversionFailed(f"invalid N-Triples object type: {object_type!r}")
+        if object_type == "bnode" and not obj.startswith("_:"):
+            obj = "_:" + obj
+        if object_type == "iri" and (not obj or any(char.isspace() for char in obj)):
+            raise ConversionFailed(f"invalid N-Triples object IRI: {obj!r}")
+        if object_type == "literal" and language and datatype:
+            raise ConversionFailed("N-Triples literal cannot have both a language tag and a datatype")
+        if language and not re.fullmatch(r"[A-Za-z]+(?:-[A-Za-z0-9]+)*", language):
+            raise ConversionFailed(f"invalid N-Triples language tag: {language!r}")
+        rows.append(
+            {
+                "subject": subject,
+                "subject_type": subject_type,
+                "predicate": predicate,
+                "object": obj,
+                "object_type": object_type,
+                "language": language,
+                "datatype": datatype,
+            }
+        )
+    if not rows:
+        raise ConversionFailed("no N-Triples statements to write")
+    return rows
+
+
+def _write_ntriples(rows: list[dict[str, object]]) -> str:
+    lines: list[str] = []
+    for row in rows:
+        subject = (
+            f"<{row['subject']}>"
+            if row["subject_type"] == "iri"
+            else str(row["subject"])
+        )
+        predicate = f"<{row['predicate']}>"
+        if row["object_type"] == "iri":
+            obj = f"<{row['object']}>"
+        elif row["object_type"] == "bnode":
+            obj = str(row["object"])
+        else:
+            obj = f'"{_nt_escape(str(row["object"]))}"'
+            if row["language"]:
+                obj += f"@{row['language']}"
+            elif row["datatype"]:
+                obj += f"^^<{row['datatype']}>"
+        lines.append(f"{subject} {predicate} {obj} .")
+    if not lines:
+        raise ConversionFailed("no N-Triples statements to write")
+    return "\n".join(lines) + "\n"
+
+
+class NtriplesConverter(Converter):
+    name = "ntriples-convert"
+    sources = frozenset({"ntriples", "json", "csv", "tsv"})
+    targets = frozenset({"ntriples", "json", "csv", "tsv"})
+    cost = 3
+    note = "Convert RDF N-Triples statements to/from JSON, CSV and TSV"
+    pairs = frozenset(
+        (source, target)
+        for source in ("ntriples", "json", "csv", "tsv")
+        for target in ("ntriples", "json", "csv", "tsv")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "ntriples":
+            rows = _parse_ntriples(_ser_read(source))
+        elif src == "json":
+            try:
+                rows = _ntriples_rows(json.loads(_ser_read(source)))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            rows = _ntriples_rows(
+                _ser_rows_from_delimited(_ser_read(source), "\t" if src == "tsv" else ",")
+            )
+        if dst == "ntriples":
+            _ser_write(target, _write_ntriples(rows))
+        elif dst == "json":
+            _ser_write(target, json.dumps(rows, ensure_ascii=False, indent=2) + "\n")
+        else:
+            _ser_write(target, _ser_delimited(rows, "\t" if dst == "tsv" else ","))
+
+
+for _converter in (EdnConverter(), GmlConverter(), NtriplesConverter()):
+    register(_converter)

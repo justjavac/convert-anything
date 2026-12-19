@@ -1,0 +1,1680 @@
+"""Developer and system configuration formats: HCL, nginx, Apache config,
+gitconfig, Makefiles, Debian control files, netrc, resolv.conf and sysctl.
+
+Every parser is structural and standard-library only. HCL, nginx, Apache,
+Makefile, netrc and resolv.conf convert to/from JSON; gitconfig, Debian
+control and sysctl also round-trip through CSV/TSV. Malformed input raises
+ConversionFailed instead of writing an empty or invalid file.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+from ..errors import ConversionFailed
+from .base import Converter, ConvertContext, register
+
+_MAX_ROWS = 200_000
+_MAX_DEPTH = 100
+
+
+def _read_text(path: Path) -> str:
+    return path.read_text(encoding="utf-8-sig", errors="replace")
+
+
+def _write_text(path: Path, text: str) -> None:
+    path.write_text(text, encoding="utf-8")
+
+
+def _stringify(value: object) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, (dict, list)):
+        return json.dumps(value, ensure_ascii=False)
+    return str(value)
+
+
+def _delimited(rows: list[dict[str, object]], delimiter: str) -> str:
+    import csv
+    import io
+
+    fields: list[str] = []
+    for row in rows:
+        for key in row:
+            if key not in fields:
+                fields.append(key)
+    fields = fields or ["value"]
+    buffer = io.StringIO(newline="")
+    writer = csv.DictWriter(buffer, fieldnames=fields, delimiter=delimiter)
+    writer.writeheader()
+    for row in rows:
+        writer.writerow({key: _stringify(row.get(key, "")) for key in fields})
+    return buffer.getvalue().replace("\r\n", "\n")
+
+
+def _from_delimited(text: str, delimiter: str) -> list[dict[str, str]]:
+    import csv
+    import io
+
+    return list(csv.DictReader(io.StringIO(text), delimiter=delimiter))
+
+
+def _as_rows(value: object, keys: tuple[str, ...] = ("records", "rows", "items", "entries")) -> list[dict[str, object]]:
+    if isinstance(value, list):
+        return [row for row in value if isinstance(row, dict)]
+    if isinstance(value, dict):
+        for key in keys:
+            nested = value.get(key)
+            if isinstance(nested, list):
+                return [row for row in nested if isinstance(row, dict)]
+        return [value]
+    return [{"value": value}]
+
+
+# -- HCL -----------------------------------------------------------------
+
+_HCL_IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_-]*")
+_HCL_NUMBER = re.compile(r"-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?")
+
+
+class _HclParser:
+    def __init__(self, text: str) -> None:
+        self.text = text
+        self.pos = 0
+        self.length = len(text)
+
+    def error(self, message: str) -> None:
+        raise ConversionFailed(f"HCL parse error at offset {self.pos}: {message}")
+
+    def skip(self, newlines: bool = True) -> None:
+        while self.pos < self.length:
+            char = self.text[self.pos]
+            if char in " \t\r" or (newlines and char == "\n"):
+                self.pos += 1
+            elif char == "#" or self.text.startswith("//", self.pos):
+                newline = self.text.find("\n", self.pos)
+                self.pos = self.length if newline < 0 else newline + 1
+            elif self.text.startswith("/*", self.pos):
+                end = self.text.find("*/", self.pos + 2)
+                if end < 0:
+                    self.error("unterminated block comment")
+                self.pos = end + 2
+            else:
+                break
+
+    def parse_string(self) -> str:
+        if self.pos >= self.length or self.text[self.pos] != '"':
+            self.error("expected string")
+        self.pos += 1
+        out: list[str] = []
+        while self.pos < self.length:
+            char = self.text[self.pos]
+            if char == '"':
+                self.pos += 1
+                return "".join(out)
+            if char == "\\":
+                if self.pos + 1 >= self.length:
+                    self.error("unterminated string escape")
+                nxt = self.text[self.pos + 1]
+                mapping = {"n": "\n", "r": "\r", "t": "\t", '"': '"', "\\": "\\"}
+                if nxt in mapping:
+                    out.append(mapping[nxt])
+                    self.pos += 2
+                elif nxt in {"u", "U"}:
+                    width = 4 if nxt == "u" else 8
+                    digits = self.text[self.pos + 2:self.pos + 2 + width]
+                    if len(digits) != width or not re.fullmatch(r"[0-9A-Fa-f]+", digits):
+                        self.error("invalid unicode escape")
+                    out.append(chr(int(digits, 16)))
+                    self.pos += 2 + width
+                else:
+                    out.append(nxt)
+                    self.pos += 2
+            elif char == "\n":
+                self.error("newline in string literal")
+            else:
+                out.append(char)
+                self.pos += 1
+        self.error("unterminated string")
+        return ""
+
+    def parse_heredoc(self) -> str:
+        self.pos += 2
+        indented = False
+        if self.pos < self.length and self.text[self.pos] == "-":
+            indented = True
+            self.pos += 1
+        match = _HCL_IDENT.match(self.text, self.pos)
+        if not match:
+            self.error("invalid heredoc marker")
+        marker = match.group(0)
+        self.pos = match.end()
+        newline = self.text.find("\n", self.pos)
+        if newline < 0:
+            self.error("unterminated heredoc")
+        if self.text[self.pos:newline].strip():
+            self.error("unexpected text after heredoc marker")
+        self.pos = newline + 1
+        lines: list[str] = []
+        while True:
+            if self.pos >= self.length:
+                self.error("unterminated heredoc")
+            newline = self.text.find("\n", self.pos)
+            if newline < 0:
+                line = self.text[self.pos:]
+                self.pos = self.length
+            else:
+                line = self.text[self.pos:newline]
+                self.pos = newline + 1
+            if line.strip() == marker:
+                break
+            lines.append(line)
+        if indented:
+            non_empty = [line for line in lines if line.strip()]
+            if non_empty:
+                strip = min(len(line) - len(line.lstrip()) for line in non_empty)
+                lines = [line[strip:] if line.strip() else line for line in lines]
+        return "\n".join(lines) + ("\n" if lines else "")
+
+    def parse_raw_expression(self) -> str:
+        start = self.pos
+        depth = 0
+        quote: str | None = None
+        while self.pos < self.length:
+            char = self.text[self.pos]
+            if quote:
+                if char == "\\":
+                    self.pos += 2
+                    continue
+                if char == quote:
+                    quote = None
+                self.pos += 1
+                continue
+            if char in "\"'":
+                quote = char
+                self.pos += 1
+                continue
+            if char in "([{":
+                depth += 1
+                self.pos += 1
+                continue
+            if char in ")]}":
+                if depth == 0:
+                    break
+                depth -= 1
+                self.pos += 1
+                continue
+            if depth == 0 and (
+                char in "\n,;"
+                or char == "#"
+                or self.text.startswith("//", self.pos)
+                or self.text.startswith("/*", self.pos)
+            ):
+                break
+            self.pos += 1
+        raw = self.text[start:self.pos].strip()
+        if not raw:
+            self.error("empty expression")
+        return raw
+
+    def parse_value(self) -> object:
+        self.skip()
+        if self.pos >= self.length:
+            self.error("missing value")
+        char = self.text[self.pos]
+        if char == '"':
+            return self.parse_string()
+        if self.text.startswith("<<", self.pos):
+            return self.parse_heredoc()
+        if char == "[":
+            return self.parse_list()
+        if char == "{":
+            return self.parse_object()
+        number = _HCL_NUMBER.match(self.text, self.pos)
+        if number:
+            end = number.end()
+            if end >= self.length or self.text[end] in " \t\r\n,]}":
+                self.pos = end
+                raw = number.group(0)
+                return float(raw) if any(mark in raw for mark in ".eE") else int(raw)
+        raw = self.parse_raw_expression()
+        if raw == "true":
+            return True
+        if raw == "false":
+            return False
+        if raw == "null":
+            return None
+        return raw
+
+    def parse_list(self) -> list[object]:
+        self.pos += 1
+        items: list[object] = []
+        while True:
+            self.skip()
+            if self.pos >= self.length:
+                self.error("unterminated list")
+            if self.text[self.pos] == "]":
+                self.pos += 1
+                return items
+            items.append(self.parse_value())
+            self.skip()
+            if self.pos < self.length and self.text[self.pos] == ",":
+                self.pos += 1
+
+    def parse_object(self) -> dict[str, object]:
+        self.pos += 1
+        result: dict[str, object] = {}
+        while True:
+            self.skip()
+            if self.pos >= self.length:
+                self.error("unterminated object")
+            if self.text[self.pos] == "}":
+                self.pos += 1
+                return result
+            if self.text[self.pos] == '"':
+                key = self.parse_string()
+            else:
+                match = _HCL_IDENT.match(self.text, self.pos)
+                if not match:
+                    self.error("expected object key")
+                key = match.group(0)
+                self.pos = match.end()
+            self.skip(newlines=False)
+            if self.pos >= self.length or self.text[self.pos] not in "=:":
+                self.error("expected '=' or ':' in object")
+            self.pos += 1
+            if key in result:
+                self.error(f"duplicate object key {key!r}")
+            result[key] = self.parse_value()
+            self.skip()
+            if self.pos < self.length and self.text[self.pos] == ",":
+                self.pos += 1
+
+    def parse_body(self, closing: str | None = None, depth: int = 0) -> dict[str, object]:
+        if depth > _MAX_DEPTH:
+            self.error("nesting too deep")
+        attributes: dict[str, object] = {}
+        blocks: list[dict[str, object]] = []
+        while True:
+            self.skip()
+            if self.pos >= self.length:
+                if closing is not None:
+                    self.error(f"missing closing {closing!r}")
+                break
+            char = self.text[self.pos]
+            if closing is not None and char == closing:
+                self.pos += 1
+                break
+            if char == "}":
+                self.error("unexpected '}'")
+            match = _HCL_IDENT.match(self.text, self.pos)
+            if not match:
+                self.error(f"expected identifier, found {char!r}")
+            name = match.group(0)
+            self.pos = match.end()
+            self.skip(newlines=False)
+            if self.pos < self.length and self.text[self.pos] == "=":
+                self.pos += 1
+                if name in attributes:
+                    self.error(f"duplicate attribute {name!r}")
+                attributes[name] = self.parse_value()
+                continue
+            labels: list[str] = []
+            while True:
+                self.skip(newlines=False)
+                if self.pos >= self.length:
+                    self.error("unexpected end of input in block header")
+                char = self.text[self.pos]
+                if char == "{":
+                    self.pos += 1
+                    break
+                if char == '"':
+                    labels.append(self.parse_string())
+                    continue
+                label = _HCL_IDENT.match(self.text, self.pos)
+                if not label:
+                    self.error(f"invalid block label near {char!r}")
+                labels.append(label.group(0))
+                self.pos = label.end()
+            body = self.parse_body("}", depth + 1)
+            blocks.append({"type": name, "labels": labels, "body": body})
+            if len(blocks) > _MAX_ROWS:
+                self.error("block limit exceeded")
+        return {"attributes": attributes, "blocks": blocks}
+
+
+def _parse_hcl(text: str) -> dict[str, object]:
+    parser = _HclParser(text)
+    body = parser.parse_body()
+    if not body["attributes"] and not body["blocks"]:
+        raise ConversionFailed("no HCL content found")
+    return body
+
+
+def _hcl_document(value: object, depth: int = 0) -> dict[str, object]:
+    if depth > _MAX_DEPTH:
+        raise ConversionFailed("HCL JSON nesting too deep")
+    if not isinstance(value, dict):
+        raise ConversionFailed("HCL JSON must be an object")
+    if "attributes" in value or "blocks" in value:
+        raw_attributes = value.get("attributes", {})
+        raw_blocks = value.get("blocks", [])
+    else:
+        raw_attributes = value
+        raw_blocks = []
+    if not isinstance(raw_attributes, dict):
+        raise ConversionFailed("HCL attributes must be an object")
+    if not isinstance(raw_blocks, list):
+        raise ConversionFailed("HCL blocks must be a list")
+    attributes: dict[str, object] = {}
+    for name, item in raw_attributes.items():
+        if not _HCL_IDENT.fullmatch(str(name)):
+            raise ConversionFailed(f"invalid HCL attribute name: {name!r}")
+        attributes[str(name)] = _hcl_scalar(item, depth + 1)
+    blocks: list[dict[str, object]] = []
+    for block in raw_blocks:
+        if not isinstance(block, dict):
+            raise ConversionFailed("HCL block must be an object")
+        block_type = str(block.get("type", "")).strip()
+        if not _HCL_IDENT.fullmatch(block_type):
+            raise ConversionFailed(f"invalid HCL block type: {block_type!r}")
+        raw_labels = block.get("labels", [])
+        if not isinstance(raw_labels, list) or not all(isinstance(label, str) for label in raw_labels):
+            raise ConversionFailed("HCL block labels must be a list of strings")
+        blocks.append(
+            {
+                "type": block_type,
+                "labels": list(raw_labels),
+                "body": _hcl_document(block.get("body", {}), depth + 1),
+            }
+        )
+    return {"attributes": attributes, "blocks": blocks}
+
+
+def _hcl_scalar(value: object, depth: int) -> object:
+    if depth > _MAX_DEPTH:
+        raise ConversionFailed("HCL JSON nesting too deep")
+    if value is None or isinstance(value, (bool, int, float, str)):
+        if isinstance(value, float) and (value != value or value in (float("inf"), float("-inf"))):
+            raise ConversionFailed("HCL cannot represent NaN or Infinity")
+        return value
+    if isinstance(value, list):
+        return [_hcl_scalar(item, depth + 1) for item in value]
+    if isinstance(value, dict):
+        result: dict[str, object] = {}
+        for key, item in value.items():
+            if not _HCL_IDENT.fullmatch(str(key)):
+                raise ConversionFailed(f"invalid HCL object key: {key!r}")
+            result[str(key)] = _hcl_scalar(item, depth + 1)
+        return result
+    raise ConversionFailed(f"HCL cannot represent value type: {type(value).__name__}")
+
+
+def _hcl_key(name: str) -> str:
+    return name if _HCL_IDENT.fullmatch(name) else json.dumps(name, ensure_ascii=False)
+
+
+def _hcl_value(value: object) -> str:
+    if value is None:
+        return "null"
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, float):
+        if value != value or value in (float("inf"), float("-inf")):
+            raise ConversionFailed("HCL cannot represent NaN or Infinity")
+        return repr(value)
+    if isinstance(value, str):
+        return json.dumps(value, ensure_ascii=False)
+    if isinstance(value, list):
+        return "[" + ", ".join(_hcl_value(item) for item in value) + "]"
+    if isinstance(value, dict):
+        if not value:
+            return "{}"
+        parts = [f"{_hcl_key(str(key))} = {_hcl_value(item)}" for key, item in value.items()]
+        return "{ " + ", ".join(parts) + " }"
+    raise ConversionFailed(f"HCL cannot represent value type: {type(value).__name__}")
+
+
+def _hcl_lines(body: dict[str, object], level: int) -> list[str]:
+    lines: list[str] = []
+    pad = "  " * level
+    for name, value in body["attributes"].items():
+        lines.append(f"{pad}{_hcl_key(name)} = {_hcl_value(value)}")
+    for block in body["blocks"]:
+        labels = " ".join(json.dumps(label, ensure_ascii=False) for label in block["labels"])
+        header = block["type"] + (f" {labels}" if labels else "")
+        lines.append(f"{pad}{header} {{")
+        lines.extend(_hcl_lines(block["body"], level + 1))
+        lines.append(f"{pad}}}")
+    return lines
+
+
+def _write_hcl(doc: dict[str, object]) -> str:
+    lines = _hcl_lines(doc, 0)
+    if not lines:
+        raise ConversionFailed("no HCL content to write")
+    return "\n".join(lines) + "\n"
+
+
+class HclConverter(Converter):
+    name = "hcl-convert"
+    sources = frozenset({"hcl", "json"})
+    targets = frozenset({"hcl", "json"})
+    cost = 3
+    note = "Convert HCL/Terraform-style configuration to/from JSON"
+    pairs = frozenset({("hcl", "json"), ("json", "hcl")})
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "hcl":
+            doc = _parse_hcl(_read_text(source))
+        elif src == "json":
+            try:
+                doc = _hcl_document(json.loads(_read_text(source)))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            raise ConversionFailed(f"unsupported source format: {src}")
+        if dst == "json":
+            _write_text(target, json.dumps(doc, ensure_ascii=False, indent=2) + "\n")
+        elif dst == "hcl":
+            _write_text(target, _write_hcl(doc))
+        else:
+            raise ConversionFailed(f"unsupported target format: {dst}")
+
+
+# -- nginx / Apache directive trees --------------------------------------
+
+def _directive_document(value: object, label: str, depth: int = 0) -> dict[str, object]:
+    if depth > _MAX_DEPTH:
+        raise ConversionFailed(f"{label} nesting too deep")
+    if isinstance(value, dict):
+        raw = value.get("directives")
+        if raw is None and isinstance(value.get("block"), list):
+            raw = value["block"]
+    elif isinstance(value, list):
+        raw = value
+    else:
+        raise ConversionFailed(f"{label} JSON must be an object or a list of directives")
+    if not isinstance(raw, list) or not raw:
+        raise ConversionFailed(f"no {label} directives to write")
+    directives: list[dict[str, object]] = []
+    for node in raw:
+        if not isinstance(node, dict):
+            raise ConversionFailed(f"{label} directive must be an object")
+        name = str(node.get("name", "")).strip()
+        if not name or any(char in name for char in " \t\r\n{};"):
+            raise ConversionFailed(f"invalid {label} directive name: {name!r}")
+        raw_args = node.get("args", [])
+        if raw_args is None:
+            raw_args = []
+        if not isinstance(raw_args, list):
+            raise ConversionFailed(f"{label} directive args must be a list")
+        item: dict[str, object] = {"name": name, "args": [_stringify(arg) for arg in raw_args]}
+        block = node.get("block")
+        if block is not None:
+            item["block"] = _directive_document(block, label, depth + 1)["directives"]
+        directives.append(item)
+        if len(directives) > _MAX_ROWS:
+            raise ConversionFailed(f"{label} directive limit exceeded")
+    return {"directives": directives}
+
+
+# -- nginx ---------------------------------------------------------------
+
+def _nginx_tokens(text: str) -> list[tuple[str, str]]:
+    tokens: list[tuple[str, str]] = []
+    index = 0
+    length = len(text)
+    while index < length:
+        char = text[index]
+        if char in " \t\r\n":
+            index += 1
+            continue
+        if char == "#":
+            newline = text.find("\n", index)
+            index = length if newline < 0 else newline + 1
+            continue
+        if char in "{};":
+            tokens.append((char, char))
+            index += 1
+            continue
+        if char in "\"'":
+            quote = char
+            index += 1
+            buffer: list[str] = []
+            while index < length and text[index] != quote:
+                if text[index] == "\\" and index + 1 < length:
+                    nxt = text[index + 1]
+                    buffer.append({"n": "\n", "t": "\t", "r": "\r"}.get(nxt, nxt))
+                    index += 2
+                else:
+                    buffer.append(text[index])
+                    index += 1
+            if index >= length:
+                raise ConversionFailed("unterminated quoted string in nginx config")
+            index += 1
+            tokens.append(("word", "".join(buffer)))
+            continue
+        start = index
+        while index < length and text[index] not in " \t\r\n{};\"'":
+            index += 1
+        tokens.append(("word", text[start:index]))
+    return tokens
+
+
+def _parse_nginx(text: str) -> dict[str, object]:
+    tokens = _nginx_tokens(text)
+    position = 0
+
+    def parse_block(depth: int) -> list[dict[str, object]]:
+        nonlocal position
+        if depth > _MAX_DEPTH:
+            raise ConversionFailed("nginx config nesting too deep")
+        directives: list[dict[str, object]] = []
+        while position < len(tokens):
+            kind, value = tokens[position]
+            if kind == "}":
+                if depth == 0:
+                    raise ConversionFailed("unexpected '}' in nginx config")
+                position += 1
+                return directives
+            if kind in {";", "{"}:
+                raise ConversionFailed(f"unexpected {kind!r} in nginx config")
+            name = value
+            position += 1
+            args: list[str] = []
+            block: list[dict[str, object]] | None = None
+            while True:
+                if position >= len(tokens):
+                    raise ConversionFailed(f"nginx directive {name!r} is missing ';' or '{{'")
+                next_kind, next_value = tokens[position]
+                if next_kind == "word":
+                    args.append(next_value)
+                    position += 1
+                elif next_kind == ";":
+                    position += 1
+                    break
+                elif next_kind == "{":
+                    position += 1
+                    block = parse_block(depth + 1)
+                    if position < len(tokens) and tokens[position][0] == ";":
+                        position += 1
+                    break
+                else:
+                    raise ConversionFailed(f"unexpected '}}' in nginx directive {name!r}")
+            node: dict[str, object] = {"name": name, "args": args}
+            if block is not None:
+                node["block"] = block
+            directives.append(node)
+            if len(directives) > _MAX_ROWS:
+                raise ConversionFailed("nginx directive limit exceeded")
+        if depth != 0:
+            raise ConversionFailed("unterminated block in nginx config")
+        return directives
+
+    directives = parse_block(0)
+    if not directives:
+        raise ConversionFailed("no nginx directives found")
+    return {"directives": directives}
+
+
+def _nginx_arg(arg: str) -> str:
+    if arg and not any(char in arg for char in " \t\r\n;{}#\"'\\"):
+        return arg
+    return '"' + arg.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n") + '"'
+
+
+def _nginx_lines(directives: list[dict[str, object]], level: int) -> list[str]:
+    lines: list[str] = []
+    pad = "  " * level
+    for node in directives:
+        args = " ".join(_nginx_arg(str(arg)) for arg in node["args"])
+        head = str(node["name"]) + (f" {args}" if args else "")
+        if "block" in node:
+            lines.append(f"{pad}{head} {{")
+            lines.extend(_nginx_lines(node["block"], level + 1))
+            lines.append(f"{pad}}}")
+        else:
+            lines.append(f"{pad}{head};")
+    return lines
+
+
+def _write_nginx(doc: dict[str, object]) -> str:
+    lines = _nginx_lines(doc["directives"], 0)
+    if not lines:
+        raise ConversionFailed("no nginx directives to write")
+    return "\n".join(lines) + "\n"
+
+
+class NginxConverter(Converter):
+    name = "nginx-convert"
+    sources = frozenset({"nginx", "json"})
+    targets = frozenset({"nginx", "json"})
+    cost = 3
+    note = "Convert nginx configuration files to/from JSON directive trees"
+    pairs = frozenset({("nginx", "json"), ("json", "nginx")})
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "nginx":
+            doc = _parse_nginx(_read_text(source))
+        elif src == "json":
+            try:
+                doc = _directive_document(json.loads(_read_text(source)), "nginx")
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            raise ConversionFailed(f"unsupported source format: {src}")
+        if dst == "json":
+            _write_text(target, json.dumps(doc, ensure_ascii=False, indent=2) + "\n")
+        elif dst == "nginx":
+            _write_text(target, _write_nginx(doc))
+        else:
+            raise ConversionFailed(f"unsupported target format: {dst}")
+
+
+# -- Apache httpd.conf ---------------------------------------------------
+
+_APACHE_SECTION = re.compile(r"^<(?P<name>[A-Za-z][A-Za-z0-9_]*)(?:\s+(?P<args>.*?))?\s*>$")
+_APACHE_CLOSE = re.compile(r"^</(?P<name>[A-Za-z][A-Za-z0-9_]*)\s*>$")
+
+
+def _apache_args(text: str) -> list[str]:
+    args: list[str] = []
+    index = 0
+    length = len(text)
+    while index < length:
+        char = text[index]
+        if char in " \t":
+            index += 1
+            continue
+        if char in "\"'":
+            quote = char
+            index += 1
+            buffer: list[str] = []
+            while index < length and text[index] != quote:
+                if text[index] == "\\" and index + 1 < length:
+                    buffer.append(text[index + 1])
+                    index += 2
+                else:
+                    buffer.append(text[index])
+                    index += 1
+            if index >= length:
+                raise ConversionFailed("unterminated quoted argument in Apache config")
+            index += 1
+            args.append("".join(buffer))
+            continue
+        start = index
+        while index < length and text[index] not in " \t":
+            index += 1
+        args.append(text[start:index])
+    return args
+
+
+def _parse_apacheconf(text: str) -> dict[str, object]:
+    root: list[dict[str, object]] = []
+    stack: list[list[dict[str, object]]] = [root]
+    names: list[str] = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        close = _APACHE_CLOSE.match(line)
+        if close:
+            if not names or names[-1] != close.group("name"):
+                raise ConversionFailed(f"unexpected Apache closing tag: {line!r}")
+            names.pop()
+            stack.pop()
+            continue
+        section = _APACHE_SECTION.match(line)
+        if section:
+            name = section.group("name")
+            args = _apache_args(section.group("args") or "")
+            node: dict[str, object] = {"name": name, "args": args, "block": []}
+            stack[-1].append(node)
+            stack.append(node["block"])
+            names.append(name)
+            continue
+        if line.startswith("<"):
+            raise ConversionFailed(f"invalid Apache section header: {line!r}")
+        parts = _apache_args(line)
+        if not parts:
+            continue
+        stack[-1].append({"name": parts[0], "args": parts[1:]})
+        if len(stack[-1]) > _MAX_ROWS:
+            raise ConversionFailed("Apache directive limit exceeded")
+    if names:
+        raise ConversionFailed(f"unterminated Apache section: <{names[-1]}>")
+    if not root:
+        raise ConversionFailed("no Apache directives found")
+    return {"directives": root}
+
+
+def _apache_quote(arg: str) -> str:
+    if arg and not any(char in arg for char in " \t\r\n\"'\\"):
+        return arg
+    return '"' + arg.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def _apache_lines(directives: list[dict[str, object]], level: int) -> list[str]:
+    lines: list[str] = []
+    pad = "  " * level
+    for node in directives:
+        args = " ".join(_apache_quote(str(arg)) for arg in node["args"])
+        head = str(node["name"]) + (f" {args}" if args else "")
+        if "block" in node:
+            lines.append(f"{pad}<{head}>")
+            lines.extend(_apache_lines(node["block"], level + 1))
+            lines.append(f"{pad}</{node['name']}>")
+        else:
+            lines.append(f"{pad}{head}")
+    return lines
+
+
+def _write_apacheconf(doc: dict[str, object]) -> str:
+    lines = _apache_lines(doc["directives"], 0)
+    if not lines:
+        raise ConversionFailed("no Apache directives to write")
+    return "\n".join(lines) + "\n"
+
+
+class ApacheconfConverter(Converter):
+    name = "apacheconf-convert"
+    sources = frozenset({"apacheconf", "json"})
+    targets = frozenset({"apacheconf", "json"})
+    cost = 3
+    note = "Convert Apache httpd.conf files to/from JSON directive trees"
+    pairs = frozenset({("apacheconf", "json"), ("json", "apacheconf")})
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "apacheconf":
+            doc = _parse_apacheconf(_read_text(source))
+        elif src == "json":
+            try:
+                doc = _directive_document(json.loads(_read_text(source)), "Apache")
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            raise ConversionFailed(f"unsupported source format: {src}")
+        if dst == "json":
+            _write_text(target, json.dumps(doc, ensure_ascii=False, indent=2) + "\n")
+        elif dst == "apacheconf":
+            _write_text(target, _write_apacheconf(doc))
+        else:
+            raise ConversionFailed(f"unsupported target format: {dst}")
+
+
+# -- gitconfig -----------------------------------------------------------
+
+_GIT_SECTION = re.compile(r'^\[\s*([A-Za-z0-9.-]+)(?:\s+"((?:[^"\\]|\\.)*)")?\s*\]\s*$')
+_GIT_ENTRY = re.compile(r"^\s*([A-Za-z][A-Za-z0-9-]*)\s*(?:=\s*(.*))?$")
+
+
+def _gitconfig_unescape(value: str) -> str:
+    def replace(match: re.Match[str]) -> str:
+        char = match.group(1)
+        return {"n": "\n", "t": "\t", "b": "\b", "\\": "\\", '"': '"'}.get(char, char)
+
+    return re.sub(r"\\(.)", replace, value)
+
+
+def _gitconfig_escape(value: str) -> str:
+    if value and not any(char in value for char in ' \t\r\n"\\#;') and not value.startswith(("#", ";")):
+        return value
+    escaped = (
+        value.replace("\\", "\\\\")
+        .replace('"', '\\"')
+        .replace("\n", "\\n")
+        .replace("\t", "\\t")
+    )
+    return f'"{escaped}"'
+
+
+def _parse_gitconfig(text: str) -> dict[str, object]:
+    sections: list[dict[str, object]] = []
+    current: dict[str, object] | None = None
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith(("#", ";")):
+            continue
+        match = _GIT_SECTION.match(line)
+        if match:
+            subsection = match.group(2)
+            if subsection is not None:
+                subsection = _gitconfig_unescape(subsection)
+            current = {
+                "section": match.group(1).lower(),
+                "subsection": subsection or "",
+                "entries": [],
+            }
+            sections.append(current)
+            continue
+        if current is None:
+            raise ConversionFailed("gitconfig entry appears before any section")
+        entry = _GIT_ENTRY.match(raw)
+        if not entry:
+            raise ConversionFailed(f"invalid gitconfig line: {raw.strip()!r}")
+        value = entry.group(2)
+        if value is None:
+            value = "true"
+        else:
+            value = value.strip()
+            if value.startswith('"') and value.endswith('"') and len(value) >= 2:
+                value = _gitconfig_unescape(value[1:-1])
+            else:
+                value = re.split(r"\s+[#;]", value, maxsplit=1)[0].rstrip()
+                value = _gitconfig_unescape(value)
+        current["entries"].append({"key": entry.group(1).lower(), "value": value})
+        if len(current["entries"]) > _MAX_ROWS:
+            raise ConversionFailed("gitconfig entry limit exceeded")
+    if not sections:
+        raise ConversionFailed("no gitconfig sections found")
+    return {"sections": sections}
+
+
+def _gitconfig_document(value: object) -> dict[str, object]:
+    if isinstance(value, dict) and isinstance(value.get("sections"), list):
+        raw_sections = value["sections"]
+    elif isinstance(value, list):
+        raw_sections = value
+    else:
+        raise ConversionFailed("gitconfig JSON must be an object with sections or a list")
+    if not raw_sections:
+        raise ConversionFailed("no gitconfig sections to write")
+    sections: list[dict[str, object]] = []
+    for raw in raw_sections:
+        if not isinstance(raw, dict):
+            raise ConversionFailed("gitconfig section must be an object")
+        section = str(raw.get("section", "")).strip().lower()
+        if not re.fullmatch(r"[a-z0-9][a-z0-9.-]*", section):
+            raise ConversionFailed(f"invalid gitconfig section name: {section!r}")
+        subsection = _stringify(raw.get("subsection", ""))
+        raw_entries = raw.get("entries", [])
+        if not isinstance(raw_entries, list):
+            raise ConversionFailed("gitconfig entries must be a list")
+        entries: list[dict[str, str]] = []
+        for entry in raw_entries:
+            if not isinstance(entry, dict):
+                raise ConversionFailed("gitconfig entry must be an object")
+            key = str(entry.get("key", "")).strip().lower()
+            if not re.fullmatch(r"[a-z][a-z0-9-]*", key):
+                raise ConversionFailed(f"invalid gitconfig key: {key!r}")
+            entries.append({"key": key, "value": _stringify(entry.get("value", ""))})
+        sections.append({"section": section, "subsection": subsection, "entries": entries})
+    return {"sections": sections}
+
+
+def _gitconfig_rows(doc: dict[str, object]) -> list[dict[str, object]]:
+    rows: list[dict[str, object]] = []
+    for section in doc["sections"]:
+        for entry in section["entries"]:
+            rows.append(
+                {
+                    "section": section["section"],
+                    "subsection": section["subsection"],
+                    "key": entry["key"],
+                    "value": entry["value"],
+                }
+            )
+    return rows
+
+
+def _gitconfig_from_rows(rows: list[dict[str, object]]) -> dict[str, object]:
+    sections: list[dict[str, object]] = []
+    current: dict[str, object] | None = None
+    for row in rows:
+        section = str(row.get("section", "")).strip().lower()
+        subsection = str(row.get("subsection", "") or "")
+        key = str(row.get("key", "")).strip().lower()
+        if not section or not key:
+            raise ConversionFailed("gitconfig CSV rows require section and key")
+        if current is None or current["section"] != section or current["subsection"] != subsection:
+            current = {"section": section, "subsection": subsection, "entries": []}
+            sections.append(current)
+        current["entries"].append({"key": key, "value": str(row.get("value", ""))})
+    if not sections:
+        raise ConversionFailed("no gitconfig rows to write")
+    return _gitconfig_document({"sections": sections})
+
+
+def _write_gitconfig(doc: dict[str, object]) -> str:
+    blocks: list[str] = []
+    for section in doc["sections"]:
+        subsection = section["subsection"]
+        if subsection:
+            header = f'[{section["section"]} "{_gitconfig_escape(subsection)}"]'
+        else:
+            header = f"[{section['section']}]"
+        lines = [header]
+        for entry in section["entries"]:
+            value = entry["value"]
+            if value == "":
+                lines.append(f"\t{entry['key']} =")
+            else:
+                lines.append(f"\t{entry['key']} = {_gitconfig_escape(value)}")
+        blocks.append("\n".join(lines))
+    if not blocks:
+        raise ConversionFailed("no gitconfig sections to write")
+    return "\n\n".join(blocks) + "\n"
+
+
+class GitconfigConverter(Converter):
+    name = "gitconfig-convert"
+    sources = frozenset({"gitconfig", "json", "csv", "tsv"})
+    targets = frozenset({"gitconfig", "json", "csv", "tsv"})
+    cost = 3
+    note = "Convert git configuration files to/from JSON, CSV and TSV"
+    pairs = frozenset(
+        (source, target)
+        for source in ("gitconfig", "json", "csv", "tsv")
+        for target in ("gitconfig", "json", "csv", "tsv")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "gitconfig":
+            doc = _parse_gitconfig(_read_text(source))
+        elif src == "json":
+            try:
+                doc = _gitconfig_document(json.loads(_read_text(source)))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            doc = _gitconfig_from_rows(_from_delimited(_read_text(source), "\t" if src == "tsv" else ","))
+        if dst == "gitconfig":
+            _write_text(target, _write_gitconfig(doc))
+        elif dst == "json":
+            _write_text(target, json.dumps(doc, ensure_ascii=False, indent=2) + "\n")
+        else:
+            _write_text(target, _delimited(_gitconfig_rows(doc), "\t" if dst == "tsv" else ","))
+
+
+# -- Makefile ------------------------------------------------------------
+
+_MAKE_VAR = re.compile(r"^([A-Za-z_][A-Za-z0-9_.-]*)\s*(\+=|:=|\?=|=)\s*(.*)$")
+_MAKE_RULE = re.compile(r"^([^:=\s][^:=]*?)\s*:\s*(.*)$")
+
+
+def _parse_makefile(text: str) -> dict[str, object]:
+    variables: list[dict[str, object]] = []
+    rules: list[dict[str, object]] = []
+    current: dict[str, object] | None = None
+    raw_lines = text.splitlines()
+    index = 0
+    while index < len(raw_lines):
+        raw = raw_lines[index]
+        if raw.startswith("\t"):
+            if current is None:
+                raise ConversionFailed("Makefile recipe line appears before any rule")
+            current["recipe"].append(raw[1:])
+            index += 1
+            continue
+        line = raw
+        while (
+            line.rstrip().endswith("\\")
+            and index + 1 < len(raw_lines)
+            and not raw_lines[index + 1].startswith("\t")
+        ):
+            line = line.rstrip()[:-1] + " " + raw_lines[index + 1].strip()
+            index += 1
+        index += 1
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        if stripped.startswith("export "):
+            stripped = stripped[len("export "):].lstrip()
+        variable = _MAKE_VAR.match(stripped)
+        if variable and ":" not in variable.group(1):
+            variables.append(
+                {
+                    "name": variable.group(1),
+                    "operator": variable.group(2),
+                    "value": variable.group(3).strip(),
+                }
+            )
+            current = None
+            if len(variables) > _MAX_ROWS:
+                raise ConversionFailed("Makefile variable limit exceeded")
+            continue
+        rule = _MAKE_RULE.match(stripped)
+        if not rule:
+            raise ConversionFailed(f"invalid Makefile line: {stripped!r}")
+        targets = rule.group(1).split()
+        rest = rule.group(2)
+        inline_recipe: list[str] = []
+        if ";" in rest:
+            rest, _, recipe_text = rest.partition(";")
+            inline_recipe.append(recipe_text.strip())
+        if not targets:
+            raise ConversionFailed(f"Makefile rule has no targets: {stripped!r}")
+        current = {"targets": targets, "prerequisites": rest.split(), "recipe": inline_recipe}
+        rules.append(current)
+        if len(rules) > _MAX_ROWS:
+            raise ConversionFailed("Makefile rule limit exceeded")
+    if not variables and not rules:
+        raise ConversionFailed("no Makefile content found")
+    return {"variables": variables, "rules": rules}
+
+
+def _makefile_document(value: object) -> dict[str, object]:
+    if not isinstance(value, dict):
+        raise ConversionFailed("Makefile JSON must be an object with variables and rules")
+    raw_variables = value.get("variables", [])
+    raw_rules = value.get("rules", [])
+    if not isinstance(raw_variables, list) or not isinstance(raw_rules, list):
+        raise ConversionFailed("Makefile variables and rules must be lists")
+    variables: list[dict[str, object]] = []
+    for item in raw_variables:
+        if not isinstance(item, dict):
+            raise ConversionFailed("Makefile variable must be an object")
+        name = str(item.get("name", "")).strip()
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.-]*", name):
+            raise ConversionFailed(f"invalid Makefile variable name: {name!r}")
+        operator = str(item.get("operator", "=")).strip() or "="
+        if operator not in {"=", ":=", "+=", "?="}:
+            raise ConversionFailed(f"invalid Makefile operator: {operator!r}")
+        variables.append({"name": name, "operator": operator, "value": _stringify(item.get("value", ""))})
+    rules: list[dict[str, object]] = []
+    for item in raw_rules:
+        if not isinstance(item, dict):
+            raise ConversionFailed("Makefile rule must be an object")
+        raw_targets = item.get("targets", [])
+        if isinstance(raw_targets, str):
+            raw_targets = raw_targets.split()
+        if not isinstance(raw_targets, list) or not raw_targets:
+            raise ConversionFailed("Makefile rule requires at least one target")
+        targets = [str(target) for target in raw_targets]
+        if any(not target or any(char in target for char in " \t\n:") for target in targets):
+            raise ConversionFailed("invalid Makefile target name")
+        raw_prerequisites = item.get("prerequisites", [])
+        if isinstance(raw_prerequisites, str):
+            raw_prerequisites = raw_prerequisites.split()
+        if not isinstance(raw_prerequisites, list):
+            raise ConversionFailed("Makefile prerequisites must be a list")
+        raw_recipe = item.get("recipe", [])
+        if isinstance(raw_recipe, str):
+            raw_recipe = raw_recipe.splitlines()
+        if not isinstance(raw_recipe, list):
+            raise ConversionFailed("Makefile recipe must be a list")
+        recipe = [str(line) for line in raw_recipe]
+        rules.append(
+            {
+                "targets": targets,
+                "prerequisites": [str(prereq) for prereq in raw_prerequisites],
+                "recipe": recipe,
+            }
+        )
+    if not variables and not rules:
+        raise ConversionFailed("no Makefile content to write")
+    return {"variables": variables, "rules": rules}
+
+
+def _write_makefile(doc: dict[str, object]) -> str:
+    lines: list[str] = []
+    for variable in doc["variables"]:
+        line = f"{variable['name']} {variable['operator']} {variable['value']}".rstrip()
+        lines.append(line)
+    if doc["variables"] and doc["rules"]:
+        lines.append("")
+    for rule in doc["rules"]:
+        head = " ".join(rule["targets"]) + ":"
+        if rule["prerequisites"]:
+            head += " " + " ".join(rule["prerequisites"])
+        lines.append(head)
+        for recipe_line in rule["recipe"]:
+            lines.append("\t" + recipe_line)
+    if not lines:
+        raise ConversionFailed("no Makefile content to write")
+    return "\n".join(lines) + "\n"
+
+
+class MakefileConverter(Converter):
+    name = "makefile-convert"
+    sources = frozenset({"makefile", "json"})
+    targets = frozenset({"makefile", "json"})
+    cost = 3
+    note = "Convert Makefiles (variables, rules, recipes) to/from JSON"
+    pairs = frozenset({("makefile", "json"), ("json", "makefile")})
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "makefile":
+            doc = _parse_makefile(_read_text(source))
+        elif src == "json":
+            try:
+                doc = _makefile_document(json.loads(_read_text(source)))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            raise ConversionFailed(f"unsupported source format: {src}")
+        if dst == "json":
+            _write_text(target, json.dumps(doc, ensure_ascii=False, indent=2) + "\n")
+        elif dst == "makefile":
+            _write_text(target, _write_makefile(doc))
+        else:
+            raise ConversionFailed(f"unsupported target format: {dst}")
+
+
+# -- Debian control ------------------------------------------------------
+
+_DEB_FIELD = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]*$")
+
+
+def _parse_debcontrol(text: str) -> dict[str, object]:
+    stanzas: list[dict[str, str]] = []
+    current: dict[str, str] = {}
+    last_field: str | None = None
+    for raw in text.splitlines():
+        if not raw.strip():
+            if current:
+                stanzas.append(current)
+                current = {}
+                last_field = None
+            continue
+        if raw.startswith("#"):
+            continue
+        if raw[0] in " \t":
+            if last_field is None:
+                raise ConversionFailed("Debian control continuation line without a field")
+            current[last_field] += "\n" + raw.strip()
+            continue
+        if ":" not in raw:
+            raise ConversionFailed(f"invalid Debian control line: {raw!r}")
+        field, _, value = raw.partition(":")
+        field = field.strip()
+        if not _DEB_FIELD.fullmatch(field):
+            raise ConversionFailed(f"invalid Debian control field: {field!r}")
+        if field in current:
+            raise ConversionFailed(f"duplicate Debian control field: {field!r}")
+        current[field] = value.strip()
+        last_field = field
+        if len(current) > _MAX_ROWS:
+            raise ConversionFailed("Debian control field limit exceeded")
+    if current:
+        stanzas.append(current)
+    if not stanzas:
+        raise ConversionFailed("no Debian control stanzas found")
+    return {"stanzas": stanzas}
+
+
+def _debcontrol_document(value: object) -> dict[str, object]:
+    if isinstance(value, dict) and isinstance(value.get("stanzas"), list):
+        raw_stanzas = value["stanzas"]
+    elif isinstance(value, list):
+        raw_stanzas = value
+    else:
+        raise ConversionFailed("Debian control JSON must be an object with stanzas or a list")
+    stanzas: list[dict[str, str]] = []
+    for raw in raw_stanzas:
+        if not isinstance(raw, dict):
+            raise ConversionFailed("Debian control stanza must be an object")
+        stanza: dict[str, str] = {}
+        for field, item in raw.items():
+            name = str(field).strip()
+            if not _DEB_FIELD.fullmatch(name):
+                raise ConversionFailed(f"invalid Debian control field: {name!r}")
+            stanza[name] = _stringify(item)
+        if stanza:
+            stanzas.append(stanza)
+    if not stanzas:
+        raise ConversionFailed("no Debian control stanzas to write")
+    return {"stanzas": stanzas}
+
+
+def _debcontrol_rows(doc: dict[str, object]) -> list[dict[str, object]]:
+    return [dict(stanza) for stanza in doc["stanzas"]]
+
+
+def _debcontrol_from_rows(rows: list[dict[str, object]]) -> dict[str, object]:
+    stanzas: list[dict[str, object]] = []
+    for row in rows:
+        stanza = {str(key): _stringify(value) for key, value in row.items() if value != "" and value is not None}
+        if stanza:
+            stanzas.append(stanza)
+    if not stanzas:
+        raise ConversionFailed("no Debian control rows to write")
+    return _debcontrol_document({"stanzas": stanzas})
+
+
+def _write_debcontrol(doc: dict[str, object]) -> str:
+    blocks: list[str] = []
+    for stanza in doc["stanzas"]:
+        lines: list[str] = []
+        for field, value in stanza.items():
+            parts = value.split("\n")
+            lines.append(f"{field}: {parts[0]}")
+            for continuation in parts[1:]:
+                lines.append(f" {continuation}")
+        blocks.append("\n".join(lines))
+    if not blocks:
+        raise ConversionFailed("no Debian control stanzas to write")
+    return "\n\n".join(blocks) + "\n"
+
+
+class DebcontrolConverter(Converter):
+    name = "debcontrol-convert"
+    sources = frozenset({"debcontrol", "json", "csv", "tsv"})
+    targets = frozenset({"debcontrol", "json", "csv", "tsv"})
+    cost = 3
+    note = "Convert Debian control stanzas to/from JSON, CSV and TSV"
+    pairs = frozenset(
+        (source, target)
+        for source in ("debcontrol", "json", "csv", "tsv")
+        for target in ("debcontrol", "json", "csv", "tsv")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "debcontrol":
+            doc = _parse_debcontrol(_read_text(source))
+        elif src == "json":
+            try:
+                doc = _debcontrol_document(json.loads(_read_text(source)))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            doc = _debcontrol_from_rows(_from_delimited(_read_text(source), "\t" if src == "tsv" else ","))
+        if dst == "debcontrol":
+            _write_text(target, _write_debcontrol(doc))
+        elif dst == "json":
+            _write_text(target, json.dumps(doc, ensure_ascii=False, indent=2) + "\n")
+        else:
+            _write_text(target, _delimited(_debcontrol_rows(doc), "\t" if dst == "tsv" else ","))
+
+
+# -- netrc ---------------------------------------------------------------
+
+def _netrc_tokens(line: str) -> list[str]:
+    tokens: list[str] = []
+    index = 0
+    length = len(line)
+    while index < length:
+        char = line[index]
+        if char in " \t":
+            index += 1
+            continue
+        if char == "#":
+            break
+        if char in "\"'":
+            quote = char
+            index += 1
+            buffer: list[str] = []
+            while index < length and line[index] != quote:
+                if line[index] == "\\" and index + 1 < length:
+                    buffer.append(line[index + 1])
+                    index += 2
+                else:
+                    buffer.append(line[index])
+                    index += 1
+            if index >= length:
+                raise ConversionFailed("unterminated quote in netrc")
+            index += 1
+            tokens.append("".join(buffer))
+            continue
+        start = index
+        while index < length and line[index] not in " \t":
+            index += 1
+        tokens.append(line[start:index])
+    return tokens
+
+
+def _parse_netrc(text: str) -> dict[str, object]:
+    entries: list[dict[str, object]] = []
+    macros: dict[str, str] = {}
+    tokens: list[str] = []
+    lines = text.splitlines()
+    index = 0
+    while index < len(lines):
+        raw = lines[index]
+        stripped = raw.strip()
+        index += 1
+        if not stripped or stripped.startswith("#"):
+            continue
+        if stripped.startswith("macdef "):
+            name = stripped[len("macdef "):].strip()
+            if not name or " " in name:
+                raise ConversionFailed("netrc macdef requires a single name")
+            body: list[str] = []
+            while index < len(lines) and lines[index].strip():
+                body.append(lines[index])
+                index += 1
+            macros[name] = "\n".join(body)
+            continue
+        tokens.extend(_netrc_tokens(stripped))
+    current: dict[str, object] | None = None
+    position = 0
+    while position < len(tokens):
+        token = tokens[position]
+        position += 1
+        if token == "machine":
+            if position >= len(tokens):
+                raise ConversionFailed("netrc machine keyword requires a name")
+            current = {"machine": tokens[position], "login": "", "password": "", "account": ""}
+            position += 1
+            entries.append(current)
+        elif token == "default":
+            current = {"machine": "default", "login": "", "password": "", "account": ""}
+            entries.append(current)
+        elif token in {"login", "password", "account"}:
+            if current is None:
+                raise ConversionFailed(f"netrc {token} appears before machine or default")
+            if position >= len(tokens):
+                raise ConversionFailed(f"netrc {token} requires a value")
+            current[token] = tokens[position]
+            position += 1
+        else:
+            raise ConversionFailed(f"unexpected netrc token: {token!r}")
+        if len(entries) > _MAX_ROWS:
+            raise ConversionFailed("netrc entry limit exceeded")
+    if not entries and not macros:
+        raise ConversionFailed("no netrc entries found")
+    return {"entries": entries, "macros": macros}
+
+
+def _netrc_document(value: object) -> dict[str, object]:
+    if not isinstance(value, dict):
+        raise ConversionFailed("netrc JSON must be an object with entries")
+    raw_entries = value.get("entries", [])
+    if not isinstance(raw_entries, list):
+        raise ConversionFailed("netrc entries must be a list")
+    entries: list[dict[str, str]] = []
+    for raw in raw_entries:
+        if not isinstance(raw, dict):
+            raise ConversionFailed("netrc entry must be an object")
+        machine = _stringify(raw.get("machine", "")).strip()
+        if not machine or any(char in machine for char in " \t\r\n"):
+            raise ConversionFailed(f"invalid netrc machine: {machine!r}")
+        entries.append(
+            {
+                "machine": machine,
+                "login": _stringify(raw.get("login", "")),
+                "password": _stringify(raw.get("password", "")),
+                "account": _stringify(raw.get("account", "")),
+            }
+        )
+    raw_macros = value.get("macros", {})
+    if not isinstance(raw_macros, dict):
+        raise ConversionFailed("netrc macros must be an object")
+    macros: dict[str, str] = {}
+    for name, body in raw_macros.items():
+        macro_name = str(name).strip()
+        if not macro_name or " " in macro_name:
+            raise ConversionFailed(f"invalid netrc macro name: {name!r}")
+        macros[macro_name] = _stringify(body)
+    if not entries and not macros:
+        raise ConversionFailed("no netrc entries to write")
+    return {"entries": entries, "macros": macros}
+
+
+def _netrc_quote(token: str) -> str:
+    if token and not any(char in token for char in ' \t\r\n"\'\\#'):
+        return token
+    return '"' + token.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def _write_netrc(doc: dict[str, object]) -> str:
+    lines: list[str] = []
+    for entry in doc["entries"]:
+        if entry["machine"] == "default":
+            lines.append("default")
+        else:
+            lines.append(f"machine {_netrc_quote(entry['machine'])}")
+        for key in ("login", "password", "account"):
+            if entry.get(key, ""):
+                lines.append(f"\t{key} {_netrc_quote(entry[key])}")
+    macros = doc.get("macros", {})
+    if macros:
+        if lines:
+            lines.append("")
+        for name, body in macros.items():
+            lines.append(f"macdef {name}")
+            lines.extend(body.splitlines() or [""])
+            lines.append("")
+        while lines and lines[-1] == "":
+            lines.pop()
+    if not lines:
+        raise ConversionFailed("no netrc entries to write")
+    return "\n".join(lines) + "\n"
+
+
+class NetrcConverter(Converter):
+    name = "netrc-convert"
+    sources = frozenset({"netrc", "json"})
+    targets = frozenset({"netrc", "json"})
+    cost = 3
+    note = "Convert .netrc login definitions to/from JSON"
+    pairs = frozenset({("netrc", "json"), ("json", "netrc")})
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "netrc":
+            doc = _parse_netrc(_read_text(source))
+        elif src == "json":
+            try:
+                doc = _netrc_document(json.loads(_read_text(source)))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            raise ConversionFailed(f"unsupported source format: {src}")
+        if dst == "json":
+            _write_text(target, json.dumps(doc, ensure_ascii=False, indent=2) + "\n")
+        elif dst == "netrc":
+            _write_text(target, _write_netrc(doc))
+        else:
+            raise ConversionFailed(f"unsupported target format: {dst}")
+
+
+# -- resolv.conf ---------------------------------------------------------
+
+_RESOLV_KEYWORDS = {"nameserver", "search", "domain", "options", "sortlist"}
+
+
+def _parse_resolv(text: str) -> dict[str, object]:
+    directives: list[dict[str, object]] = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith(("#", ";")):
+            continue
+        parts = line.split()
+        keyword = parts[0].lower()
+        if keyword not in _RESOLV_KEYWORDS:
+            raise ConversionFailed(f"unknown resolv.conf directive: {parts[0]!r}")
+        values = parts[1:]
+        if not values:
+            raise ConversionFailed(f"resolv.conf {keyword} requires a value")
+        directives.append({"keyword": keyword, "values": values})
+        if len(directives) > _MAX_ROWS:
+            raise ConversionFailed("resolv.conf directive limit exceeded")
+    if not directives:
+        raise ConversionFailed("no resolv.conf directives found")
+    return {"directives": directives}
+
+
+def _resolv_document(value: object) -> dict[str, object]:
+    if isinstance(value, dict):
+        raw = value.get("directives")
+    elif isinstance(value, list):
+        raw = value
+    else:
+        raise ConversionFailed("resolv.conf JSON must be an object with directives")
+    if not isinstance(raw, list) or not raw:
+        raise ConversionFailed("no resolv.conf directives to write")
+    directives: list[dict[str, object]] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            raise ConversionFailed("resolv.conf directive must be an object")
+        keyword = str(item.get("keyword", "")).strip().lower()
+        if keyword not in _RESOLV_KEYWORDS:
+            raise ConversionFailed(f"unknown resolv.conf directive: {keyword!r}")
+        raw_values = item.get("values", [])
+        if isinstance(raw_values, str):
+            raw_values = raw_values.split()
+        if not isinstance(raw_values, list) or not raw_values:
+            raise ConversionFailed(f"resolv.conf {keyword} requires at least one value")
+        values = [_stringify(value) for value in raw_values]
+        if any(not value or any(char in value for char in " \t\r\n") for value in values):
+            raise ConversionFailed(f"invalid resolv.conf value for {keyword}")
+        directives.append({"keyword": keyword, "values": values})
+    return {"directives": directives}
+
+
+def _write_resolv(doc: dict[str, object]) -> str:
+    lines = [f"{item['keyword']} {' '.join(item['values'])}" for item in doc["directives"]]
+    if not lines:
+        raise ConversionFailed("no resolv.conf directives to write")
+    return "\n".join(lines) + "\n"
+
+
+class ResolvConverter(Converter):
+    name = "resolv-convert"
+    sources = frozenset({"resolv", "json"})
+    targets = frozenset({"resolv", "json"})
+    cost = 3
+    note = "Convert resolv.conf resolver configuration to/from JSON"
+    pairs = frozenset({("resolv", "json"), ("json", "resolv")})
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "resolv":
+            doc = _parse_resolv(_read_text(source))
+        elif src == "json":
+            try:
+                doc = _resolv_document(json.loads(_read_text(source)))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            raise ConversionFailed(f"unsupported source format: {src}")
+        if dst == "json":
+            _write_text(target, json.dumps(doc, ensure_ascii=False, indent=2) + "\n")
+        elif dst == "resolv":
+            _write_text(target, _write_resolv(doc))
+        else:
+            raise ConversionFailed(f"unsupported target format: {dst}")
+
+
+# -- sysctl --------------------------------------------------------------
+
+_SYSCTL_KEY = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]*$")
+
+
+def _parse_sysctl(text: str) -> dict[str, object]:
+    settings: list[dict[str, object]] = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith(("#", ";")):
+            continue
+        if line.startswith("-"):
+            line = line[1:].lstrip()
+        if "=" not in line:
+            raise ConversionFailed(f"invalid sysctl line: {raw.strip()!r}")
+        key, _, value = line.partition("=")
+        key = key.strip()
+        value = value.strip()
+        if not _SYSCTL_KEY.fullmatch(key):
+            raise ConversionFailed(f"invalid sysctl key: {key!r}")
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+            value = value[1:-1]
+        settings.append({"key": key, "value": value})
+        if len(settings) > _MAX_ROWS:
+            raise ConversionFailed("sysctl setting limit exceeded")
+    if not settings:
+        raise ConversionFailed("no sysctl settings found")
+    return {"settings": settings}
+
+
+def _sysctl_document(value: object) -> dict[str, object]:
+    if isinstance(value, dict) and isinstance(value.get("settings"), list):
+        raw = value["settings"]
+    elif isinstance(value, dict) and "settings" not in value:
+        raw = [{"key": key, "value": item} for key, item in value.items()]
+    elif isinstance(value, list):
+        raw = value
+    else:
+        raise ConversionFailed("sysctl JSON must be an object with settings or a list")
+    if not raw:
+        raise ConversionFailed("no sysctl settings to write")
+    settings: list[dict[str, str]] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            raise ConversionFailed("sysctl setting must be an object")
+        key = str(item.get("key", "")).strip()
+        if not _SYSCTL_KEY.fullmatch(key):
+            raise ConversionFailed(f"invalid sysctl key: {key!r}")
+        settings.append({"key": key, "value": _stringify(item.get("value", ""))})
+    return {"settings": settings}
+
+
+def _sysctl_from_rows(rows: list[dict[str, object]]) -> dict[str, object]:
+    return _sysctl_document(
+        [{"key": row.get("key", ""), "value": row.get("value", "")} for row in rows]
+    )
+
+
+def _sysctl_value(value: str) -> str:
+    if value == "" or any(char in value for char in " \t\r\n#;") or value[0] in "\"'":
+        if '"' in value and "'" in value:
+            raise ConversionFailed("sysctl value contains both quote types and whitespace")
+        quote = "'" if '"' in value else '"'
+        return f"{quote}{value}{quote}"
+    return value
+
+
+def _write_sysctl(doc: dict[str, object]) -> str:
+    lines = [f"{item['key']} = {_sysctl_value(item['value'])}" for item in doc["settings"]]
+    if not lines:
+        raise ConversionFailed("no sysctl settings to write")
+    return "\n".join(lines) + "\n"
+
+
+class SysctlConverter(Converter):
+    name = "sysctl-convert"
+    sources = frozenset({"sysctl", "json", "csv", "tsv"})
+    targets = frozenset({"sysctl", "json", "csv", "tsv"})
+    cost = 3
+    note = "Convert sysctl.conf kernel settings to/from JSON, CSV and TSV"
+    pairs = frozenset(
+        (source, target)
+        for source in ("sysctl", "json", "csv", "tsv")
+        for target in ("sysctl", "json", "csv", "tsv")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "sysctl":
+            doc = _parse_sysctl(_read_text(source))
+        elif src == "json":
+            try:
+                doc = _sysctl_document(json.loads(_read_text(source)))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            doc = _sysctl_from_rows(_from_delimited(_read_text(source), "\t" if src == "tsv" else ","))
+        if dst == "sysctl":
+            _write_text(target, _write_sysctl(doc))
+        elif dst == "json":
+            _write_text(target, json.dumps(doc, ensure_ascii=False, indent=2) + "\n")
+        else:
+            _write_text(target, _delimited(doc["settings"], "\t" if dst == "tsv" else ","))
+
+
+for _converter in (
+    HclConverter(),
+    NginxConverter(),
+    ApacheconfConverter(),
+    GitconfigConverter(),
+    MakefileConverter(),
+    DebcontrolConverter(),
+    NetrcConverter(),
+    ResolvConverter(),
+    SysctlConverter(),
+):
+    register(_converter)

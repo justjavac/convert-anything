@@ -510,6 +510,26 @@ _CANONICAL_EXTENSIONS: dict[str, tuple[str, ...]] = {
     "spdx": ("spdx", "spdxtv", "spdx-tag-value"),
     "po": ("po", "pot", "gettext"),
     "gedcom": ("gedcom", "ged", "gedcom5", "gedcom551"),
+    "hcl": ("hcl", "hcl2", "tf", "tfvars", "terraform"),
+    "nginx": ("nginx", "nginxconf", "nginx.conf", "nginxconfig"),
+    "apacheconf": ("apacheconf", "apache", "httpd", "httpdconf", "htaccess", "apache2"),
+    "gitconfig": ("gitconfig", "gitconfigfile"),
+    "makefile": ("makefile", "make", "mk", "gnumake"),
+    "debcontrol": ("debcontrol", "deb822", "dsc", "control"),
+    "netrc": ("netrc", "netrcfile"),
+    "resolv": ("resolv", "resolvconf", "resolv.conf"),
+    "sysctl": ("sysctl", "sysctlconf", "sysctl.conf"),
+    "sshpubkey": ("sshpubkey", "pubkey", "authorized_keys", "authorizedkeys", "id_rsa.pub", "id_ed25519.pub", "id_ecdsa.pub"),
+    "knownhosts": ("knownhosts", "known_hosts", "sshknownhosts"),
+    "leef": ("leef", "qradar", "leeflog"),
+    "zeek": ("zeek", "bro", "zeeklog", "zeektsv"),
+    "snort": ("snort", "snortalert", "snortlog", "suricata"),
+    "nexus": ("nexus", "nex", "nxs", "nexusfile"),
+    "mmcif": ("mmcif", "cif", "pdbx", "mmcifile"),
+    "smiles": ("smiles", "cansmiles", "isomericsmiles"),
+    "edn": ("edn", "clojure", "clj", "cljs", "cljc"),
+    "gml": ("gml", "gmlgraph", "graphmodeling"),
+    "ntriples": ("ntriples", "nt", "ntriple", "rdfnt"),
 }
 for _canonical, _tokens in _CANONICAL_EXTENSIONS.items():
     for _token in _tokens:
@@ -932,5 +952,7 @@ for _canonical in (
     "creole", "pod", "m3u", "pls", "xspf", "cue",
     "xresources", "dockerfile", "pkgconfig", "wireguard", "robots", "errorlog", "w3clog", "netflow", "nmap", "npy",
     "wig", "phylip", "cml", "sexp", "bencode", "jwt", "rdoc", "spdx", "po", "gedcom",
+    "hcl", "nginx", "apacheconf", "gitconfig", "makefile", "debcontrol", "netrc", "resolv", "sysctl",
+    "sshpubkey", "knownhosts", "leef", "zeek", "snort", "nexus", "mmcif", "smiles", "edn", "gml", "ntriples",
 ):
     EXTENSION_ALIASES[_canonical] = _canonical

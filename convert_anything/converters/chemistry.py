@@ -1238,7 +1238,129 @@ class CmlConverter(Converter):
             _write_text(target, _delimited(_molecules_to_rows(molecules), "\t" if dst == "tsv" else ","))
 
 
+# -- SMILES --------------------------------------------------------------
+
+_SMILES_CHARS = re.compile(r"^[A-Za-z0-9@+\-\[\]\(\)=#$:/\\.%*]+$")
+
+
+def _validate_smiles(smiles: str) -> None:
+    if not smiles or not _SMILES_CHARS.fullmatch(smiles):
+        raise ConversionFailed(f"invalid SMILES string: {smiles!r}")
+    parens = 0
+    brackets = 0
+    for char in smiles:
+        if char == "(":
+            parens += 1
+        elif char == ")":
+            parens -= 1
+            if parens < 0:
+                raise ConversionFailed(f"unbalanced parentheses in SMILES: {smiles!r}")
+        elif char == "[":
+            brackets += 1
+        elif char == "]":
+            brackets -= 1
+            if brackets < 0:
+                raise ConversionFailed(f"unbalanced brackets in SMILES: {smiles!r}")
+    if parens or brackets:
+        raise ConversionFailed(f"unbalanced SMILES string: {smiles!r}")
+
+
+def _parse_smiles(text: str) -> dict[str, object]:
+    molecules: list[dict[str, object]] = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = re.split(r"\s+", line)
+        smiles = parts[0]
+        name = " ".join(parts[1:]) if len(parts) > 1 else ""
+        _validate_smiles(smiles)
+        molecules.append({"smiles": smiles, "name": name})
+        if len(molecules) > _MAX_RECORDS:
+            raise ConversionFailed("SMILES molecule limit exceeded")
+    if not molecules:
+        raise ConversionFailed("no SMILES strings found")
+    return {"molecules": molecules}
+
+
+def _smiles_document(value: object) -> dict[str, object]:
+    if isinstance(value, dict) and isinstance(value.get("molecules"), list):
+        raw = value["molecules"]
+    elif isinstance(value, list):
+        raw = value
+    else:
+        raise ConversionFailed("SMILES JSON must be an object with molecules or a list")
+    molecules: list[dict[str, object]] = []
+    for item in raw:
+        if isinstance(item, str):
+            smiles, name = item, ""
+        elif isinstance(item, dict):
+            smiles = str(item.get("smiles", "")).strip()
+            name = _stringify(item.get("name", ""))
+        else:
+            raise ConversionFailed("SMILES molecule must be a string or an object")
+        _validate_smiles(smiles)
+        molecules.append({"smiles": smiles, "name": name})
+    if not molecules:
+        raise ConversionFailed("no SMILES molecules to write")
+    return {"molecules": molecules}
+
+
+def _smiles_from_rows(rows: list[dict[str, object]]) -> dict[str, object]:
+    return _smiles_document(
+        [
+            {"smiles": row.get("smiles", ""), "name": row.get("name", "")}
+            for row in rows
+        ]
+    )
+
+
+def _write_smiles(doc: dict[str, object]) -> str:
+    lines: list[str] = []
+    for item in doc["molecules"]:
+        if item["name"]:
+            lines.append(f"{item['smiles']}\t{item['name']}")
+        else:
+            lines.append(str(item["smiles"]))
+    if not lines:
+        raise ConversionFailed("no SMILES molecules to write")
+    return "\n".join(lines) + "\n"
+
+
+class SmilesConverter(Converter):
+    name = "smiles-convert"
+    sources = frozenset({"smiles", "json", "csv", "tsv"})
+    targets = frozenset({"smiles", "json", "csv", "tsv"})
+    cost = 3
+    note = "Convert SMILES molecular strings to/from JSON, CSV and TSV"
+    pairs = frozenset(
+        (source, target)
+        for source in ("smiles", "json", "csv", "tsv")
+        for target in ("smiles", "json", "csv", "tsv")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "smiles":
+            doc = _parse_smiles(_read_text(source))
+        elif src == "json":
+            try:
+                doc = _smiles_document(json.loads(_read_text(source)))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            doc = _smiles_from_rows(_from_delimited(_read_text(source), "\t" if src == "tsv" else ","))
+        if dst == "smiles":
+            _write_text(target, _write_smiles(doc))
+        elif dst == "json":
+            _write_text(target, json.dumps(doc, ensure_ascii=False, indent=2) + "\n")
+        else:
+            _write_text(target, _delimited(doc["molecules"], "\t" if dst == "tsv" else ","))
+
+
 register(SdfConverter())
 register(XyzConverter())
 register(Mol2Converter())
 register(CmlConverter())
+register(SmilesConverter())

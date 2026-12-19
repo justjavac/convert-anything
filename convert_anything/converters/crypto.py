@@ -307,5 +307,301 @@ class JwtConverter(Converter):
             raise ConversionFailed(f"unsupported target format: {dst}")
 
 
-for _converter in (PemConverter(), DerConverter(), JwtConverter()):
+# -- OpenSSH public keys and known_hosts ---------------------------------
+
+_SSH_KEY_TYPES = {
+    "ssh-rsa": "rsa",
+    "ssh-dss": "dsa",
+    "ssh-ed25519": "ed25519",
+    "ecdsa-sha2-nistp256": "ecdsa",
+    "ecdsa-sha2-nistp384": "ecdsa",
+    "ecdsa-sha2-nistp521": "ecdsa",
+    "sk-ssh-ed25519@openssh.com": "ed25519-sk",
+    "sk-ecdsa-sha2-nistp256@openssh.com": "ecdsa-sk",
+}
+_SSH_TOKEN = re.compile(r"\S+")
+
+
+def _ssh_string(data: bytes, offset: int) -> tuple[bytes, int]:
+    if offset + 4 > len(data):
+        raise ConversionFailed("truncated SSH key blob")
+    length = int.from_bytes(data[offset:offset + 4], "big")
+    offset += 4
+    if offset + length > len(data):
+        raise ConversionFailed("truncated SSH key blob")
+    return data[offset:offset + length], offset + length
+
+
+def _ssh_key_bits(key_type: str, blob: bytes) -> int:
+    embedded, offset = _ssh_string(blob, 0)
+    try:
+        embedded_type = embedded.decode("ascii")
+    except UnicodeDecodeError as exc:
+        raise ConversionFailed("invalid SSH key blob type") from exc
+    if embedded_type != key_type:
+        raise ConversionFailed(
+            f"SSH key blob type {embedded_type!r} does not match {key_type!r}"
+        )
+    if key_type in {"ssh-ed25519", "sk-ssh-ed25519@openssh.com"}:
+        public, _ = _ssh_string(blob, offset)
+        if len(public) != 32:
+            raise ConversionFailed("invalid Ed25519 public key length")
+        return 256
+    if key_type == "ssh-rsa":
+        _, offset = _ssh_string(blob, offset)
+        modulus, _ = _ssh_string(blob, offset)
+        return int.from_bytes(modulus, "big").bit_length()
+    if key_type == "ssh-dss":
+        prime, offset = _ssh_string(blob, offset)
+        for _ in range(3):
+            _, offset = _ssh_string(blob, offset)
+        return int.from_bytes(prime, "big").bit_length()
+    if key_type.startswith(("ecdsa-sha2-nistp", "sk-ecdsa-sha2-nistp")):
+        curve, offset = _ssh_string(blob, offset)
+        _, offset = _ssh_string(blob, offset)
+        name = curve.decode("ascii", "replace")
+        return {"nistp256": 256, "nistp384": 384, "nistp521": 521}.get(name, 0)
+    return 0
+
+
+def _ssh_decode_key(key_type: str, key_b64: str) -> int:
+    try:
+        blob = base64.b64decode(key_b64.encode("ascii"), validate=True)
+    except (binascii.Error, ValueError, UnicodeEncodeError) as exc:
+        raise ConversionFailed(f"invalid base64 in SSH public key: {exc}") from exc
+    if not blob:
+        raise ConversionFailed("SSH public key data is empty")
+    return _ssh_key_bits(key_type, blob)
+
+
+def _parse_sshpubkey(text: str) -> dict[str, Any]:
+    keys: list[dict[str, Any]] = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        matches = list(_SSH_TOKEN.finditer(line))
+        type_index = None
+        for index, match in enumerate(matches):
+            if match.group(0) in _SSH_KEY_TYPES:
+                type_index = index
+                break
+        if type_index is None:
+            raise ConversionFailed(f"unrecognized SSH public key line: {line!r}")
+        if type_index + 1 >= len(matches):
+            raise ConversionFailed("SSH public key line is missing key data")
+        key_type = matches[type_index].group(0)
+        options = line[:matches[type_index].start()].strip()
+        key_b64 = matches[type_index + 1].group(0)
+        comment = line[matches[type_index + 1].end():].strip()
+        keys.append(
+            {
+                "type": key_type,
+                "key": key_b64,
+                "comment": comment,
+                "options": options,
+                "bits": _ssh_decode_key(key_type, key_b64),
+            }
+        )
+        if len(keys) > _MAX_BLOCKS:
+            raise ConversionFailed("SSH public key limit exceeded")
+    if not keys:
+        raise ConversionFailed("no SSH public keys found")
+    return {"keys": keys}
+
+
+def _sshpubkey_document(value: object) -> dict[str, Any]:
+    if isinstance(value, dict) and isinstance(value.get("keys"), list):
+        raw_keys = value["keys"]
+    elif isinstance(value, list):
+        raw_keys = value
+    else:
+        raise ConversionFailed("SSH public key JSON must be an object with keys or a list")
+    if not raw_keys:
+        raise ConversionFailed("no SSH public keys to write")
+    keys: list[dict[str, Any]] = []
+    for item in raw_keys:
+        if not isinstance(item, dict):
+            raise ConversionFailed("SSH public key must be an object")
+        key_type = str(item.get("type", "")).strip()
+        if key_type not in _SSH_KEY_TYPES:
+            raise ConversionFailed(f"unsupported SSH key type: {key_type!r}")
+        key_b64 = str(item.get("key", "")).strip()
+        if not key_b64:
+            raise ConversionFailed("SSH public key data is empty")
+        keys.append(
+            {
+                "type": key_type,
+                "key": key_b64,
+                "comment": str(item.get("comment", "") or ""),
+                "options": str(item.get("options", "") or ""),
+                "bits": _ssh_decode_key(key_type, key_b64),
+            }
+        )
+    return {"keys": keys}
+
+
+def _write_sshpubkey(doc: dict[str, Any]) -> str:
+    lines: list[str] = []
+    for item in doc["keys"]:
+        prefix = f"{item['options']} " if item["options"] else ""
+        line = f"{prefix}{item['type']} {item['key']}"
+        if item["comment"]:
+            line += f" {item['comment']}"
+        lines.append(line)
+    if not lines:
+        raise ConversionFailed("no SSH public keys to write")
+    return "\n".join(lines) + "\n"
+
+
+class SshpubkeyConverter(Converter):
+    name = "sshpubkey-convert"
+    sources = frozenset({"sshpubkey", "json"})
+    targets = frozenset({"sshpubkey", "json"})
+    cost = 3
+    note = "Convert OpenSSH public keys (authorized_keys lines) to/from JSON"
+    pairs = frozenset({("sshpubkey", "json"), ("json", "sshpubkey")})
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "sshpubkey":
+            doc = _parse_sshpubkey(_read_text(source))
+        elif src == "json":
+            try:
+                doc = _sshpubkey_document(json.loads(_read_text(source)))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            raise ConversionFailed(f"unsupported source format: {src}")
+        if dst == "json":
+            _write_text(target, json.dumps(doc, ensure_ascii=False, indent=2) + "\n")
+        elif dst == "sshpubkey":
+            _write_text(target, _write_sshpubkey(doc))
+        else:
+            raise ConversionFailed(f"unsupported target format: {dst}")
+
+
+def _parse_knownhosts(text: str) -> dict[str, Any]:
+    entries: list[dict[str, Any]] = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        tokens = line.split()
+        marker = ""
+        if tokens and tokens[0] in {"@cert-authority", "@revoked"}:
+            marker = tokens.pop(0)
+        if len(tokens) < 3:
+            raise ConversionFailed(f"invalid known_hosts line: {line!r}")
+        hosts_token, key_type, key_b64 = tokens[0], tokens[1], tokens[2]
+        comment = " ".join(tokens[3:])
+        if key_type not in _SSH_KEY_TYPES:
+            raise ConversionFailed(f"unsupported SSH key type in known_hosts: {key_type!r}")
+        hosts = [host for host in hosts_token.split(",") if host]
+        if not hosts:
+            raise ConversionFailed("known_hosts entry has no host")
+        entries.append(
+            {
+                "marker": marker,
+                "hosts": hosts,
+                "type": key_type,
+                "key": key_b64,
+                "comment": comment,
+                "bits": _ssh_decode_key(key_type, key_b64),
+            }
+        )
+        if len(entries) > _MAX_BLOCKS:
+            raise ConversionFailed("known_hosts entry limit exceeded")
+    if not entries:
+        raise ConversionFailed("no known_hosts entries found")
+    return {"entries": entries}
+
+
+def _knownhosts_document(value: object) -> dict[str, Any]:
+    if isinstance(value, dict) and isinstance(value.get("entries"), list):
+        raw_entries = value["entries"]
+    elif isinstance(value, list):
+        raw_entries = value
+    else:
+        raise ConversionFailed("known_hosts JSON must be an object with entries or a list")
+    if not raw_entries:
+        raise ConversionFailed("no known_hosts entries to write")
+    entries: list[dict[str, Any]] = []
+    for item in raw_entries:
+        if not isinstance(item, dict):
+            raise ConversionFailed("known_hosts entry must be an object")
+        raw_hosts = item.get("hosts", [])
+        if isinstance(raw_hosts, str):
+            raw_hosts = [host for host in raw_hosts.split(",") if host]
+        if not isinstance(raw_hosts, list) or not raw_hosts:
+            raise ConversionFailed("known_hosts entry requires at least one host")
+        hosts = [str(host).strip() for host in raw_hosts]
+        if any(not host or any(char in host for char in " \t\r\n,") for host in hosts):
+            raise ConversionFailed("invalid known_hosts host name")
+        marker = str(item.get("marker", "") or "").strip()
+        if marker and marker not in {"@cert-authority", "@revoked"}:
+            raise ConversionFailed(f"invalid known_hosts marker: {marker!r}")
+        key_type = str(item.get("type", "")).strip()
+        if key_type not in _SSH_KEY_TYPES:
+            raise ConversionFailed(f"unsupported SSH key type: {key_type!r}")
+        key_b64 = str(item.get("key", "")).strip()
+        if not key_b64:
+            raise ConversionFailed("known_hosts key data is empty")
+        entries.append(
+            {
+                "marker": marker,
+                "hosts": hosts,
+                "type": key_type,
+                "key": key_b64,
+                "comment": str(item.get("comment", "") or ""),
+                "bits": _ssh_decode_key(key_type, key_b64),
+            }
+        )
+    return {"entries": entries}
+
+
+def _write_knownhosts(doc: dict[str, Any]) -> str:
+    lines: list[str] = []
+    for item in doc["entries"]:
+        prefix = f"{item['marker']} " if item["marker"] else ""
+        line = f"{prefix}{','.join(item['hosts'])} {item['type']} {item['key']}"
+        if item["comment"]:
+            line += f" {item['comment']}"
+        lines.append(line)
+    if not lines:
+        raise ConversionFailed("no known_hosts entries to write")
+    return "\n".join(lines) + "\n"
+
+
+class KnownhostsConverter(Converter):
+    name = "knownhosts-convert"
+    sources = frozenset({"knownhosts", "json"})
+    targets = frozenset({"knownhosts", "json"})
+    cost = 3
+    note = "Convert OpenSSH known_hosts entries to/from JSON"
+    pairs = frozenset({("knownhosts", "json"), ("json", "knownhosts")})
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "knownhosts":
+            doc = _parse_knownhosts(_read_text(source))
+        elif src == "json":
+            try:
+                doc = _knownhosts_document(json.loads(_read_text(source)))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            raise ConversionFailed(f"unsupported source format: {src}")
+        if dst == "json":
+            _write_text(target, json.dumps(doc, ensure_ascii=False, indent=2) + "\n")
+        elif dst == "knownhosts":
+            _write_text(target, _write_knownhosts(doc))
+        else:
+            raise ConversionFailed(f"unsupported target format: {dst}")
+
+
+for _converter in (
+    PemConverter(), DerConverter(), JwtConverter(),
+    SshpubkeyConverter(), KnownhostsConverter(),
+):
     register(_converter)

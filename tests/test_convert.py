@@ -3778,5 +3778,425 @@ class SoftwareNetworkScienceTests(unittest.TestCase):
                 self.assertTrue(find_route(source, target))
 
 
+class DeveloperOpsScienceTests(unittest.TestCase):
+    """HCL, nginx, Apache, gitconfig, Makefile, Debian control, netrc, resolv.conf, sysctl, SSH keys, LEEF, Zeek, Snort, NEXUS, mmCIF, SMILES, EDN, GML and N-Triples."""
+
+    def setUp(self) -> None:
+        self.temp = tempfile.TemporaryDirectory(prefix="ca-devops-test-")
+        self.work = Path(self.temp.name)
+
+    def tearDown(self) -> None:
+        self.temp.cleanup()
+
+    def write(self, name: str, text: str | None = None, data: bytes | None = None) -> Path:
+        path = self.work / name
+        if data is not None:
+            path.write_bytes(data)
+        else:
+            path.write_text(text or "", encoding="utf-8")
+        return path
+
+    def load(self, path: Path) -> object:
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    def test_hcl_nginx_and_apacheconf(self) -> None:
+        hcl = self.write(
+            "main.hcl",
+            'resource "aws_instance" "web" {\n  ami = "ami-1"\n  tags = { Name = "web" }\n}\n'
+            'variable "region" {\n  default = "us-east-1"\n}\n',
+        )
+        self.assertEqual(detect(hcl), "hcl")
+        doc = self.load(convert(hcl, self.work / "main.json").target)
+        self.assertEqual(doc["blocks"][0]["type"], "resource")
+        self.assertEqual(doc["blocks"][0]["labels"], ["aws_instance", "web"])
+        self.assertEqual(doc["blocks"][0]["body"]["attributes"]["tags"], {"Name": "web"})
+        back = convert(self.work / "main.json", self.work / "back.hcl").target
+        self.assertEqual(self.load(convert(back, self.work / "back-hcl.json").target), doc)
+
+        nginx = self.write(
+            "site.nginx",
+            "events {\n  worker_connections 1024;\n}\n"
+            "http {\n  server {\n    listen 80;\n    server_name example.com;\n  }\n}\n",
+        )
+        self.assertEqual(detect(nginx), "nginx")
+        ndoc = self.load(convert(nginx, self.work / "nginx.json").target)
+        self.assertEqual(ndoc["directives"][0]["name"], "events")
+        server = ndoc["directives"][1]["block"][0]
+        self.assertEqual(server["name"], "server")
+        self.assertEqual(server["block"][0], {"name": "listen", "args": ["80"]})
+        nback = convert(self.work / "nginx.json", self.work / "back.nginx").target
+        self.assertEqual(self.load(convert(nback, self.work / "back-nginx.json").target), ndoc)
+
+        apache = self.write(
+            "httpd.apacheconf",
+            '<VirtualHost *:80>\n  DocumentRoot "/var/www"\n  ServerName example.com\n</VirtualHost>\n',
+        )
+        self.assertEqual(detect(apache), "apacheconf")
+        adoc = self.load(convert(apache, self.work / "apache.json").target)
+        self.assertEqual(adoc["directives"][0]["name"], "VirtualHost")
+        self.assertEqual(adoc["directives"][0]["args"], ["*:80"])
+        self.assertEqual(adoc["directives"][0]["block"][0], {"name": "DocumentRoot", "args": ["/var/www"]})
+        aback = convert(self.work / "apache.json", self.work / "back.apacheconf").target
+        self.assertEqual(self.load(convert(aback, self.work / "back-apache.json").target), adoc)
+
+    def test_gitconfig_and_makefile(self) -> None:
+        gitconfig = self.write(
+            "repo.gitconfig",
+            "[core]\n\trepositoryformatversion = 0\n\tbare = false\n"
+            '[remote "origin"]\n\turl = https://example.com/repo.git\n'
+            "[alias]\n\tco = checkout\n",
+        )
+        self.assertEqual(detect(gitconfig), "gitconfig")
+        doc = self.load(convert(gitconfig, self.work / "git.json").target)
+        self.assertEqual(len(doc["sections"]), 3)
+        self.assertEqual(doc["sections"][1]["subsection"], "origin")
+        self.assertEqual(doc["sections"][1]["entries"][0], {"key": "url", "value": "https://example.com/repo.git"})
+        back = convert(self.work / "git.json", self.work / "back.gitconfig").target
+        self.assertEqual(self.load(convert(back, self.work / "back-git.json").target), doc)
+        csv_text = convert(gitconfig, self.work / "git.csv").target
+        csv_back = convert(csv_text, self.work / "from-csv.gitconfig").target
+        self.assertEqual(self.load(convert(csv_back, self.work / "from-csv-git.json").target), doc)
+
+        makefile = self.write(
+            "Makefile.makefile",
+            "CC := gcc\nCFLAGS ?= -O2\nexport PREFIX = /usr/local\n\n"
+            "all: app\n\t$(CC) $(CFLAGS) -o app main.o\n\n"
+            "app: main.o\n\t$(CC) -o app main.o\n",
+        )
+        self.assertEqual(detect(makefile), "makefile")
+        mdoc = self.load(convert(makefile, self.work / "make.json").target)
+        self.assertEqual(mdoc["variables"][0], {"name": "CC", "operator": ":=", "value": "gcc"})
+        self.assertEqual(mdoc["variables"][2]["name"], "PREFIX")
+        self.assertEqual(mdoc["rules"][0]["targets"], ["all"])
+        self.assertEqual(mdoc["rules"][0]["recipe"], ["$(CC) $(CFLAGS) -o app main.o"])
+        mback = convert(self.work / "make.json", self.work / "back.makefile").target
+        self.assertEqual(self.load(convert(mback, self.work / "back-make.json").target), mdoc)
+
+    def test_debcontrol_netrc_and_resolv(self) -> None:
+        deb = self.write(
+            "control.debcontrol",
+            "Package: demo\nVersion: 1.0\nArchitecture: amd64\nDescription: Demo package\n"
+            " long description line\n .\n second paragraph\n",
+        )
+        self.assertEqual(detect(deb), "debcontrol")
+        doc = self.load(convert(deb, self.work / "deb.json").target)
+        self.assertEqual(doc["stanzas"][0]["Package"], "demo")
+        self.assertEqual(
+            doc["stanzas"][0]["Description"],
+            "Demo package\nlong description line\n.\nsecond paragraph",
+        )
+        back = convert(self.work / "deb.json", self.work / "back.debcontrol").target
+        self.assertEqual(self.load(convert(back, self.work / "back-deb.json").target), doc)
+        csv_text = convert(deb, self.work / "deb.csv").target
+        csv_back = convert(csv_text, self.work / "from-csv.debcontrol").target
+        self.assertEqual(self.load(convert(csv_back, self.work / "from-csv-deb.json").target), doc)
+
+        netrc = self.write(
+            "netrc.netrc",
+            "machine example.com\n\tlogin ada\n\tpassword secret\n\ndefault\n\tlogin guest\n",
+        )
+        self.assertEqual(detect(netrc), "netrc")
+        ndoc = self.load(convert(netrc, self.work / "netrc.json").target)
+        self.assertEqual(ndoc["entries"][0]["password"], "secret")
+        self.assertEqual(ndoc["entries"][1]["machine"], "default")
+        nback = convert(self.work / "netrc.json", self.work / "back.netrc").target
+        self.assertEqual(self.load(convert(nback, self.work / "back-netrc.json").target), ndoc)
+
+        resolv = self.write(
+            "resolv.conf.resolv",
+            "nameserver 1.1.1.1\nnameserver 8.8.8.8\nsearch example.com\noptions rotate timeout:2\n",
+        )
+        self.assertEqual(detect(resolv), "resolv")
+        rdoc = self.load(convert(resolv, self.work / "resolv.json").target)
+        self.assertEqual(rdoc["directives"][0], {"keyword": "nameserver", "values": ["1.1.1.1"]})
+        self.assertEqual(rdoc["directives"][3]["values"], ["rotate", "timeout:2"])
+        rback = convert(self.work / "resolv.json", self.work / "back.resolv").target
+        self.assertEqual(self.load(convert(rback, self.work / "back-resolv.json").target), rdoc)
+
+    def test_sysctl(self) -> None:
+        sysctl = self.write(
+            "sysctl.conf.sysctl",
+            'net.ipv4.ip_forward = 1\nkernel.hostname = "my host"\n',
+        )
+        self.assertEqual(detect(sysctl), "sysctl")
+        doc = self.load(convert(sysctl, self.work / "sysctl.json").target)
+        self.assertEqual(doc["settings"][1], {"key": "kernel.hostname", "value": "my host"})
+        back = convert(self.work / "sysctl.json", self.work / "back.sysctl").target
+        self.assertEqual(self.load(convert(back, self.work / "back-sysctl.json").target), doc)
+        csv_text = convert(sysctl, self.work / "sysctl.csv").target
+        csv_back = convert(csv_text, self.work / "from-csv.sysctl").target
+        self.assertEqual(self.load(convert(csv_back, self.work / "from-csv-sysctl.json").target), doc)
+
+    def test_sshpubkey_and_knownhosts(self) -> None:
+        import base64
+
+        blob = struct.pack(">I", 11) + b"ssh-ed25519" + struct.pack(">I", 32) + bytes(range(32))
+        b64 = base64.b64encode(blob).decode("ascii")
+
+        pubkey = self.write("id.sshpubkey", f"ssh-ed25519 {b64} ada@laptop\n")
+        self.assertEqual(detect(pubkey), "sshpubkey")
+        doc = self.load(convert(pubkey, self.work / "pub.json").target)
+        key = doc["keys"][0]
+        self.assertEqual(key["type"], "ssh-ed25519")
+        self.assertEqual(key["comment"], "ada@laptop")
+        self.assertEqual(key["bits"], 256)
+        back = convert(self.work / "pub.json", self.work / "back.sshpubkey").target
+        self.assertEqual(self.load(convert(back, self.work / "back-pub.json").target), doc)
+
+        knownhosts = self.write(
+            "known.knownhosts",
+            f"example.com,[example.com]:2222 ssh-ed25519 {b64}\n"
+            f"@cert-authority *.example.org ssh-ed25519 {b64} ca@host\n",
+        )
+        self.assertEqual(detect(knownhosts), "knownhosts")
+        kdoc = self.load(convert(knownhosts, self.work / "known.json").target)
+        self.assertEqual(kdoc["entries"][0]["hosts"], ["example.com", "[example.com]:2222"])
+        self.assertEqual(kdoc["entries"][0]["bits"], 256)
+        self.assertEqual(kdoc["entries"][1]["marker"], "@cert-authority")
+        self.assertEqual(kdoc["entries"][1]["hosts"], ["*.example.org"])
+        kback = convert(self.work / "known.json", self.work / "back.knownhosts").target
+        self.assertEqual(self.load(convert(kback, self.work / "back-known.json").target), kdoc)
+
+    def test_leef(self) -> None:
+        leef = self.write(
+            "events.leef",
+            "LEEF:2.0|IBM|QRadar|1.0|1001|^|src=10.0.0.1^dst=10.0.0.2^user=ada\n"
+            "LEEF:1.0|IBM|QRadar|1.0|1002|src=10.0.0.3\tdst=10.0.0.4\n",
+        )
+        self.assertEqual(detect(leef), "leef")
+        doc = self.load(convert(leef, self.work / "leef.json").target)
+        self.assertEqual(len(doc), 2)
+        self.assertEqual(doc[0]["delimiter"], "^")
+        self.assertEqual(doc[0]["attributes"]["src"], "10.0.0.1")
+        self.assertEqual(doc[1]["leef_version"], "1.0")
+        self.assertEqual(doc[1]["attributes"]["dst"], "10.0.0.4")
+        back = convert(self.work / "leef.json", self.work / "back.leef").target
+        self.assertEqual(self.load(convert(back, self.work / "back-leef.json").target), doc)
+        csv_text = convert(leef, self.work / "leef.csv").target
+        csv_back = convert(csv_text, self.work / "from-csv.leef").target
+        csv_doc = self.load(convert(csv_back, self.work / "from-csv-leef.json").target)
+        self.assertEqual(csv_doc[0]["attributes"]["src"], "10.0.0.1")
+        self.assertEqual(csv_doc[1]["event_id"], "1002")
+
+    def test_zeek_and_snort(self) -> None:
+        zeek = self.write(
+            "conn.zeek",
+            "#separator \\x09\n#set_separator\t,\n#empty_field\t(empty)\n#unset_field\t-\n"
+            "#path\tconn\n#fields\tts\tuid\tid.orig_h\tid.orig_p\n#types\ttime\tstring\taddr\tport\n"
+            "1700000000.0\tC1\t10.0.0.1\t52345\n#close\n",
+        )
+        self.assertEqual(detect(zeek), "zeek")
+        doc = self.load(convert(zeek, self.work / "zeek.json").target)
+        self.assertEqual(doc["path"], "conn")
+        self.assertEqual(doc["fields"], ["ts", "uid", "id.orig_h", "id.orig_p"])
+        self.assertEqual(doc["records"][0]["id.orig_h"], "10.0.0.1")
+        back = convert(self.work / "zeek.json", self.work / "back.zeek").target
+        self.assertEqual(self.load(convert(back, self.work / "back-zeek.json").target), doc)
+        csv_text = convert(zeek, self.work / "zeek.csv").target
+        csv_back = convert(csv_text, self.work / "from-csv.zeek").target
+        csv_doc = self.load(convert(csv_back, self.work / "from-csv-zeek.json").target)
+        self.assertEqual(csv_doc["records"], doc["records"])
+
+        snort = self.write(
+            "alert.snort",
+            "12/19-04:28:02.123456  [**] [1:1000001:1] Test Alert [**] "
+            "[Classification: Attempted Admin] [Priority: 1] {TCP} 192.168.1.10:1234 -> 10.0.0.1:80\n"
+            "12/19-04:28:03.000000  [**] [1:1000002:1] Second [**] "
+            "[Priority: 2] {UDP} [2001:db8::1]:53 -> 10.0.0.1:53\n",
+        )
+        self.assertEqual(detect(snort), "snort")
+        rows = self.load(convert(snort, self.work / "snort.json").target)
+        self.assertEqual(rows[0]["sid"], 1000001)
+        self.assertEqual(rows[0]["classification"], "Attempted Admin")
+        self.assertEqual(rows[0]["src_port"], 1234)
+        self.assertEqual(rows[1]["classification"], "")
+        self.assertEqual(rows[1]["src_ip"], "2001:db8::1")
+        sback = convert(self.work / "snort.json", self.work / "back.snort").target
+        self.assertEqual(self.load(convert(sback, self.work / "back-snort.json").target), rows)
+        scsv = convert(snort, self.work / "snort.csv").target
+        scsv_back = convert(scsv, self.work / "from-csv.snort").target
+        self.assertEqual(self.load(convert(scsv_back, self.work / "from-csv-snort.json").target), rows)
+
+    def test_nexus_and_mmcif(self) -> None:
+        nexus = self.write(
+            "tree.nexus",
+            "#NEXUS\nBEGIN DATA;\n  DIMENSIONS NTAX=3 NCHAR=4;\n"
+            "  FORMAT DATATYPE=DNA MISSING=? GAP=-;\n  MATRIX\n"
+            "    tax1 ACGT\n    tax2 ACGA\n    tax3 ACGG\n  ;\nEND;\n",
+        )
+        self.assertEqual(detect(nexus), "nexus")
+        doc = self.load(convert(nexus, self.work / "nexus.json").target)
+        self.assertEqual(doc["taxa"][0], {"name": "tax1", "sequence": "ACGT"})
+        self.assertEqual(doc["taxa"][2]["sequence"], "ACGG")
+        back = convert(self.work / "nexus.json", self.work / "back.nexus").target
+        self.assertEqual(self.load(convert(back, self.work / "back-nexus.json").target), doc)
+        csv_text = convert(nexus, self.work / "nexus.csv").target
+        csv_back = convert(csv_text, self.work / "from-csv.nexus").target
+        csv_doc = self.load(convert(csv_back, self.work / "from-csv-nexus.json").target)
+        self.assertEqual(csv_doc["taxa"], doc["taxa"])
+
+        mmcif = self.write(
+            "1abc.mmcif",
+            "data_1ABC\n#\n_entry.id 1ABC\n#\nloop_\n_atom_site.group_PDB\n"
+            "_atom_site.id\n_atom_site.type_symbol\n_atom_site.x\n"
+            "ATOM 1 C 1.0\nATOM 2 N 2.5\n#\n",
+        )
+        self.assertEqual(detect(mmcif), "mmcif")
+        mdoc = self.load(convert(mmcif, self.work / "mmcif.json").target)
+        block = mdoc["data_blocks"][0]
+        self.assertEqual(block["name"], "1ABC")
+        self.assertEqual(block["loops"][0]["rows"][1]["_atom_site.type_symbol"], "N")
+        mback = convert(self.work / "mmcif.json", self.work / "back.mmcif").target
+        self.assertEqual(self.load(convert(mback, self.work / "back-mmcif.json").target), mdoc)
+        csv_text = convert(mmcif, self.work / "mmcif.csv").target.read_text(encoding="utf-8")
+        self.assertIn("atom_site.type_symbol", csv_text)
+
+    def test_smiles_and_edn(self) -> None:
+        smiles = self.write("mols.smiles", "CCO\tethanol\nc1ccccc1\tbenzene\nCC(=O)O\n")
+        self.assertEqual(detect(smiles), "smiles")
+        doc = self.load(convert(smiles, self.work / "smiles.json").target)
+        self.assertEqual(doc["molecules"][0], {"smiles": "CCO", "name": "ethanol"})
+        self.assertEqual(doc["molecules"][2], {"smiles": "CC(=O)O", "name": ""})
+        back = convert(self.work / "smiles.json", self.work / "back.smiles").target
+        self.assertEqual(self.load(convert(back, self.work / "back-smiles.json").target), doc)
+        csv_text = convert(smiles, self.work / "smiles.csv").target
+        csv_back = convert(csv_text, self.work / "from-csv.smiles").target
+        self.assertEqual(self.load(convert(csv_back, self.work / "from-csv-smiles.json").target), doc)
+
+        edn = self.write(
+            "config.edn",
+            '{:name "Ada" :tags #{:a :b} :nums [1 2.5] :nested {:ok true}}\n',
+        )
+        self.assertEqual(detect(edn), "edn")
+        edoc = self.load(convert(edn, self.work / "edn.json").target)
+        self.assertEqual(edoc[":name"], "Ada")
+        self.assertEqual(edoc[":tags"], {"$set": [":a", ":b"]})
+        self.assertEqual(edoc[":nums"], [1, 2.5])
+        self.assertEqual(edoc[":nested"], {":ok": True})
+        eback = convert(self.work / "edn.json", self.work / "back.edn").target
+        self.assertEqual(self.load(convert(eback, self.work / "back-edn.json").target), edoc)
+
+    def test_gml_and_ntriples(self) -> None:
+        gml = self.write(
+            "graph.gml",
+            'graph [\n  directed 1\n  node [ id 0 label "A" ]\n'
+            '  node [ id 1 label "B" ]\n  edge [ source 0 target 1 weight 2.5 ]\n]\n',
+        )
+        self.assertEqual(detect(gml), "gml")
+        doc = self.load(convert(gml, self.work / "gml.json").target)
+        self.assertEqual(len(doc["graph"]["node"]), 2)
+        self.assertEqual(doc["graph"]["edge"]["weight"], 2.5)
+        back = convert(self.work / "gml.json", self.work / "back.gml").target
+        self.assertEqual(self.load(convert(back, self.work / "back-gml.json").target), doc)
+
+        ntriples = self.write(
+            "data.ntriples",
+            '<http://example.org/s> <http://example.org/p> "hello"@en .\n'
+            '<http://example.org/s> <http://example.org/n> "42"^^<http://www.w3.org/2001/XMLSchema#integer> .\n'
+            '_:b1 <http://example.org/q> <http://example.org/o> .\n',
+        )
+        self.assertEqual(detect(ntriples), "ntriples")
+        rows = self.load(convert(ntriples, self.work / "nt.json").target)
+        self.assertEqual(rows[0]["language"], "en")
+        self.assertEqual(rows[1]["datatype"], "http://www.w3.org/2001/XMLSchema#integer")
+        self.assertEqual(rows[2]["subject_type"], "bnode")
+        self.assertEqual(rows[2]["object_type"], "iri")
+        csv_text = convert(ntriples, self.work / "nt.csv").target
+        csv_back = convert(csv_text, self.work / "from-csv.ntriples").target
+        self.assertEqual(self.load(convert(csv_back, self.work / "from-csv-nt.json").target), rows)
+
+    def test_new_formats_sniff_and_aliases(self) -> None:
+        import base64
+
+        blob = struct.pack(">I", 11) + b"ssh-ed25519" + struct.pack(">I", 32) + bytes(range(32))
+        b64 = base64.b64encode(blob).decode("ascii")
+        samples = {
+            "hcl": 'resource "aws_instance" "web" {\n  ami = "ami-1"\n}\n',
+            "nginx": "events {\n  worker_connections 1024;\n}\n",
+            "apacheconf": '<VirtualHost *:80>\n  DocumentRoot "/var/www"\n</VirtualHost>\n',
+            "gitconfig": "[core]\n\trepositoryformatversion = 0\n",
+            "makefile": "all: main.o\n\tgcc -o app main.o\n",
+            "debcontrol": "Package: demo\nVersion: 1.0\nArchitecture: amd64\n",
+            "netrc": "machine example.com\n\tlogin ada\n\tpassword secret\n",
+            "resolv": "nameserver 1.1.1.1\noptions rotate\n",
+            "sysctl": "net.ipv4.ip_forward = 1\nkernel.sysrq = 1\n",
+            "sshpubkey": f"ssh-ed25519 {b64} ada@laptop\n",
+            "knownhosts": f"example.com ssh-ed25519 {b64}\n",
+            "leef": "LEEF:1.0|IBM|QRadar|1.0|1001|src=10.0.0.1\n",
+            "zeek": "#separator \\x09\n#fields ts\tuid\n1700000000.0\tC1\n",
+            "snort": (
+                "12/19-04:28:02.123456  [**] [1:1000001:1] Test [**] "
+                "[Priority: 1] {TCP} 1.2.3.4:80 -> 5.6.7.8:443\n"
+            ),
+            "nexus": "#NEXUS\nBEGIN DATA;\nMATRIX\n a ACGT\n;\nEND;\n",
+            "mmcif": "data_1ABC\n#\n_entry.id 1ABC\n",
+            "smiles": "CC(=O)O\tacetic acid\n",
+            "edn": "{:a 1}\n",
+            "gml": "graph [\n  directed 1\n]\n",
+            "ntriples": "<http://example.org/s> <http://example.org/p> <http://example.org/o> .\n",
+        }
+        for expected, text in samples.items():
+            with self.subTest(format=expected):
+                path = self.write(f"sniff-{expected}.txt", text)
+                self.assertEqual(sniff(path), expected)
+
+        for alias, canonical in (
+            ("tf", "hcl"), ("terraform", "hcl"), ("hcl2", "hcl"),
+            ("nginx.conf", "nginx"), ("nginxconf", "nginx"),
+            ("httpd", "apacheconf"), ("apache2", "apacheconf"), ("htaccess", "apacheconf"),
+            ("gitconfigfile", "gitconfig"),
+            ("mk", "makefile"), ("gnumake", "makefile"),
+            ("control", "debcontrol"), ("deb822", "debcontrol"),
+            ("netrcfile", "netrc"),
+            ("resolv.conf", "resolv"), ("resolvconf", "resolv"),
+            ("sysctl.conf", "sysctl"),
+            ("authorized_keys", "sshpubkey"), ("id_rsa.pub", "sshpubkey"),
+            ("known_hosts", "knownhosts"),
+            ("qradar", "leef"), ("bro", "zeek"), ("suricata", "snort"),
+            ("nex", "nexus"), ("nxs", "nexus"), ("cif", "mmcif"), ("pdbx", "mmcif"),
+            ("clj", "edn"), ("clojure", "edn"),
+            ("nt", "ntriples"), ("rdfnt", "ntriples"),
+            ("cansmiles", "smiles"),
+        ):
+            with self.subTest(alias=alias):
+                self.assertEqual(normalize(alias), canonical)
+
+    def test_new_pairs_are_routable(self) -> None:
+        for source, target in (
+            ("hcl", "json"), ("json", "hcl"),
+            ("nginx", "json"), ("json", "nginx"),
+            ("apacheconf", "json"), ("json", "apacheconf"),
+            ("gitconfig", "json"), ("json", "gitconfig"), ("gitconfig", "csv"),
+            ("csv", "gitconfig"), ("gitconfig", "tsv"), ("tsv", "gitconfig"),
+            ("makefile", "json"), ("json", "makefile"),
+            ("debcontrol", "json"), ("json", "debcontrol"), ("debcontrol", "csv"),
+            ("csv", "debcontrol"), ("debcontrol", "tsv"), ("tsv", "debcontrol"),
+            ("netrc", "json"), ("json", "netrc"),
+            ("resolv", "json"), ("json", "resolv"),
+            ("sysctl", "json"), ("json", "sysctl"), ("sysctl", "csv"),
+            ("csv", "sysctl"), ("sysctl", "tsv"), ("tsv", "sysctl"),
+            ("sshpubkey", "json"), ("json", "sshpubkey"),
+            ("knownhosts", "json"), ("json", "knownhosts"),
+            ("leef", "json"), ("json", "leef"), ("leef", "csv"), ("csv", "leef"),
+            ("leef", "tsv"), ("tsv", "leef"),
+            ("zeek", "json"), ("json", "zeek"), ("zeek", "csv"), ("csv", "zeek"),
+            ("zeek", "tsv"), ("tsv", "zeek"),
+            ("snort", "json"), ("json", "snort"), ("snort", "csv"), ("csv", "snort"),
+            ("snort", "tsv"), ("tsv", "snort"),
+            ("nexus", "json"), ("json", "nexus"), ("nexus", "csv"), ("csv", "nexus"),
+            ("nexus", "tsv"), ("tsv", "nexus"),
+            ("mmcif", "json"), ("json", "mmcif"), ("mmcif", "csv"), ("csv", "mmcif"),
+            ("mmcif", "tsv"), ("tsv", "mmcif"),
+            ("smiles", "json"), ("json", "smiles"), ("smiles", "csv"), ("csv", "smiles"),
+            ("smiles", "tsv"), ("tsv", "smiles"),
+            ("edn", "json"), ("json", "edn"),
+            ("gml", "json"), ("json", "gml"),
+            ("ntriples", "json"), ("json", "ntriples"), ("ntriples", "csv"),
+            ("csv", "ntriples"), ("ntriples", "tsv"), ("tsv", "ntriples"),
+        ):
+            with self.subTest(source=source, target=target):
+                self.assertTrue(find_route(source, target))
+
+
 if __name__ == "__main__":
     unittest.main()
