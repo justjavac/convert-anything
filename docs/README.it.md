@@ -18,7 +18,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/format-conversion-cover.it.dark.svg">
-    <img src="assets/format-conversion-cover.it.light.svg" alt="Da qualsiasi input a qualsiasi output: 1.000+ formati riconosciuti confluiscono in uno Skill locale convert-anything e diventano 206 formati verificati; installa con npx skills add justjavac/convert-anything">
+    <img src="assets/format-conversion-cover.it.light.svg" alt="Da qualsiasi input a qualsiasi output: 1.000+ formati riconosciuti confluiscono in uno Skill locale convert-anything e diventano 226 formati verificati; installa con npx skills add justjavac/convert-anything">
   </picture>
 </p>
 
@@ -41,7 +41,7 @@ Nessuna sintassi di comandi, parametri o alias di formati da ricordare. L'Agent 
 ## Cosa fa
 
 - **Conversione da qualsiasi formato a qualsiasi formato**: testo/dati, immagini, audio, video e archivi, con concatenazione automatica di formati intermedi quando serve.
-- **Ambito di riconoscimento**: 1.000+ estensioni reali, nomi di codec e formati contenitore (inclusi i demuxer ffmpeg); il router mantiene 206 formati di output canonici eseguiti da 124 convertitori.
+- **Ambito di riconoscimento**: 1.000+ estensioni reali, nomi di codec e formati contenitore (inclusi i demuxer ffmpeg); il router mantiene 226 formati di output canonici eseguiti da 144 convertitori.
 - **Ponti tra domini**: testo → immagine / SVG / PDF (testo latino selezionabile); PDF → immagine; immagine → ASCII / OCR opzionale; video → audio / fotogramma / GIF; audio → forma d'onda; directory ↔ archivio.
 - **Documenti e testo**: estrazione del testo reale dai PDF con pypdf, da DOCX/XLSX/PPTX (incluse varianti macro e modelli), ODF (ODT/ODS/ODP), EPUB, RTF, notebook Jupyter e FB2; esportazione dei fogli di calcolo in CSV/TSV; conversione SRT ↔ WebVTT, ASS/SSA, SBV e LRC.
 - **Formati applicativi**: esportazione di tabelle SQLite, eventi iCalendar, contatti vCard, tracce GPX e cassette eml/mbox in JSON/CSV; conversione di plist Apple e file properties Java; sottotitoli TTML/SubViewer/SAMI.
@@ -51,6 +51,7 @@ Nessuna sintassi di comandi, parametri o alias di formati da ricordare. L'Agent 
 - **Riferimenti, dati binari e configurazione di sistema**: converti riferimenti BibTeX/RIS, payload CBOR/MessagePack/BSON, record bio PDB/SAM/Newick, configurazioni crontab/fstab/LDIF/.desktop, markup AsciiDoc/MediaWiki/LaTeX, metriche Prometheus, catture PCAP, estratti MT940, molecole MDL SDF e XML OpenStreetMap.
 - **Configurazione, osservabilità e formati specialistici**: converti JSONC/JSON5 e testo Protocol Buffers (pbtxt), unit systemd, configurazioni SSH e file di zona DNS, logfmt e protocollo di riga InfluxDB, registri Ledger ed estratti CAMT.053, annotazioni GTF, coordinate XYZ e G-code, partite di scacchi PGN e partite di go SGF, tracce GPS TCX/NMEA, outline OPML, archivi web MHTML/WARC, markup BBCode e pagine man roff.
 - **Registro, certificati e log specialistici**: converti esportazioni del registro di Windows, certificati e chiavi PEM/DER, metriche StatsD e Graphite, log ArcSight CEF e LTSV, messaggi FIX, registri Beancount, molecole Tripos MOL2, allineamenti Clustal/Stockholm, catture PCAPNG, markup Textile/Creole/POD e playlist M3U/PLS/XSPF o fogli CUE.
+- **App, reti e scienza**: converti Dockerfile, file pkg-config, X resources, configurazioni WireGuard e robots.txt; analizza log di errore Apache/Nginx, log estesi W3C, esportazioni NetFlow v5 e scansioni XML nmap; converti array NumPy `.npy`, tracce WIG, allineamenti PHYLIP, molecole CML, genealogie GEDCOM, cataloghi gettext PO, documenti SPDX, markup RDoc, S-espressioni, dati bencode e token JWT.
 - **Multipiattaforma**: Windows, macOS e Linux; ffmpeg e Tesseract vengono cercati anche fuori dal PATH, i font di sistema (CJK inclusi) sono analizzati e l'I/O è forzato in UTF-8.
 - **Errori chiari**: distingue formati non supportati, dipendenze mancanti e errori di codifica, con indicazioni sul da fare.
 
@@ -119,21 +120,21 @@ formati o ricette specifici.
 | Documento | `docx` `docm` `dotx` `xlsx` `xlsm` `xltx` `pptx` `pptm` `potx` `odt` `ods` `odp` `epub` `rtf` `ipynb` `fb2` `sqlite` `eml` `mbox` `ics` `vcf` |
 | Sottotitolo | `srt` `vtt` `ass` `ssa` `sbv` `lrc` `ttml` `sub` `smi` |
 | Geospaziale | `gpx` `kml` `geojson` `wkt` `osm` `tcx` `nmea` |
-| Dati strutturati | `rss` `atom` `sitemap` `opml` `har` `junit` `dot` `dotenv` `mermaid` `qif` `ofx` `patch` `mt940` |
-| Bio / sequenze | `fasta` `fastq` `bed` `gff` `gtf` `genbank` `pdb` `sam` `newick` `clustal` `stockholm` |
+| Dati strutturati | `rss` `atom` `sitemap` `opml` `har` `junit` `dot` `dotenv` `mermaid` `qif` `ofx` `patch` `mt940` `po` `spdx` `gedcom` |
+| Bio / sequenze | `fasta` `fastq` `bed` `gff` `gtf` `genbank` `pdb` `sam` `newick` `clustal` `stockholm` `phylip` `wig` |
 | Finanza | `qif` `ofx` `mt940` `ledger` `camt` `beancount` `fix` |
-| Markup / diagrammi | `rst` `org` `adoc` `mediawiki` `tex` `bbcode` `man` `textile` `creole` `pod` |
-| Operazioni | `syslog` `accesslog` `hosts` |
-| Apprendimento | `arff` `libsvm` |
+| Markup / diagrammi | `rst` `org` `adoc` `mediawiki` `tex` `bbcode` `man` `textile` `creole` `pod` `rdoc` |
+| Operazioni | `syslog` `accesslog` `hosts` `errorlog` `w3clog` `netflow` `nmap` |
+| Apprendimento | `arff` `libsvm` `npy` |
 | Mesh 3D | `obj` `stl` `ply` `off` `gcode` |
 | Citazioni | `bib` `ris` |
-| Serializzazione | `cbor` `msgpack` `bson` `pbtxt` |
-| Configurazione | `crontab` `fstab` `ldif` `desktop` `systemd` `sshconfig` `dns` `reg` |
+| Serializzazione | `cbor` `msgpack` `bson` `pbtxt` `sexp` `bencode` |
+| Configurazione | `crontab` `fstab` `ldif` `desktop` `systemd` `sshconfig` `dns` `reg` `xresources` `dockerfile` `pkgconfig` `wireguard` `robots` |
 | Telemetria | `prometheus` `pcap` `logfmt` `influx` `statsd` `graphite` `cef` `ltsv` `pcapng` |
-| Chimica | `sdf` `xyz` `mol2` |
+| Chimica | `sdf` `xyz` `mol2` `cml` |
 | Giochi | `pgn` `sgf` |
 | Archivi web | `mhtml` `warc` |
-| Crittografia | `pem` `der` |
+| Crittografia | `pem` `der` `jwt` |
 | Playlist | `m3u` `pls` `xspf` `cue` |
 
 1.000+ alias di input (per esempio `jpeg`, `tif`, `mk3d`, `apng`, `flac`, `docx`,
@@ -210,7 +211,7 @@ runtime sincronizza la copia inclusa. Vedi [AGENTS.md](../AGENTS.md).
 python -m unittest discover -s tests -v
 ```
 
-Quarantuno test end-to-end coprono testo/dati, Markdown/HTML, rendering del testo, immagini
+136 test end-to-end coprono testo/dati, Markdown/HTML, rendering del testo, immagini
 e ASCII, formati immagine moderni (AVIF, JPEG 2000, QOI, PCX, SGI, DDS, ICNS, HEIC),
 audio/video (se ffmpeg è disponibile), estrazione di testo da documenti e PDF, esportazione
 dei fogli in CSV, rendering delle pagine PDF, testo → PDF (latino selezionabile, CJK

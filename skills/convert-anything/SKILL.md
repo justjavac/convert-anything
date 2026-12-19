@@ -15,7 +15,7 @@ input, plan a converter chain, execute it with the bundled local engine and
 verify the result. The CLI is an implementation detail, not the product.
 
 The engine recognizes 1000+ input format names (extensions, codec names and
-ffmpeg containers) and routes them through 206 canonical output formats using 124
+ffmpeg containers) and routes them through 226 canonical output formats using 144
 registered converters. It composes them cheapest-first, so `docx → PDF` becomes
 `docx → txt → PDF` automatically. Nothing is uploaded and no model generates
 content.
@@ -89,7 +89,12 @@ skill is already loaded, skip installation and start with `probe`.
   Registry exports, PEM/DER certificates, StatsD/Graphite metrics, CEF/LTSV
   logs, FIX messages, Beancount journals, MOL2 molecules, Clustal/Stockholm
   alignments, PCAPNG captures, Textile/Creole/POD markup, or M3U/PLS/XSPF
-  playlists and CUE sheets, or use 7z / tar.bz2 / tar.xz / bz2 / xz / zst / br
+  playlists and CUE sheets, convert Dockerfiles, pkg-config, X resources,
+  WireGuard configs, robots.txt, Apache/Nginx error logs, W3C extended logs,
+  NetFlow v5 exports, nmap XML scans, NumPy arrays, WIG tracks, PHYLIP
+  alignments, CML molecules, GEDCOM genealogies, gettext PO catalogs, SPDX
+  documents, RDoc markup, S-expressions, bencode data and JWT tokens, or use
+  7z / tar.bz2 / tar.xz / bz2 / xz / zst / br
   archives.
 - A user asks which conversions are possible, or whether the machine is ready.
 
@@ -137,6 +142,10 @@ Treat all of the following as triggers for this skill:
 - "把 `journal.beancount` 转成 JSON，把 `methane.mol2` 转成 SDF，把 `alignment.aln` 或 `.sto` 转成 JSON。"
 - "把 `capture.pcapng` 的抓包摘要导成 JSON，把 `page.textile`、`page.creole` 或 `Module.pod` 转成 Markdown。"
 - "把 `list.m3u` 转成 PLS 或 JSON，把 `album.cue` 转成 JSON 表格。"
+- "把 `app.Dockerfile`、`theme.Xresources`、`libfoo.pc` 或 `wg0.wireguard` 转成 JSON，把 `robots.txt` 导成结构化规则。"
+- "把 `error.errorlog`、`iis.w3clog`、`flows.netflow` 或 `scan.nmap` 导成 JSON/CSV。"
+- "把 `weights.npy` 转成 JSON/CSV，把 `track.wig`、`tree.phylip` 或 `family.gedcom` 导成 JSON。"
+- "把 `molecule.cml` 转成 XYZ，把 `messages.po`、`package.spdx`、`ast.sexp`、`torrent.bencode` 或 `token.jwt` 转成 JSON，把 `README.rdoc` 转成 Markdown。"
 - "把 `photo.png` 转成 AVIF / TGA / PPM，把 `song.wav` 转成 AC3 或 M4B。"
 
 Do not ask the user to remember command syntax or format aliases. Translate the

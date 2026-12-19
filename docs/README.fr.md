@@ -18,7 +18,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/format-conversion-cover.fr.dark.svg">
-    <img src="assets/format-conversion-cover.fr.light.svg" alt="De toute entrée vers toute sortie : plus de 1 000 formats reconnus convergent vers un Skill local convert-anything et ressortent en 206 formats vérifiés ; installez avec npx skills add justjavac/convert-anything">
+    <img src="assets/format-conversion-cover.fr.light.svg" alt="De toute entrée vers toute sortie : plus de 1 000 formats reconnus convergent vers un Skill local convert-anything et ressortent en 226 formats vérifiés ; installez avec npx skills add justjavac/convert-anything">
   </picture>
 </p>
 
@@ -41,7 +41,7 @@ Aucune syntaxe de commande, aucun paramètre ni alias de format à mémoriser. L
 ## Ce qu'il fait
 
 - **Conversion tout-format** : texte/données, images, audio, vidéo et archives, avec enchaînement automatique des formats intermédiaires si nécessaire.
-- **Portée de reconnaissance** : plus de 1 000 extensions réelles, noms de codecs et conteneurs (y compris les demuxers ffmpeg) ; le routeur conserve 206 formats de sortie canoniques exécutés par 124 convertisseurs.
+- **Portée de reconnaissance** : plus de 1 000 extensions réelles, noms de codecs et conteneurs (y compris les demuxers ffmpeg) ; le routeur conserve 226 formats de sortie canoniques exécutés par 144 convertisseurs.
 - **Ponts entre domaines** : texte → image / SVG / PDF (texte latin sélectionnable) ; PDF → image ; image → ASCII / OCR optionnel ; vidéo → audio / image / GIF ; audio → forme d'onde ; répertoire ↔ archive.
 - **Documents et texte** : extraction du texte réel des PDF avec pypdf, des DOCX/XLSX/PPTX (y compris variantes macro et modèles), ODF (ODT/ODS/ODP), EPUB, RTF, notebooks Jupyter et FB2 ; export des feuilles de calcul en CSV/TSV ; conversion SRT ↔ WebVTT, ASS/SSA, SBV et LRC.
 - **Formats applicatifs** : export des tables SQLite, événements iCalendar, contacts vCard, traces GPX et boîtes eml/mbox en JSON/CSV ; conversion des plist Apple et fichiers properties Java ; sous-titres TTML/SubViewer/SAMI.
@@ -51,6 +51,7 @@ Aucune syntaxe de commande, aucun paramètre ni alias de format à mémoriser. L
 - **Références, données binaires et configuration système** : convertir les références BibTeX/RIS, les charges CBOR/MessagePack/BSON, les enregistrements bio PDB/SAM/Newick, les fichiers de configuration crontab/fstab/LDIF/.desktop, le balisage AsciiDoc/MediaWiki/LaTeX, les métriques Prometheus, les captures PCAP, les relevés MT940, les molécules MDL SDF et le XML OpenStreetMap.
 - **Configuration, observabilité et formats spécialisés** : convertir JSONC/JSON5 et le texte Protocol Buffers (pbtxt), les unités systemd, les configurations SSH et les fichiers de zone DNS, logfmt et le protocole ligne InfluxDB, les journaux Ledger et les relevés CAMT.053, les annotations GTF, les coordonnées XYZ et le G-code, les parties d'échecs PGN et les parties de go SGF, les traces GPS TCX/NMEA, les plans OPML, les archives web MHTML/WARC, le balisage BBCode et les pages de manuel roff.
 - **Registre, certificats et journaux spécialisés** : convertir les exports du registre Windows, les certificats et clés PEM/DER, les métriques StatsD et Graphite, les journaux ArcSight CEF et LTSV, les messages FIX, les journaux Beancount, les molécules Tripos MOL2, les alignements Clustal/Stockholm, les captures PCAPNG, le balisage Textile/Creole/POD et les playlists M3U/PLS/XSPF ou feuilles CUE.
+- **Applications, réseaux et science** : convertir les Dockerfiles, fichiers pkg-config, X resources, configurations WireGuard et robots.txt ; analyser les journaux d'erreur Apache/Nginx, les journaux étendus W3C, les exports NetFlow v5 et les scans XML nmap ; convertir les tableaux NumPy `.npy`, pistes WIG, alignements PHYLIP, molécules CML, généalogies GEDCOM, catalogues gettext PO, documents SPDX, balisage RDoc, S-expressions, données bencode et jetons JWT.
 - **Multiplateforme** : Windows, macOS et Linux ; ffmpeg et Tesseract sont détectés hors du PATH, les polices système (y compris CJK) sont analysées et les entrées/sorties sont forcées en UTF-8.
 - **Erreurs explicites** : distingue les formats non pris en charge, les dépendances manquantes et les échecs d'encodage, avec des conseils d'action.
 
@@ -119,21 +120,21 @@ métadonnées de `SKILL.md`, charge le corps lors du déclenchement, et ne lit
 | Document | `docx` `docm` `dotx` `xlsx` `xlsm` `xltx` `pptx` `pptm` `potx` `odt` `ods` `odp` `epub` `rtf` `ipynb` `fb2` `sqlite` `eml` `mbox` `ics` `vcf` |
 | Sous-titre | `srt` `vtt` `ass` `ssa` `sbv` `lrc` `ttml` `sub` `smi` |
 | Géospatial | `gpx` `kml` `geojson` `wkt` `osm` `tcx` `nmea` |
-| Données structurées | `rss` `atom` `sitemap` `opml` `har` `junit` `dot` `dotenv` `mermaid` `qif` `ofx` `patch` `mt940` |
-| Bio / séquences | `fasta` `fastq` `bed` `gff` `gtf` `genbank` `pdb` `sam` `newick` `clustal` `stockholm` |
+| Données structurées | `rss` `atom` `sitemap` `opml` `har` `junit` `dot` `dotenv` `mermaid` `qif` `ofx` `patch` `mt940` `po` `spdx` `gedcom` |
+| Bio / séquences | `fasta` `fastq` `bed` `gff` `gtf` `genbank` `pdb` `sam` `newick` `clustal` `stockholm` `phylip` `wig` |
 | Finance | `qif` `ofx` `mt940` `ledger` `camt` `beancount` `fix` |
-| Balisage / schémas | `rst` `org` `adoc` `mediawiki` `tex` `bbcode` `man` `textile` `creole` `pod` |
-| Exploitation | `syslog` `accesslog` `hosts` |
-| Apprentissage | `arff` `libsvm` |
+| Balisage / schémas | `rst` `org` `adoc` `mediawiki` `tex` `bbcode` `man` `textile` `creole` `pod` `rdoc` |
+| Exploitation | `syslog` `accesslog` `hosts` `errorlog` `w3clog` `netflow` `nmap` |
+| Apprentissage | `arff` `libsvm` `npy` |
 | Maillage 3D | `obj` `stl` `ply` `off` `gcode` |
 | Citations | `bib` `ris` |
-| Sérialisation | `cbor` `msgpack` `bson` `pbtxt` |
-| Configuration | `crontab` `fstab` `ldif` `desktop` `systemd` `sshconfig` `dns` `reg` |
+| Sérialisation | `cbor` `msgpack` `bson` `pbtxt` `sexp` `bencode` |
+| Configuration | `crontab` `fstab` `ldif` `desktop` `systemd` `sshconfig` `dns` `reg` `xresources` `dockerfile` `pkgconfig` `wireguard` `robots` |
 | Télémétrie | `prometheus` `pcap` `logfmt` `influx` `statsd` `graphite` `cef` `ltsv` `pcapng` |
-| Chimie | `sdf` `xyz` `mol2` |
+| Chimie | `sdf` `xyz` `mol2` `cml` |
 | Jeux | `pgn` `sgf` |
 | Archives web | `mhtml` `warc` |
-| Chiffrement | `pem` `der` |
+| Chiffrement | `pem` `der` `jwt` |
 | Playlists | `m3u` `pls` `xspf` `cue` |
 
 Plus de 1 000 alias d'entrée (par exemple `jpeg`, `tif`, `mk3d`, `apng`, `flac`,
@@ -210,7 +211,7 @@ modification du runtime, synchronisez la copie embarquée. Voir [AGENTS.md](../A
 python -m unittest discover -s tests -v
 ```
 
-Quarante et un tests de bout en bout couvrent la conversion texte/données, Markdown/HTML,
+136 tests de bout en bout couvrent la conversion texte/données, Markdown/HTML,
 le rendu de texte, l'image et l'ASCII, les formats d'image modernes (AVIF, JPEG 2000, QOI,
 PCX, SGI, DDS, ICNS, HEIC), l'audio/vidéo (si ffmpeg est présent), l'extraction de texte de
 documents et PDF, l'export de feuilles en CSV, le rendu de pages PDF, texte → PDF (latin
