@@ -20,6 +20,8 @@ from typing import Any
 from ..errors import ConversionFailed
 from .base import Converter, ConvertContext, register
 
+_MAX_ROWS = 500_000
+
 
 def _read_text(path: Path) -> str:
     return path.read_text(encoding="utf-8-sig", errors="replace")
@@ -1138,6 +1140,502 @@ class OsmConverter(Converter):
             _write_text(target, _delimited(_osm_rows(elements), "\t" if dst == "tsv" else ","))
 
 
+# -- OPML outlines -------------------------------------------------------
+
+def _parse_opml(text: str) -> dict[str, Any]:
+    try:
+        root = ET.fromstring(text)
+    except ET.ParseError as exc:
+        raise ConversionFailed(f"invalid OPML XML: {exc}") from exc
+    if _local(root.tag) != "opml":
+        raise ConversionFailed("document root is not <opml>")
+    title = ""
+    for element in root.iter():
+        if _local(element.tag) == "title":
+            title = (element.text or "").strip()
+            break
+    body = None
+    for child in root:
+        if _local(child.tag) == "body":
+            body = child
+            break
+    if body is None:
+        raise ConversionFailed("OPML document has no <body> element")
+
+    def outline_to_dict(element: ET.Element) -> dict[str, Any]:
+        item: dict[str, Any] = {key: value for key, value in element.attrib.items()}
+        children = [outline_to_dict(child) for child in element if _local(child.tag) == "outline"]
+        if children:
+            item["children"] = children
+        return item
+
+    outlines = [outline_to_dict(child) for child in body if _local(child.tag) == "outline"]
+    if not outlines:
+        raise ConversionFailed("OPML body has no outlines")
+    return {"title": title, "outlines": outlines}
+
+
+def _opml_outlines(value: Any) -> list[dict[str, Any]]:
+    if not isinstance(value, list) or not value:
+        raise ConversionFailed("OPML JSON requires a non-empty outlines list")
+    outlines: list[dict[str, Any]] = []
+    for item in value:
+        if not isinstance(item, dict):
+            raise ConversionFailed("OPML outline must be an object")
+        node: dict[str, Any] = {}
+        for key, item_value in item.items():
+            if key == "children" or item_value is None:
+                continue
+            node[str(key)] = _stringify(item_value)
+        children = item.get("children")
+        if isinstance(children, list) and children:
+            node["children"] = _opml_outlines(children)
+        outlines.append(node)
+    return outlines
+
+
+def _opml_document(value: Any) -> tuple[str, list[dict[str, Any]]]:
+    if isinstance(value, dict):
+        if "outlines" not in value:
+            raise ConversionFailed("OPML JSON requires an outlines list")
+        title = _stringify(value.get("title", "")).strip()
+        return title, _opml_outlines(value["outlines"])
+    if isinstance(value, list):
+        return "", _opml_outlines(value)
+    raise ConversionFailed("OPML JSON must be an object with outlines or an outline list")
+
+
+def _opml_rows(outlines: list[dict[str, Any]], depth: int = 0, rows: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
+    rows = [] if rows is None else rows
+    for item in outlines:
+        if not isinstance(item, dict):
+            continue
+        row: dict[str, Any] = {"depth": depth}
+        for key, value in item.items():
+            if key == "children":
+                continue
+            row[key] = value
+        rows.append(row)
+        children = item.get("children")
+        if isinstance(children, list) and children:
+            _opml_rows(children, depth + 1, rows)
+    return rows
+
+
+def _opml_from_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    roots: list[dict[str, Any]] = []
+    stack: list[tuple[int, dict[str, Any]]] = []
+    for row in rows:
+        if not any(_stringify(value).strip() for value in row.values()):
+            continue
+        raw_depth = _stringify(row.get("depth", "0")).strip() or "0"
+        try:
+            depth = int(float(raw_depth))
+        except ValueError as exc:
+            raise ConversionFailed(f"invalid OPML depth: {raw_depth!r}") from exc
+        if depth < 0:
+            raise ConversionFailed("OPML depth cannot be negative")
+        node = {
+            str(key): _stringify(value)
+            for key, value in row.items()
+            if key != "depth" and _stringify(value).strip() != ""
+        }
+        if not node:
+            node = {"text": ""}
+        while stack and stack[-1][0] >= depth:
+            stack.pop()
+        if not stack:
+            roots.append(node)
+        else:
+            parent = stack[-1][1]
+            parent.setdefault("children", []).append(node)
+        stack.append((depth, node))
+    if not roots:
+        raise ConversionFailed("no OPML rows found")
+    return roots
+
+
+def _write_opml(title: str, outlines: list[dict[str, Any]]) -> str:
+    root = ET.Element("opml", {"version": "2.0"})
+    head = ET.SubElement(root, "head")
+    ET.SubElement(head, "title").text = title or "OPML"
+    body = ET.SubElement(root, "body")
+
+    def add(parent: ET.Element, items: list[dict[str, Any]]) -> None:
+        for item in items:
+            if not isinstance(item, dict):
+                raise ConversionFailed("OPML outline must be an object")
+            attrs = {
+                str(key): _stringify(value)
+                for key, value in item.items()
+                if key != "children" and value is not None
+            }
+            element = ET.SubElement(parent, "outline", attrs)
+            children = item.get("children")
+            if isinstance(children, list) and children:
+                add(element, children)
+
+    add(body, outlines)
+    try:
+        ET.indent(root, space="  ")
+    except AttributeError:
+        pass
+    return '<?xml version="1.0" encoding="UTF-8"?>\n' + ET.tostring(root, encoding="unicode") + "\n"
+
+
+class OpmlConverter(Converter):
+    name = "opml-convert"
+    sources = frozenset({"opml", "json", "csv", "tsv"})
+    targets = frozenset({"opml", "json", "csv", "tsv"})
+    cost = 3
+    note = "Convert OPML subscription outlines to/from JSON, CSV and TSV"
+    pairs = frozenset(
+        (source, target)
+        for source in ("opml", "json", "csv", "tsv")
+        for target in ("opml", "json", "csv", "tsv")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "opml":
+            document = _parse_opml(_read_text(source))
+            title, outlines = document["title"], document["outlines"]
+        elif src == "json":
+            try:
+                value = json.loads(_read_text(source))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+            title, outlines = _opml_document(value)
+        else:
+            rows = _from_delimited(_read_text(source), "\t" if src == "tsv" else ",")
+            title, outlines = "", _opml_from_rows(rows)
+        if dst == "opml":
+            _write_text(target, _write_opml(str(title), outlines))
+        elif dst == "json":
+            _write_text(
+                target,
+                json.dumps({"title": title, "outlines": outlines}, ensure_ascii=False, indent=2) + "\n",
+            )
+        else:
+            _write_text(target, _delimited(_opml_rows(outlines), "\t" if dst == "tsv" else ","))
+
+
+# -- TCX (Garmin Training Center Database) -------------------------------
+
+def _parse_tcx(text: str) -> list[dict[str, Any]]:
+    try:
+        root = ET.fromstring(text)
+    except ET.ParseError as exc:
+        raise ConversionFailed(f"invalid TCX XML: {exc}") from exc
+    activities = [element for element in root.iter() if _local(element.tag) == "activity"]
+    if not activities:
+        raise ConversionFailed("no TCX activities found")
+    rows: list[dict[str, Any]] = []
+    for activity in activities:
+        sport = activity.get("Sport", "")
+        activity_id = ""
+        for child in activity:
+            if _local(child.tag) == "id":
+                activity_id = (child.text or "").strip()
+                break
+        for lap in activity.iter():
+            if _local(lap.tag) != "lap":
+                continue
+            for point in lap.iter():
+                if _local(point.tag) != "trackpoint":
+                    continue
+                row: dict[str, Any] = {
+                    "activity": activity_id,
+                    "sport": sport,
+                    "type": "trkpt",
+                    "time": "",
+                    "lat": "",
+                    "lon": "",
+                    "ele": "",
+                    "dist": "",
+                    "hr": "",
+                    "cadence": "",
+                }
+                for child in point:
+                    tag = _local(child.tag)
+                    text_value = (child.text or "").strip()
+                    if tag == "time":
+                        row["time"] = text_value
+                    elif tag == "altitudemeters":
+                        row["ele"] = text_value
+                    elif tag == "distancemeters":
+                        row["dist"] = text_value
+                    elif tag == "cadence":
+                        row["cadence"] = text_value
+                    elif tag == "position":
+                        for sub in child:
+                            sub_tag = _local(sub.tag)
+                            sub_text = (sub.text or "").strip()
+                            if sub_tag == "latitudedegrees":
+                                row["lat"] = sub_text
+                            elif sub_tag == "longitudedegrees":
+                                row["lon"] = sub_text
+                    elif tag == "heartratebpm":
+                        for sub in child:
+                            if _local(sub.tag) == "value":
+                                row["hr"] = (sub.text or "").strip()
+                rows.append(row)
+                if len(rows) > _MAX_ROWS:
+                    raise ConversionFailed("TCX trackpoint limit exceeded")
+    if not rows:
+        raise ConversionFailed("no TCX trackpoints found")
+    return rows
+
+
+def _write_tcx(rows: list[dict[str, Any]]) -> str:
+    uri = "http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2"
+    ns = "{" + uri + "}"
+    ET.register_namespace("", uri)
+    root = ET.Element(ns + "TrainingCenterDatabase")
+    activities_el = ET.SubElement(root, ns + "Activities")
+    first = rows[0] if rows else {}
+    activity = ET.SubElement(
+        activities_el,
+        ns + "Activity",
+        {"Sport": _stringify(first.get("sport", "") or "Running")},
+    )
+    ET.SubElement(activity, ns + "Id").text = _stringify(
+        first.get("activity", "") or "2024-01-01T00:00:00Z"
+    )
+    lap = ET.SubElement(
+        activity,
+        ns + "Lap",
+        {"StartTime": _stringify(first.get("time", "") or "2024-01-01T00:00:00Z")},
+    )
+    track = ET.SubElement(lap, ns + "Track")
+    for row in rows:
+        if not isinstance(row, dict):
+            raise ConversionFailed("TCX row must be an object")
+        point = ET.SubElement(track, ns + "Trackpoint")
+        if row.get("time") not in (None, ""):
+            ET.SubElement(point, ns + "Time").text = _stringify(row["time"])
+        lat = _stringify(row.get("lat", "")).strip()
+        lon = _stringify(row.get("lon", "")).strip()
+        if lat and lon:
+            position = ET.SubElement(point, ns + "Position")
+            ET.SubElement(position, ns + "LatitudeDegrees").text = lat
+            ET.SubElement(position, ns + "LongitudeDegrees").text = lon
+        if row.get("ele") not in (None, ""):
+            ET.SubElement(point, ns + "AltitudeMeters").text = _stringify(row["ele"])
+        if row.get("dist") not in (None, ""):
+            ET.SubElement(point, ns + "DistanceMeters").text = _stringify(row["dist"])
+        if row.get("hr") not in (None, ""):
+            heart = ET.SubElement(point, ns + "HeartRateBpm")
+            ET.SubElement(heart, ns + "Value").text = _stringify(row["hr"])
+        if row.get("cadence") not in (None, ""):
+            ET.SubElement(point, ns + "Cadence").text = _stringify(row["cadence"])
+    try:
+        ET.indent(root, space="  ")
+    except AttributeError:
+        pass
+    return '<?xml version="1.0" encoding="UTF-8"?>\n' + ET.tostring(root, encoding="unicode") + "\n"
+
+
+class TcxConverter(Converter):
+    name = "tcx-convert"
+    sources = frozenset({"tcx", "json", "csv", "tsv"})
+    targets = frozenset({"tcx", "json", "csv", "tsv"})
+    cost = 3
+    note = "Convert Garmin TCX activities and trackpoints to/from JSON, CSV and TSV"
+    pairs = frozenset(
+        (source, target)
+        for source in ("tcx", "json", "csv", "tsv")
+        for target in ("tcx", "json", "csv", "tsv")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "tcx":
+            rows = _parse_tcx(_read_text(source))
+        elif src == "json":
+            try:
+                rows = _rows(json.loads(_read_text(source)))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            rows = _from_delimited(_read_text(source), "\t" if src == "tsv" else ",")
+        if dst == "tcx":
+            if not rows:
+                raise ConversionFailed("no TCX rows to write")
+            _write_text(target, _write_tcx(rows))
+        elif dst == "json":
+            _write_text(target, json.dumps(rows, ensure_ascii=False, indent=2) + "\n")
+        else:
+            _write_text(target, _delimited(rows, "\t" if dst == "tsv" else ","))
+
+
+# -- NMEA 0183 GPS sentences ---------------------------------------------
+
+def _nmea_checksum(body: str) -> str:
+    value = 0
+    for char in body:
+        value ^= ord(char)
+    return f"{value:02X}"
+
+
+def _nmea_coord(value: str, hemisphere: str) -> float | None:
+    if not value:
+        return None
+    try:
+        raw = float(value)
+    except ValueError:
+        return None
+    degrees = int(raw // 100)
+    minutes = raw - degrees * 100
+    result = degrees + minutes / 60.0
+    if hemisphere.strip().upper() in {"S", "W"}:
+        result = -result
+    return round(result, 7)
+
+
+def _parse_nmea(text: str) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        if not line.startswith("$"):
+            raise ConversionFailed(f"invalid NMEA sentence: {line!r}")
+        body = line[1:]
+        checksum_ok = True
+        if "*" in body:
+            body, _, checksum = body.rpartition("*")
+            checksum = checksum.strip().upper()
+            if not re.fullmatch(r"[0-9A-F]{2}", checksum):
+                raise ConversionFailed(f"invalid NMEA checksum: {line!r}")
+            checksum_ok = _nmea_checksum(body) == checksum
+        if "," not in body:
+            raise ConversionFailed(f"invalid NMEA sentence: {line!r}")
+        header, _, rest = body.partition(",")
+        header = header.upper()
+        if not re.fullmatch(r"[A-Z0-9]{5}", header):
+            raise ConversionFailed(f"invalid NMEA sentence header: {header!r}")
+        talker = header[:2]
+        sentence_type = header[2:]
+        fields = rest.split(",")
+        row: dict[str, Any] = {
+            "talker": talker,
+            "type": sentence_type,
+            "fields": fields,
+            "checksum_ok": checksum_ok,
+        }
+        if sentence_type == "GGA" and len(fields) >= 6:
+            row["time"] = fields[0]
+            row["lat"] = _nmea_coord(fields[1], fields[2])
+            row["lon"] = _nmea_coord(fields[3], fields[4])
+            row["fix"] = fields[5]
+            if len(fields) > 6:
+                row["satellites"] = fields[6]
+            if len(fields) > 8:
+                row["alt"] = fields[8]
+        elif sentence_type == "RMC" and len(fields) >= 7:
+            row["time"] = fields[0]
+            row["status"] = fields[1]
+            row["lat"] = _nmea_coord(fields[2], fields[3])
+            row["lon"] = _nmea_coord(fields[4], fields[5])
+            if len(fields) > 6:
+                row["speed"] = fields[6]
+            if len(fields) > 7:
+                row["course"] = fields[7]
+            if len(fields) > 8:
+                row["date"] = fields[8]
+        elif fields:
+            row["time"] = fields[0]
+        rows.append(row)
+        if len(rows) > _MAX_ROWS:
+            raise ConversionFailed("NMEA sentence limit exceeded")
+    if not rows:
+        raise ConversionFailed("no NMEA sentences found")
+    return rows
+
+
+def _nmea_rows(value: Any) -> list[dict[str, Any]]:
+    raw_rows = _rows(value)
+    rows: list[dict[str, Any]] = []
+    for item in raw_rows:
+        if not isinstance(item, dict):
+            continue
+        talker = _stringify(item.get("talker", "")).strip().upper()
+        sentence_type = _stringify(item.get("type", "")).strip().upper()
+        if not re.fullmatch(r"[A-Z0-9]{2}", talker):
+            raise ConversionFailed(f"invalid NMEA talker: {talker!r}")
+        if not re.fullmatch(r"[A-Z0-9]{3}", sentence_type):
+            raise ConversionFailed(f"invalid NMEA sentence type: {sentence_type!r}")
+        raw_fields = item.get("fields", [])
+        if isinstance(raw_fields, str):
+            text = raw_fields.strip()
+            if text.startswith("["):
+                try:
+                    raw_fields = json.loads(text)
+                except json.JSONDecodeError as exc:
+                    raise ConversionFailed("invalid NMEA fields JSON") from exc
+            else:
+                raw_fields = text.split(",") if text else []
+        if not isinstance(raw_fields, list):
+            raise ConversionFailed("NMEA fields must be a list")
+        fields = ["" if field is None else str(field) for field in raw_fields]
+        if not fields:
+            raise ConversionFailed("NMEA row requires fields")
+        rows.append({"talker": talker, "type": sentence_type, "fields": fields})
+    if not rows:
+        raise ConversionFailed("no NMEA rows found")
+    return rows
+
+
+def _write_nmea(rows: list[dict[str, Any]]) -> str:
+    lines: list[str] = []
+    for row in rows:
+        talker = str(row.get("talker", "")).upper()
+        sentence_type = str(row.get("type", "")).upper()
+        fields = row.get("fields", [])
+        if not isinstance(fields, list) or not fields:
+            raise ConversionFailed("NMEA row requires fields")
+        body = f"{talker}{sentence_type}," + ",".join(str(field) for field in fields)
+        lines.append(f"${body}*{_nmea_checksum(body)}")
+    if not lines:
+        raise ConversionFailed("no NMEA sentences to write")
+    return "\n".join(lines) + "\n"
+
+
+class NmeaConverter(Converter):
+    name = "nmea-convert"
+    sources = frozenset({"nmea", "json", "csv", "tsv"})
+    targets = frozenset({"nmea", "json", "csv", "tsv"})
+    cost = 3
+    note = "Convert NMEA 0183 GPS sentences to/from JSON, CSV and TSV"
+    pairs = frozenset(
+        (source, target)
+        for source in ("nmea", "json", "csv", "tsv")
+        for target in ("nmea", "json", "csv", "tsv")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "nmea":
+            rows = _parse_nmea(_read_text(source))
+        elif src == "json":
+            try:
+                rows = _nmea_rows(json.loads(_read_text(source)))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            rows = _nmea_rows(_from_delimited(_read_text(source), "\t" if src == "tsv" else ","))
+        if dst == "nmea":
+            _write_text(target, _write_nmea(rows))
+        elif dst == "json":
+            _write_text(target, json.dumps(rows, ensure_ascii=False, indent=2) + "\n")
+        else:
+            _write_text(target, _delimited(rows, "\t" if dst == "tsv" else ","))
+
+
 for _converter in (
     KmlConverter(),
     GeoJsonConverter(),
@@ -1149,5 +1647,8 @@ for _converter in (
     DotConverter(),
     DotenvConverter(),
     OsmConverter(),
+    OpmlConverter(),
+    TcxConverter(),
+    NmeaConverter(),
 ):
     register(_converter)

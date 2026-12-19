@@ -1,4 +1,4 @@
-"""Bioinformatics text formats: FASTA, FASTQ, BED, GFF and GenBank.
+"""Bioinformatics text formats: FASTA, FASTQ, BED, GFF/GTF and GenBank.
 
 Parsers are intentionally small and dependency-free. They handle the common
 plain-text dialects used in day-to-day sequence and feature work, and convert
@@ -11,6 +11,7 @@ file.
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 from ..errors import ConversionFailed
@@ -526,6 +527,92 @@ class GffConverter(Converter):
         if dst == "bed":
             rows = _gff_to_bed(rows)
         _emit(rows, dst, target)
+
+
+# -- GTF (Gene Transfer Format) ------------------------------------------
+
+_GTF_ATTRIBUTE = re.compile(r'([A-Za-z0-9_.:-]+)\s+(?:"([^"]*)"|([^;\s]+))\s*;?')
+
+
+def _parse_gtf_attributes(value: str) -> dict[str, str]:
+    attributes: dict[str, str] = {}
+    for match in _GTF_ATTRIBUTE.finditer(value):
+        key = match.group(1)
+        item = match.group(2) if match.group(2) is not None else match.group(3)
+        attributes[key] = item or ""
+    return attributes
+
+
+def _parse_gtf(text: str) -> list[dict[str, object]]:
+    rows: list[dict[str, object]] = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        values = line.split("\t")
+        if len(values) != 9:
+            raise ConversionFailed(f"GTF lines need 9 tab-separated columns: {line!r}")
+        row: dict[str, object] = dict(zip(_GFF_FIELDS, values))
+        row["attributes"] = _parse_gtf_attributes(values[8])
+        rows.append(row)
+        if len(rows) > _MAX_RECORDS:
+            raise ConversionFailed("GTF record limit exceeded")
+    _require_records(rows)
+    return rows
+
+
+def _write_gtf(rows: list[dict[str, object]]) -> str:
+    _require_records(rows)
+    lines: list[str] = []
+    for row in rows:
+        values: list[str] = []
+        for key in _GFF_FIELDS:
+            if key == "attributes":
+                attributes = row.get("attributes", {})
+                if isinstance(attributes, dict):
+                    rendered = " ".join(
+                        f'{name} "{_stringify(value).replace(chr(34), chr(92) + chr(34))}";'
+                        for name, value in attributes.items()
+                    )
+                else:
+                    rendered = _stringify(attributes)
+                values.append(rendered if rendered else ".")
+            else:
+                rendered = _stringify(row.get(key, "."))
+                values.append(rendered if rendered else ".")
+        lines.append("\t".join(values))
+    return "\n".join(lines) + "\n"
+
+
+class GtfConverter(Converter):
+    name = "gtf-convert"
+    sources = frozenset({"gtf", "gff", "json", "csv", "tsv"})
+    targets = frozenset({"gtf", "gff", "json", "csv", "tsv"})
+    cost = 3
+    note = "Convert GTF annotations to/from GFF, JSON, CSV and TSV"
+    pairs = frozenset(
+        (source, target)
+        for source in ("gtf", "gff", "json", "csv", "tsv")
+        for target in ("gtf", "gff", "json", "csv", "tsv")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "json":
+            rows = _as_rows(json.loads(_read_text(source)))
+        elif src in {"csv", "tsv"}:
+            rows = _from_delimited(_read_text(source), "\t" if src == "tsv" else ",")
+        elif src == "gff":
+            rows = _parse_gff(_read_text(source))
+        else:
+            rows = _parse_gtf(_read_text(source))
+        if dst == "gtf":
+            _write_text(target, _write_gtf(rows))
+        elif dst == "gff":
+            _write_text(target, _write_gff(rows))
+        else:
+            _emit(rows, dst, target)
 
 
 class GenbankConverter(Converter):
@@ -1062,6 +1149,7 @@ for _converter in (
     FastqConverter(),
     BedConverter(),
     GffConverter(),
+    GtfConverter(),
     GenbankConverter(),
     PdbConverter(),
     SamConverter(),

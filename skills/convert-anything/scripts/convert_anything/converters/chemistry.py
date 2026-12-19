@@ -1,10 +1,11 @@
-"""Chemical structure formats: MDL MOL/SDF (V2000).
+"""Chemical structure formats: MDL MOL/SDF (V2000) and XYZ coordinates.
 
 SDF records are parsed into molecules with atoms, bonds and data fields, then
-emitted to/from JSON, CSV and TSV. Tabular output uses one row per atom, bond
-or property (``record,title,kind,a,b,c,d``), mirroring the 3D mesh exchange
-convention. Standard library only; V3000 and malformed records raise
-ConversionFailed.
+emitted to/from JSON, CSV and TSV. XYZ files store atom coordinates with a
+title/comment line and convert to/from the same JSON/CSV/TSV shapes. Tabular
+output uses one row per atom, bond or property (``record,title,kind,a,b,c,d``),
+mirroring the 3D mesh exchange convention. Standard library only; V3000 and
+malformed records raise ConversionFailed.
 """
 
 from __future__ import annotations
@@ -410,4 +411,199 @@ class SdfConverter(Converter):
             _write_text(target, _delimited(_molecules_to_rows(molecules), "\t" if dst == "tsv" else ","))
 
 
+# -- XYZ coordinates -----------------------------------------------------
+
+def _parse_xyz(text: str) -> list[dict[str, object]]:
+    lines = text.splitlines()
+    molecules: list[dict[str, object]] = []
+    index = 0
+    while index < len(lines):
+        while index < len(lines) and not lines[index].strip():
+            index += 1
+        if index >= len(lines):
+            break
+        try:
+            count = int(lines[index].strip())
+        except ValueError as exc:
+            raise ConversionFailed(f"invalid XYZ atom count: {lines[index]!r}") from exc
+        if count <= 0 or count > _MAX_ATOMS:
+            raise ConversionFailed("XYZ atom count out of range")
+        index += 1
+        if index >= len(lines):
+            raise ConversionFailed("XYZ file is missing the comment line")
+        title = lines[index].strip()
+        index += 1
+        atoms: list[dict[str, object]] = []
+        for _ in range(count):
+            if index >= len(lines):
+                raise ConversionFailed("XYZ file is truncated")
+            parts = lines[index].split()
+            index += 1
+            if len(parts) < 4:
+                raise ConversionFailed(f"invalid XYZ atom line: {' '.join(parts)!r}")
+            element = parts[0]
+            if not re.fullmatch(r"[A-Za-z]{1,3}", element):
+                raise ConversionFailed(f"invalid XYZ element symbol: {element!r}")
+            try:
+                x, y, z = float(parts[1]), float(parts[2]), float(parts[3])
+            except ValueError as exc:
+                raise ConversionFailed("XYZ atom coordinates must be numeric") from exc
+            atoms.append({"element": element, "x": x, "y": y, "z": z})
+        molecules.append({"title": title, "atoms": atoms})
+        if len(molecules) > _MAX_RECORDS:
+            raise ConversionFailed("XYZ molecule limit exceeded")
+    if not molecules:
+        raise ConversionFailed("no XYZ molecules found")
+    return molecules
+
+
+def _xyz_atoms(value: object) -> list[dict[str, object]]:
+    if not isinstance(value, list) or not value:
+        raise ConversionFailed("XYZ molecule requires a non-empty atoms list")
+    atoms: list[dict[str, object]] = []
+    for item in value:
+        if not isinstance(item, dict):
+            raise ConversionFailed("XYZ atom must be an object")
+        element = _stringify(item.get("element", "")).strip()
+        if not re.fullmatch(r"[A-Za-z]{1,3}", element):
+            raise ConversionFailed(f"invalid XYZ element symbol: {element!r}")
+        try:
+            x, y, z = float(item.get("x", 0.0)), float(item.get("y", 0.0)), float(item.get("z", 0.0))
+        except (ValueError, TypeError) as exc:
+            raise ConversionFailed("XYZ atom coordinates must be numeric") from exc
+        atoms.append({"element": element, "x": x, "y": y, "z": z})
+    return atoms
+
+
+def _xyz_molecules(value: object) -> list[dict[str, object]]:
+    if isinstance(value, dict):
+        if isinstance(value.get("molecules"), list):
+            value = value["molecules"]
+        elif "atoms" in value:
+            value = [value]
+        else:
+            raise ConversionFailed("XYZ JSON needs a molecule object or a list of molecules")
+    if not isinstance(value, list):
+        raise ConversionFailed("XYZ JSON must be a list of molecules")
+    molecules: list[dict[str, object]] = []
+    for item in value:
+        if not isinstance(item, dict):
+            raise ConversionFailed("XYZ molecule must be an object")
+        atoms = _xyz_atoms(item.get("atoms"))
+        title = _stringify(item.get("title", item.get("comment", ""))).replace("\n", " ").strip()
+        molecules.append({"title": title, "atoms": atoms})
+    if not molecules:
+        raise ConversionFailed("no XYZ molecules to write")
+    return molecules
+
+
+def _xyz_to_rows(molecules: list[dict[str, object]]) -> list[dict[str, object]]:
+    rows: list[dict[str, object]] = []
+    for index, molecule in enumerate(molecules, start=1):
+        atoms = molecule.get("atoms", [])
+        if not isinstance(atoms, list):
+            continue
+        for atom in atoms:
+            if not isinstance(atom, dict):
+                continue
+            rows.append(
+                {
+                    "molecule": index,
+                    "title": molecule.get("title", ""),
+                    "element": atom.get("element", ""),
+                    "x": atom.get("x", 0.0),
+                    "y": atom.get("y", 0.0),
+                    "z": atom.get("z", 0.0),
+                }
+            )
+    return rows
+
+
+def _xyz_from_rows(rows: list[dict[str, object]]) -> list[dict[str, object]]:
+    grouped: dict[str, dict[str, object]] = {}
+    order: list[str] = []
+    for row in rows:
+        if not any(_stringify(value).strip() for value in row.values()):
+            continue
+        key = _stringify(row.get("molecule", "1")).strip() or "1"
+        if key not in grouped:
+            grouped[key] = {"title": _stringify(row.get("title", "")).strip(), "atoms": []}
+            order.append(key)
+        atoms = grouped[key]["atoms"]
+        if isinstance(atoms, list):
+            atoms.append(
+                {
+                    "element": _stringify(row.get("element", "")).strip(),
+                    "x": row.get("x", ""),
+                    "y": row.get("y", ""),
+                    "z": row.get("z", ""),
+                }
+            )
+    if not order:
+        raise ConversionFailed("no XYZ rows found")
+    molecules: list[dict[str, object]] = []
+    for key in order:
+        raw = grouped[key]
+        molecules.append({"title": raw["title"], "atoms": _xyz_atoms(raw["atoms"])})
+    return molecules
+
+
+def _write_xyz(molecules: list[dict[str, object]]) -> str:
+    frames: list[str] = []
+    for molecule in molecules:
+        atoms = molecule.get("atoms", [])
+        if not isinstance(atoms, list) or not atoms:
+            raise ConversionFailed("XYZ molecule has no atoms")
+        lines = [str(len(atoms)), str(molecule.get("title", "") or "")]
+        for atom in atoms:
+            if not isinstance(atom, dict):
+                raise ConversionFailed("XYZ atom must be an object")
+            element = _stringify(atom.get("element", "")).strip()
+            try:
+                x = float(atom.get("x", 0.0))
+                y = float(atom.get("y", 0.0))
+                z = float(atom.get("z", 0.0))
+            except (ValueError, TypeError) as exc:
+                raise ConversionFailed("XYZ atom coordinates must be numeric") from exc
+            lines.append(f"{element:<2s} {x:12.6f} {y:12.6f} {z:12.6f}")
+        frames.append("\n".join(lines))
+    if not frames:
+        raise ConversionFailed("no XYZ molecules to write")
+    return "\n".join(frames) + "\n"
+
+
+class XyzConverter(Converter):
+    name = "xyz-convert"
+    sources = frozenset({"xyz", "json", "csv", "tsv"})
+    targets = frozenset({"xyz", "json", "csv", "tsv"})
+    cost = 3
+    note = "Convert XYZ molecular coordinates to/from JSON, CSV and TSV"
+    pairs = frozenset(
+        (source, target)
+        for source in ("xyz", "json", "csv", "tsv")
+        for target in ("xyz", "json", "csv", "tsv")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "xyz":
+            molecules = _parse_xyz(_read_text(source))
+        elif src == "json":
+            try:
+                molecules = _xyz_molecules(json.loads(_read_text(source)))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            rows = _from_delimited(_read_text(source), "\t" if src == "tsv" else ",")
+            molecules = _xyz_from_rows(rows)
+        if dst == "xyz":
+            _write_text(target, _write_xyz(molecules))
+        elif dst == "json":
+            _write_text(target, json.dumps(molecules, ensure_ascii=False, indent=2) + "\n")
+        else:
+            _write_text(target, _delimited(_xyz_to_rows(molecules), "\t" if dst == "tsv" else ","))
+
+
 register(SdfConverter())
+register(XyzConverter())
