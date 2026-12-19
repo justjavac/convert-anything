@@ -490,6 +490,26 @@ _CANONICAL_EXTENSIONS: dict[str, tuple[str, ...]] = {
     "pls": ("pls",),
     "xspf": ("xspf",),
     "cue": ("cue", "cuesheet"),
+    "xresources": ("xresources", "xrdb", "xdefaults"),
+    "dockerfile": ("dockerfile", "containerfile"),
+    "pkgconfig": ("pkgconfig", "pc", "pkg-config"),
+    "wireguard": ("wireguard", "wgconf", "wg"),
+    "robots": ("robots", "robotstxt"),
+    "errorlog": ("errorlog", "apacherelog", "nginxerrorlog", "iiserrorlog"),
+    "w3clog": ("w3clog", "w3c", "iislog", "w3cextended"),
+    "netflow": ("netflow", "nf5", "netflow5", "netflowv5"),
+    "nmap": ("nmap", "nmapxml", "nmap-xml"),
+    "npy": ("npy", "numpy"),
+    "wig": ("wig", "wiggle"),
+    "phylip": ("phylip", "phy", "phylip-relaxed", "phylip-interleaved"),
+    "cml": ("cml", "cmlxml", "xml-cml"),
+    "sexp": ("sexp", "s-expr", "s-expression"),
+    "bencode": ("bencode", "benc", "torrent"),
+    "jwt": ("jwt", "jws"),
+    "rdoc": ("rdoc",),
+    "spdx": ("spdx", "spdxtv", "spdx-tag-value"),
+    "po": ("po", "pot", "gettext"),
+    "gedcom": ("gedcom", "ged", "gedcom5", "gedcom551"),
 }
 for _canonical, _tokens in _CANONICAL_EXTENSIONS.items():
     for _token in _tokens:
@@ -910,5 +930,7 @@ for _canonical in (
     "reg", "pem", "der", "statsd", "graphite", "cef", "ltsv", "fix",
     "beancount", "mol2", "clustal", "stockholm", "pcapng", "textile",
     "creole", "pod", "m3u", "pls", "xspf", "cue",
+    "xresources", "dockerfile", "pkgconfig", "wireguard", "robots", "errorlog", "w3clog", "netflow", "nmap", "npy",
+    "wig", "phylip", "cml", "sexp", "bencode", "jwt", "rdoc", "spdx", "po", "gedcom",
 ):
     EXTENSION_ALIASES[_canonical] = _canonical

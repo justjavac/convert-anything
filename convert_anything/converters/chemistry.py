@@ -1011,6 +1011,234 @@ class Mol2Converter(Converter):
             _write_text(target, _delimited(_mol2_to_rows(molecules), "\t" if dst == "tsv" else ","))
 
 
+# -- CML (Chemical Markup Language) --------------------------------------
+
+def _cml_local(tag: str) -> str:
+    return tag.rsplit("}", 1)[-1]
+
+
+def _cml_bond_order(value: object) -> int:
+    if value is None or not str(value).strip():
+        return 1
+    text = str(value).strip()
+    mapping = {
+        "s": "1", "single": "1", "d": "2", "double": "2",
+        "t": "3", "triple": "3", "a": "4", "aromatic": "4",
+    }
+    text = mapping.get(text.lower(), text)
+    try:
+        order = int(text)
+    except ValueError as exc:
+        raise ConversionFailed(f"invalid CML bond order: {value!r}") from exc
+    if order < 1:
+        raise ConversionFailed("CML bond order must be positive")
+    return order
+
+
+def _parse_cml(text: str) -> list[dict[str, object]]:
+    import xml.etree.ElementTree as ET
+
+    try:
+        root = ET.fromstring(text)
+    except ET.ParseError as exc:
+        raise ConversionFailed(f"invalid CML XML: {exc}") from exc
+    root_name = _cml_local(root.tag).lower()
+    if root_name == "molecule":
+        molecule_elements = [root]
+    elif root_name == "cml":
+        molecule_elements = [
+            child for child in root if _cml_local(child.tag).lower() == "molecule"
+        ]
+    else:
+        raise ConversionFailed("CML XML root must be molecule or cml")
+    molecules: list[dict[str, object]] = []
+    for element in molecule_elements:
+        title = element.get("title", "")
+        if not title:
+            for child in element:
+                if _cml_local(child.tag).lower() == "title" and child.text:
+                    title = child.text.strip()
+                    break
+        atoms: list[dict[str, object]] = []
+        atom_ids: dict[str, int] = {}
+        bonds: list[dict[str, object]] = []
+        for child in element:
+            name = _cml_local(child.tag).lower()
+            if name == "atomarray":
+                for atom_el in child:
+                    if _cml_local(atom_el.tag).lower() != "atom":
+                        continue
+                    element_type = atom_el.get("elementType", "").strip()
+                    if not element_type:
+                        raise ConversionFailed("CML atom is missing elementType")
+                    try:
+                        x = float(atom_el.get("x3", atom_el.get("x2", "0")) or 0.0)
+                        y = float(atom_el.get("y3", atom_el.get("y2", "0")) or 0.0)
+                        z = float(atom_el.get("z3", "0") or 0.0)
+                    except ValueError as exc:
+                        raise ConversionFailed("CML atom coordinates must be numeric") from exc
+                    index = len(atoms) + 1
+                    atom_id = atom_el.get("id", "")
+                    if atom_id:
+                        if atom_id in atom_ids:
+                            raise ConversionFailed(f"duplicate CML atom id: {atom_id!r}")
+                        atom_ids[atom_id] = index
+                    atoms.append({"element": element_type, "x": x, "y": y, "z": z})
+                    if len(atoms) > _MAX_ATOMS:
+                        raise ConversionFailed("CML atom limit exceeded")
+            elif name == "bondarray":
+                for bond_el in child:
+                    if _cml_local(bond_el.tag).lower() != "bond":
+                        continue
+                    refs = bond_el.get(
+                        "atomRefs2", bond_el.get("atomRefs", "")
+                    ).split()
+                    if len(refs) != 2:
+                        raise ConversionFailed("CML bond needs two atom references")
+                    try:
+                        first, second = atom_ids[refs[0]], atom_ids[refs[1]]
+                    except KeyError as exc:
+                        raise ConversionFailed(
+                            f"unknown CML atom reference: {exc.args[0]!r}"
+                        ) from exc
+                    bonds.append(
+                        {
+                            "a": first,
+                            "b": second,
+                            "order": _cml_bond_order(bond_el.get("order")),
+                        }
+                    )
+        if not atoms:
+            raise ConversionFailed("CML molecule has no atoms")
+        molecules.append(
+            _normalize_molecule({"title": title, "atoms": atoms, "bonds": bonds})
+        )
+        if len(molecules) > _MAX_RECORDS:
+            raise ConversionFailed("CML molecule limit exceeded")
+    if not molecules:
+        raise ConversionFailed("no CML molecules found")
+    return molecules
+
+
+def _write_cml(molecules: list[dict[str, object]]) -> str:
+    import xml.etree.ElementTree as ET
+
+    if not molecules:
+        raise ConversionFailed("no CML molecules to write")
+    root = ET.Element("cml", {"xmlns": "http://www.xml-cml.org/schema"})
+    for molecule in molecules:
+        if not isinstance(molecule, dict):
+            raise ConversionFailed("CML molecule must be an object")
+        mol_el = ET.SubElement(
+            root, "molecule", {"title": _stringify(molecule.get("title", ""))}
+        )
+        atom_array = ET.SubElement(mol_el, "atomArray")
+        atoms = molecule.get("atoms", [])
+        if not isinstance(atoms, list) or not atoms:
+            raise ConversionFailed("CML molecule has no atoms")
+        atom_ids: list[str] = []
+        for index, atom in enumerate(atoms, start=1):
+            if not isinstance(atom, dict):
+                raise ConversionFailed("CML atom must be an object")
+            atom_id = f"a{index}"
+            atom_ids.append(atom_id)
+            element = _stringify(atom.get("element", "")).strip()
+            if not element:
+                raise ConversionFailed("CML atom needs an element symbol")
+            try:
+                x = float(atom.get("x", 0.0))
+                y = float(atom.get("y", 0.0))
+                z = float(atom.get("z", 0.0))
+            except (ValueError, TypeError) as exc:
+                raise ConversionFailed("CML atom coordinates must be numeric") from exc
+            ET.SubElement(
+                atom_array,
+                "atom",
+                {
+                    "id": atom_id,
+                    "elementType": element,
+                    "x3": repr(x),
+                    "y3": repr(y),
+                    "z3": repr(z),
+                },
+            )
+        bonds = molecule.get("bonds", [])
+        if bonds is None:
+            bonds = []
+        if not isinstance(bonds, list):
+            raise ConversionFailed("CML bonds must be a list")
+        if bonds:
+            bond_array = ET.SubElement(mol_el, "bondArray")
+            for bond in bonds:
+                if not isinstance(bond, dict):
+                    raise ConversionFailed("CML bond must be an object")
+                try:
+                    first = int(bond.get("a", 0))
+                    second = int(bond.get("b", 0))
+                    order = int(bond.get("order", 1))
+                except (ValueError, TypeError) as exc:
+                    raise ConversionFailed("CML bond fields must be integers") from exc
+                if not (1 <= first <= len(atom_ids) and 1 <= second <= len(atom_ids)):
+                    raise ConversionFailed("CML bond atom index out of range")
+                if order < 1:
+                    raise ConversionFailed("CML bond order must be positive")
+                ET.SubElement(
+                    bond_array,
+                    "bond",
+                    {
+                        "atomRefs2": f"{atom_ids[first - 1]} {atom_ids[second - 1]}",
+                        "order": str(order),
+                    },
+                )
+    try:
+        ET.indent(root, space="  ")
+    except AttributeError:  # pragma: no cover - Python < 3.9
+        pass
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        + ET.tostring(root, encoding="unicode")
+        + "\n"
+    )
+
+
+class CmlConverter(Converter):
+    name = "cml-convert"
+    sources = frozenset({"cml", "json", "csv", "tsv", "xyz"})
+    targets = frozenset({"cml", "json", "csv", "tsv", "xyz"})
+    cost = 3
+    note = "Convert Chemical Markup Language molecules to/from JSON, CSV, TSV and XYZ"
+    pairs = frozenset(
+        (source, target)
+        for source in ("cml", "json", "csv", "tsv")
+        for target in ("cml", "json", "csv", "tsv")
+        if source != target
+    ) | {("cml", "xyz"), ("xyz", "cml")}
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "cml":
+            molecules = _parse_cml(_read_text(source))
+        elif src == "xyz":
+            molecules = _parse_xyz(_read_text(source))
+        elif src == "json":
+            try:
+                molecules = _molecules_from_data(json.loads(_read_text(source)))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            rows = _from_delimited(_read_text(source), "\t" if src == "tsv" else ",")
+            molecules = _molecules_from_rows(rows)
+        if dst == "cml":
+            _write_text(target, _write_cml(molecules))
+        elif dst == "xyz":
+            _write_text(target, _write_xyz(molecules))
+        elif dst == "json":
+            _write_text(target, json.dumps(molecules, ensure_ascii=False, indent=2) + "\n")
+        else:
+            _write_text(target, _delimited(_molecules_to_rows(molecules), "\t" if dst == "tsv" else ","))
+
+
 register(SdfConverter())
 register(XyzConverter())
 register(Mol2Converter())
+register(CmlConverter())

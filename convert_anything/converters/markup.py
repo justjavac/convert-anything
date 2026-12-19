@@ -1616,10 +1616,143 @@ class PodConverter(Converter):
             raise ConversionFailed(f"unsupported target format: {dst}")
 
 
+# -- RDoc ----------------------------------------------------------------
+
+_RDOC_HEADING = re.compile(r"^(={1,6})\s+(.*?)\s*=*\s*$")
+_RDOC_LINK_BRACED = re.compile(r"\{([^}]+)\}\[([^\]]+)\]")
+_RDOC_LINK_BARE = re.compile(r"([A-Za-z0-9_.-]+)\[(https?://[^\]]+)\]")
+
+
+def _rdoc_inline(text: str) -> str:
+    value = re.sub(
+        r"<(tt|code)>(.*?)</\1>",
+        lambda match: "`" + match.group(2) + "`",
+        text,
+        flags=re.IGNORECASE,
+    )
+    value = re.sub(
+        r"<(em|i)>(.*?)</\1>",
+        lambda match: "*" + match.group(2) + "*",
+        value,
+        flags=re.IGNORECASE,
+    )
+    value = re.sub(
+        r"<(b|strong)>(.*?)</\1>",
+        lambda match: "**" + match.group(2) + "**",
+        value,
+        flags=re.IGNORECASE,
+    )
+    value = _RDOC_LINK_BRACED.sub(
+        lambda match: f"[{match.group(1)}]({match.group(2)})", value
+    )
+    value = _RDOC_LINK_BARE.sub(
+        lambda match: f"[{match.group(1)}]({match.group(2)})", value
+    )
+    value = re.sub(
+        r"(?<!\w)\+([^+\n]+)\+(?!\w)",
+        lambda match: "`" + match.group(1) + "`",
+        value,
+    )
+    value = re.sub(
+        r"(?<!\*)\*([^*\n]+)\*(?!\*)",
+        lambda match: "**" + match.group(1) + "**",
+        value,
+    )
+    value = re.sub(
+        r"(?<!\w)_([^_\n]+)_(?!\w)",
+        lambda match: "*" + match.group(1) + "*",
+        value,
+    )
+    value = re.sub(r"\s*:nodoc:(?:\s+all)?", "", value)
+    return value.replace(":doc:", "")
+
+
+def _rdoc_to_markdown(text: str) -> str:
+    lines = text.splitlines()
+    output: list[str] = []
+    index = 0
+    while index < len(lines):
+        raw = lines[index]
+        stripped = raw.strip()
+        if stripped.startswith("=begin"):
+            index += 1
+            while index < len(lines) and not lines[index].strip().startswith("=end"):
+                index += 1
+            index += 1
+            continue
+        if stripped.startswith("=end"):
+            index += 1
+            continue
+        if stripped and raw.startswith(("  ", "\t")):
+            code_lines: list[str] = []
+            while index < len(lines):
+                candidate = lines[index]
+                if candidate.strip() and candidate.startswith(("  ", "\t")):
+                    code_lines.append(candidate)
+                    index += 1
+                else:
+                    break
+            indent = min(len(line) - len(line.lstrip()) for line in code_lines)
+            output.append("```")
+            output.extend(
+                line[indent:] if len(line) >= indent else "" for line in code_lines
+            )
+            output.append("```")
+            continue
+        if not stripped:
+            output.append("")
+            index += 1
+            continue
+        heading = _RDOC_HEADING.match(stripped)
+        if heading:
+            level = len(heading.group(1))
+            title = _rdoc_inline(heading.group(2).strip().rstrip("=").strip())
+            output.append("#" * level + " " + title)
+            index += 1
+            continue
+        bullet = re.match(r"^\*\s+(.*)$", stripped)
+        if bullet:
+            output.append("- " + _rdoc_inline(bullet.group(1)))
+            index += 1
+            continue
+        numbered = re.match(r"^#\s+(.*)$", stripped)
+        if numbered:
+            output.append("1. " + _rdoc_inline(numbered.group(1)))
+            index += 1
+            continue
+        output.append(_rdoc_inline(stripped))
+        index += 1
+    result = re.sub(r"\n{3,}", "\n\n", "\n".join(output)).strip()
+    return result + "\n" if result else ""
+
+
+class RdocConverter(Converter):
+    name = "rdoc-convert"
+    sources = frozenset({"rdoc"})
+    targets = frozenset({"md", "txt"})
+    cost = 3
+    note = "Convert RDoc markup to Markdown or plain text"
+    pairs = frozenset({("rdoc", "md"), ("rdoc", "txt")})
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src != "rdoc":
+            raise ConversionFailed(f"unsupported source format: {src}")
+        markdown = _rdoc_to_markdown(_read_text(source))
+        if not markdown:
+            raise ConversionFailed("RDoc document contains no text")
+        if dst == "md":
+            _write_text(target, markdown)
+        elif dst == "txt":
+            _write_text(target, _markdown_to_plain(markdown))
+        else:
+            raise ConversionFailed(f"unsupported target format: {dst}")
+
+
 for _converter in (
     MermaidConverter(), RstConverter(), OrgConverter(),
     AdocConverter(), MediawikiConverter(), TexConverter(),
     BbcodeConverter(), ManConverter(), TextileConverter(), CreoleConverter(),
-    PodConverter(),
+    PodConverter(), RdocConverter(),
 ):
     register(_converter)

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+import json
 import re
 import zipfile
 from pathlib import Path
@@ -55,22 +57,22 @@ GROUPS: dict[str, set[str]] = {
     "structured": {
         "rss", "atom", "sitemap", "opml", "har", "junit", "dot", "dotenv",
         "mermaid", "qif", "ofx", "patch", "mt940", "ledger", "camt",
-        "beancount", "fix",
+        "beancount", "fix", "po", "spdx", "gedcom",
     },
-    "bio": {"fasta", "fastq", "bed", "gff", "gtf", "genbank", "pdb", "sam", "newick", "clustal", "stockholm"},
-    "markup": {"rst", "org", "adoc", "mediawiki", "tex", "bbcode", "man", "textile", "creole", "pod"},
-    "ops": {"syslog", "accesslog", "hosts"},
-    "ml": {"arff", "libsvm"},
+    "bio": {"fasta", "fastq", "bed", "gff", "gtf", "genbank", "pdb", "sam", "newick", "clustal", "stockholm", "phylip", "wig"},
+    "markup": {"rst", "org", "adoc", "mediawiki", "tex", "bbcode", "man", "textile", "creole", "pod", "rdoc"},
+    "ops": {"syslog", "accesslog", "hosts", "errorlog", "w3clog", "netflow", "nmap"},
+    "ml": {"arff", "libsvm", "npy"},
     "mesh": {"obj", "stl", "ply", "off", "gcode"},
     "geospatial": {"gpx", "kml", "geojson", "wkt", "osm", "tcx", "nmea"},
     "citation": {"bib", "ris"},
-    "serialization": {"cbor", "msgpack", "bson", "pbtxt"},
-    "config": {"crontab", "fstab", "ldif", "desktop", "systemd", "sshconfig", "dns", "reg"},
+    "serialization": {"cbor", "msgpack", "bson", "pbtxt", "sexp", "bencode"},
+    "config": {"crontab", "fstab", "ldif", "desktop", "systemd", "sshconfig", "dns", "reg", "xresources", "dockerfile", "pkgconfig", "wireguard", "robots"},
     "telemetry": {"prometheus", "pcap", "logfmt", "influx", "statsd", "graphite", "cef", "ltsv", "pcapng"},
-    "chemistry": {"sdf", "xyz", "mol2"},
+    "chemistry": {"sdf", "xyz", "mol2", "cml"},
     "games": {"pgn", "sgf"},
     "webarchive": {"mhtml", "warc"},
-    "crypto": {"pem", "der"},
+    "crypto": {"pem", "der", "jwt"},
     "playlist": {"m3u", "pls", "xspf", "cue"},
 }
 
@@ -95,25 +97,26 @@ ENGINE_BY_GROUP: dict[str, str] = {
     ),
     "subtitle": "Python standard library",
     "geospatial": "Python standard library (xml.etree / json)",
-    "structured": "Python standard library (xml.etree / json / config parsers)",
-    "bio": "Python standard library (sequence, feature and alignment parsers)",
-    "markup": "Python standard library (lightweight markup, roff and POD parsers)",
-    "ops": "Python standard library (log and host-file parsers)",
-    "ml": "Python standard library (dataset format parsers)",
+    "structured": "Python standard library (xml.etree / json / config and localization parsers)",
+    "bio": "Python standard library (sequence, feature, alignment, PHYLIP and WIG parsers)",
+    "markup": "Python standard library (lightweight markup, roff, RDoc and POD parsers)",
+    "ops": "Python standard library (log, host, W3C, NetFlow and Nmap parsers)",
+    "ml": "Python standard library (dataset and NumPy array parsers)",
     "mesh": "Python standard library (plain-text 3D mesh and G-code parsers)",
     "citation": "Python standard library (BibTeX and RIS parsers)",
-    "serialization": "Python standard library (CBOR, MessagePack, BSON and pbtxt codecs)",
-    "config": "Python standard library (configuration, registry and DNS zone parsers)",
+    "serialization": "Python standard library (CBOR, MessagePack, BSON, pbtxt, S-expression and bencode codecs)",
+    "config": "Python standard library (configuration, registry, Xresources, Dockerfile, pkg-config, WireGuard, robots and DNS zone parsers)",
     "telemetry": "Python standard library (Prometheus, StatsD, Graphite, logfmt, LTSV, CEF, InfluxDB and PCAP/PCAPNG parsers)",
-    "chemistry": "Python standard library (MDL V2000, XYZ and MOL2 structure parsers)",
+    "chemistry": "Python standard library (MDL V2000, XYZ, MOL2 and CML structure parsers)",
     "games": "Python standard library (chess PGN and Go SGF parsers)",
     "webarchive": "Python standard library (MIME and WARC archive parsers)",
-    "crypto": "Python standard library (PEM and DER container codecs)",
+    "crypto": "Python standard library (PEM, DER and JWT container codecs)",
     "playlist": "Python standard library (playlist and cue-sheet parsers)",
 }
 
 _MAGIC: list[tuple[bytes, str]] = [
     (b"\x89PNG\r\n\x1a\n", "png"),
+    (b"\x93NUMPY", "npy"),
     (b"\xff\xd8\xff", "jpg"),
     (b"GIF87a", "gif"),
     (b"GIF89a", "gif"),
@@ -163,6 +166,21 @@ _FTYP_BRANDS: dict[bytes, str] = {
     b"3gp5": "3gp",
     b"3g2a": "3gp",
 }
+
+
+def _looks_like_jwt(head: bytes) -> bool:
+    """Return True for a JWS compact token whose header decodes to JSON."""
+    line = head.split(b"\n", 1)[0].strip()
+    if not re.fullmatch(rb"[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*", line):
+        return False
+    header_segment = line.split(b".", 1)[0]
+    padded = header_segment + b"=" * (-len(header_segment) % 4)
+    try:
+        raw = base64.urlsafe_b64decode(padded)
+        parsed = json.loads(raw.decode("utf-8"))
+    except Exception:
+        return False
+    return isinstance(parsed, dict) and "alg" in parsed
 
 
 
@@ -243,6 +261,9 @@ def sniff(path: str | Path) -> str | None:
                 return "webp"
             return None
         return candidate
+    # NetFlow v5 export packets: version 5 followed by a count of at most 30.
+    if len(head) >= 24 and head[:2] == b"\x00\x05" and int.from_bytes(head[2:4], "big") <= 30:
+        return "netflow"
     if len(head) >= 12 and head[4:8] == b"ftyp":
         return _FTYP_BRANDS.get(head[8:12], "mp4")
     # MPEG transport streams: 188-byte packets starting with 0x47. `.m2ts` and
@@ -265,6 +286,16 @@ def sniff(path: str | Path) -> str | None:
         return "m3u"
     if text_head.startswith(b"[PLAYLIST]"):
         return "pls"
+    if _looks_like_jwt(head):
+        return "jwt"
+    if text_head.startswith(b"SPDXVERSION:"):
+        return "spdx"
+    if re.search(rb"(?im)^#Fields:\s*\S+", head):
+        return "w3clog"
+    if re.search(rb'(?m)^msgid\s+"', head) and re.search(
+        rb'(?m)^msgstr(?:_plural)?(?:\[\d+\])?\s+"', head
+    ):
+        return "po"
     if text_head.startswith(b"<?XML") and b"<!DOCTYPE PLIST" in head[:400].upper():
         return "plist"
     if text_head.startswith(b"[DESKTOP ENTRY]"):
@@ -280,6 +311,10 @@ def sniff(path: str | Path) -> str | None:
     upper_xml = head[:800].upper()
     if b"<OPML" in upper_xml:
         return "opml"
+    if b"<NMAPRUN" in upper_xml:
+        return "nmap"
+    if b"<MOLECULE" in upper_xml and (b"<ATOMARRAY" in upper_xml or b"XML-CML.ORG" in upper_xml):
+        return "cml"
     if b"<PLAYLIST" in upper_xml and (b"XSPF" in upper_xml or b"HTTP://XSPF.ORG" in upper_xml):
         return "xspf"
     if b"<TRAININGCENTERDATABASE" in upper_xml:
@@ -359,9 +394,17 @@ def sniff(path: str | Path) -> str | None:
         columns = bed_line.split(b"\t")
         if len(columns) >= 3 and columns[1].strip().isdigit() and columns[2].strip().isdigit():
             return "bed"
+    # Wiggle genome tracks: track header or variableStep/fixedStep sections.
+    if re.match(rb"(?i)^track\s+type=wiggle", first_line) or re.search(
+        rb"(?m)^(?:variableStep|fixedStep)\s+chrom=\S+", head
+    ):
+        return "wig"
     # Finance interchange formats.
     if text_head.startswith(b"!TYPE:"):
         return "qif"
+    # GEDCOM genealogy: level-0 HEAD or record lines with @xref@ identifiers.
+    if re.match(rb"^0 (?:@[^@\s]+@ )?(?:HEAD|INDI|FAM|SOUR|SUBM|TRLR)\b", head):
+        return "gedcom"
     if b"<OFX>" in head[:200].upper():
         return "ofx"
     # Emacs Org-mode headings begin with a leading asterisk and space.
@@ -400,6 +443,12 @@ def sniff(path: str | Path) -> str | None:
         head,
     ):
         return "accesslog"
+    # Apache/Nginx error logs: "[time] [level] ..." or "YYYY/MM/DD HH:MM:SS [level] ...".
+    if re.match(rb"^\[[^\]]+\]\s+\[[A-Za-z][A-Za-z0-9_.:-]*\]", head) or re.match(
+        rb"^\d{4}/\d{2}/\d{2} \d{2}:\d{2}:\d{2}\s+\[(?:emerg|alert|crit|error|warn|notice|info|debug)\]",
+        head,
+    ):
+        return "errorlog"
     # Chemistry structures (MDL V2000).
     if b"M  END" in head[:2000].upper() or (
         b"V2000" in head[:400].upper() and b"$$$$" in head[:4000]
@@ -420,6 +469,10 @@ def sniff(path: str | Path) -> str | None:
     if not head.lstrip().startswith((b"{", b"[", b"<")):
         if b"'''" in head[:400] or re.search(rb"\[\[[^\]]+\]\]", head[:400]):
             return "mediawiki"
+    if re.search(rb"(?m)^=begin(?:\s|$)", head) or re.search(
+        rb":(?:nodoc|doc|title|main|section|category|stopdoc|startdoc):", head
+    ):
+        return "rdoc"
     if re.match(rb"^=+\s+\S", first_text_line):
         return "adoc"
     # Prometheus text exposition.
@@ -439,6 +492,17 @@ def sniff(path: str | Path) -> str | None:
         and (b":" in head[:400] or b"," in head[:400])
     ):
         return "newick"
+    # S-expressions: balanced Lisp forms that are not SGF or Newick trees.
+    sexp_head = stripped_head
+    while sexp_head.startswith(b";"):
+        newline = sexp_head.find(b"\n")
+        sexp_head = sexp_head[newline + 1:].lstrip() if newline >= 0 else b""
+    if (
+        sexp_head.startswith(b"(")
+        and not sexp_head.startswith(b"(;")
+        and not re.search(rb"\)\s*;\s*$", sexp_head)
+    ):
+        return "sexp"
     # crontab: every non-comment, non-env line has 5 schedule fields or an @macro.
     cron_lines = [
         line.strip()
@@ -506,7 +570,53 @@ def sniff(path: str | Path) -> str | None:
         break
     if re.match(rb"^(?:N\d+\s*)?[GMT]\d+(?:\.\d+)?\b", gcode_first):
         return "gcode"
-    # Configuration dialects: systemd units, SSH client config, DNS zones.
+    # Configuration dialects: robots.txt, Xresources, WireGuard, pkg-config,
+    # Dockerfiles, systemd units, SSH client config and DNS zones.
+    if re.search(rb"(?im)^\s*user-agent\s*:\s*\S", head) and re.search(
+        rb"(?im)^\s*(?:disallow|allow|sitemap|crawl-delay)\s*:", head
+    ):
+        return "robots"
+    xresources_line = b""
+    for raw_line in head.split(b"\n"):
+        candidate_line = raw_line.strip()
+        if not candidate_line or candidate_line.startswith((b"!", b"#")):
+            continue
+        xresources_line = candidate_line
+        break
+    if re.match(
+        rb"^(?:\*[A-Za-z0-9_.*-]+|[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_.*-]+)+)\s*:\s*\S",
+        xresources_line,
+    ):
+        return "xresources"
+    if re.search(rb"(?im)^\s*\[Interface\]\s*$", head) and re.search(
+        rb"(?im)^\s*(?:PrivateKey|Address|ListenPort)\s*=", head
+    ):
+        return "wireguard"
+    pkgconfig_fields = re.findall(
+        rb"(?m)^(?:Name|Version|Description|Libs|Cflags|Requires(?:\.private)?|Libs\.private)\s*:",
+        head,
+    )
+    if len(pkgconfig_fields) >= 2 and re.search(rb"(?m)^(?:Name|Version)\s*:", head):
+        return "pkgconfig"
+    if head[:60].upper().startswith(b"# SYNTAX=DOCKER/DOCKERFILE"):
+        return "dockerfile"
+    docker_lines = [
+        raw_line.strip()
+        for raw_line in head.split(b"\n")
+        if raw_line.strip() and not raw_line.strip().startswith(b"#")
+    ]
+    if (
+        docker_lines
+        and re.match(rb"(?i)^FROM\s+\S+", docker_lines[0])
+        and any(
+            re.match(
+                rb"(?i)^(?:RUN|CMD|COPY|ADD|ENV|WORKDIR|EXPOSE|ENTRYPOINT|LABEL|ARG|USER|VOLUME|HEALTHCHECK|SHELL|STOPSIGNAL|ONBUILD)\s+",
+                line,
+            )
+            for line in docker_lines[1:4]
+        )
+    ):
+        return "dockerfile"
     if re.search(
         rb"(?m)^\s*\[(?:Unit|Service|Install|Socket|Timer|Mount|Automount|Path|Scope|Slice|Journal|Manager|Match)\]",
         head,
@@ -584,6 +694,13 @@ def sniff(path: str | Path) -> str | None:
         return "clustal"
     if text_head.startswith(b"# STOCKHOLM"):
         return "stockholm"
+    phylip_lines = [line.strip() for line in head.split(b"\n") if line.strip()][:2]
+    if (
+        len(phylip_lines) == 2
+        and re.match(rb"^\d+\s+\d+$", phylip_lines[0])
+        and re.match(rb"^\S+\s+[A-Za-z*?.\-]{2,}", phylip_lines[1])
+    ):
+        return "phylip"
     if text_head.startswith(b"WINDOWS REGISTRY EDITOR VERSION") or text_head.startswith(b"REGEDIT4"):
         return "reg"
     if text_head.startswith(b"@<TRIPOS>MOLECULE"):
@@ -613,6 +730,13 @@ def sniff(path: str | Path) -> str | None:
         b"INDEX" in head.upper() or b"FILE " in head.upper()
     ):
         return "cue"
+    # Bencode dictionaries/lists/integers (including .torrent files).
+    if (
+        re.match(rb"^d(?:\d+:|e)", head)
+        or re.match(rb"^l(?:d|l|i|[0-9]|e)", head)
+        or re.match(rb"^i-?\d+e", head)
+    ):
+        return "bencode"
     return None
 
 

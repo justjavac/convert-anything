@@ -209,5 +209,103 @@ class DerConverter(Converter):
         raise ConversionFailed(f"unsupported pair: {src} -> {dst}")
 
 
-for _converter in (PemConverter(), DerConverter()):
+# -- JWT (JSON Web Token) ------------------------------------------------
+
+def _b64url_decode(segment: str, label: str) -> bytes:
+    padded = segment + "=" * (-len(segment) % 4)
+    try:
+        return base64.urlsafe_b64decode(padded.encode("ascii"))
+    except (binascii.Error, ValueError, UnicodeEncodeError) as exc:
+        raise ConversionFailed(f"invalid base64url in JWT {label}") from exc
+
+
+def _b64url_encode(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).decode("ascii").rstrip("=")
+
+
+def _parse_jwt(text: str) -> dict[str, Any]:
+    compact = text.strip()
+    if not compact:
+        raise ConversionFailed("empty JWT token")
+    parts = compact.split(".")
+    if len(parts) == 5:
+        raise ConversionFailed("encrypted JWT (JWE) is not supported")
+    if len(parts) != 3:
+        raise ConversionFailed("JWT must have three dot-separated segments")
+    header_segment, payload_segment, signature_segment = parts
+    if not header_segment or not payload_segment:
+        raise ConversionFailed("JWT header and payload segments must not be empty")
+    for segment, label in (
+        (header_segment, "header"),
+        (payload_segment, "payload"),
+        (signature_segment, "signature"),
+    ):
+        if not re.fullmatch(r"[A-Za-z0-9_-]*", segment):
+            raise ConversionFailed(f"JWT {label} segment is not base64url")
+    try:
+        header = json.loads(_b64url_decode(header_segment, "header").decode("utf-8"))
+        payload = json.loads(_b64url_decode(payload_segment, "payload").decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ConversionFailed("JWT header and payload must be UTF-8 JSON objects") from exc
+    if not isinstance(header, dict) or not isinstance(payload, dict):
+        raise ConversionFailed("JWT header and payload must be JSON objects")
+    return {"header": header, "payload": payload, "signature": signature_segment}
+
+
+def _jwt_document(value: object) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        raise ConversionFailed("JWT JSON must be an object")
+    header = value.get("header")
+    payload = value.get("payload")
+    if not isinstance(header, dict) or not isinstance(payload, dict):
+        raise ConversionFailed("JWT JSON needs header and payload objects")
+    signature = value.get("signature", "")
+    if signature is None:
+        signature = ""
+    if not isinstance(signature, str) or not re.fullmatch(r"[A-Za-z0-9_-]*", signature):
+        raise ConversionFailed("JWT signature must be a base64url string")
+    return {"header": header, "payload": payload, "signature": signature}
+
+
+def _write_jwt(doc: dict[str, Any]) -> str:
+    header_bytes = json.dumps(
+        doc["header"], separators=(",", ":"), ensure_ascii=False
+    ).encode("utf-8")
+    payload_bytes = json.dumps(
+        doc["payload"], separators=(",", ":"), ensure_ascii=False
+    ).encode("utf-8")
+    return (
+        f"{_b64url_encode(header_bytes)}.{_b64url_encode(payload_bytes)}."
+        f"{doc['signature']}\n"
+    )
+
+
+class JwtConverter(Converter):
+    name = "jwt-convert"
+    sources = frozenset({"jwt", "json"})
+    targets = frozenset({"jwt", "json"})
+    cost = 3
+    note = "Decode JWT (JWS compact) tokens to/from JSON header, payload and signature"
+    pairs = frozenset({("jwt", "json"), ("json", "jwt")})
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "jwt":
+            doc = _parse_jwt(_read_text(source))
+        elif src == "json":
+            try:
+                doc = _jwt_document(json.loads(_read_text(source)))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            raise ConversionFailed(f"unsupported source format: {src}")
+        if dst == "json":
+            _write_text(target, json.dumps(doc, ensure_ascii=False, indent=2) + "\n")
+        elif dst == "jwt":
+            _write_text(target, _write_jwt(doc))
+        else:
+            raise ConversionFailed(f"unsupported target format: {dst}")
+
+
+for _converter in (PemConverter(), DerConverter(), JwtConverter()):
     register(_converter)

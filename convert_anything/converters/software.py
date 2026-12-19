@@ -1,0 +1,787 @@
+"""Software project metadata formats: Dockerfiles, pkg-config, gettext PO and SPDX.
+
+Dockerfiles are parsed into ordered instruction records (comments and line
+continuations handled); pkg-config ``.pc`` files keep variables and fields;
+gettext ``.po`` catalogs preserve entries, plural forms and comments; SPDX
+tag-value documents keep their blank-line separated stanzas. All four formats
+convert to/from JSON (and CSV/TSV where records are tabular). Standard library
+only; malformed input raises ConversionFailed.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+from ..errors import ConversionFailed
+from .base import Converter, ConvertContext, register
+
+_MAX_ROWS = 200_000
+
+
+def _read_text(path: Path) -> str:
+    return path.read_text(encoding="utf-8-sig", errors="replace")
+
+
+def _write_text(path: Path, text: str) -> None:
+    path.write_text(text, encoding="utf-8")
+
+
+def _stringify(value: object) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, (dict, list)):
+        return json.dumps(value, ensure_ascii=False)
+    return str(value)
+
+
+def _delimited(rows: list[dict[str, object]], delimiter: str) -> str:
+    import csv
+    import io
+
+    fields: list[str] = []
+    for row in rows:
+        for key in row:
+            if key not in fields:
+                fields.append(key)
+    fields = fields or ["value"]
+    buffer = io.StringIO(newline="")
+    writer = csv.DictWriter(buffer, fieldnames=fields, delimiter=delimiter)
+    writer.writeheader()
+    for row in rows:
+        writer.writerow({key: _stringify(row.get(key, "")) for key in fields})
+    return buffer.getvalue().replace("\r\n", "\n")
+
+
+def _from_delimited(text: str, delimiter: str) -> list[dict[str, str]]:
+    import csv
+    import io
+
+    return list(csv.DictReader(io.StringIO(text), delimiter=delimiter))
+
+
+# -- Dockerfile ----------------------------------------------------------
+
+_DOCKER_INSTRUCTIONS = frozenset(
+    {
+        "FROM", "RUN", "CMD", "LABEL", "MAINTAINER", "EXPOSE", "ENV", "ADD",
+        "COPY", "ENTRYPOINT", "VOLUME", "USER", "WORKDIR", "ARG", "ONBUILD",
+        "STOPSIGNAL", "HEALTHCHECK", "SHELL",
+    }
+)
+
+
+def _parse_dockerfile(text: str) -> dict[str, object]:
+    logical: list[str] = []
+    buffer = ""
+    for raw in text.splitlines():
+        stripped = raw.strip()
+        if not buffer:
+            if not stripped or stripped.startswith("#"):
+                continue
+            if stripped.endswith("\\"):
+                buffer = stripped[:-1].rstrip()
+                continue
+            logical.append(stripped)
+        else:
+            if not stripped or stripped.startswith("#"):
+                continue
+            if stripped.endswith("\\"):
+                buffer += " " + stripped[:-1].rstrip()
+                continue
+            buffer += " " + stripped
+            logical.append(buffer)
+            buffer = ""
+    if buffer:
+        logical.append(buffer)
+    instructions: list[dict[str, str]] = []
+    for line in logical:
+        parts = line.split(None, 1)
+        if not parts:
+            continue
+        instruction = parts[0].upper()
+        if instruction not in _DOCKER_INSTRUCTIONS:
+            raise ConversionFailed(f"unknown Dockerfile instruction: {parts[0]!r}")
+        arguments = parts[1].strip() if len(parts) > 1 else ""
+        if not arguments:
+            raise ConversionFailed(f"Dockerfile {instruction} instruction needs arguments")
+        instructions.append({"instruction": instruction, "arguments": arguments})
+        if len(instructions) > _MAX_ROWS:
+            raise ConversionFailed("Dockerfile instruction limit exceeded")
+    if not instructions:
+        raise ConversionFailed("no Dockerfile instructions found")
+    return {"instructions": instructions}
+
+
+def _dockerfile_document(value: object) -> dict[str, object]:
+    if isinstance(value, dict) and "instructions" in value:
+        raw = value["instructions"]
+    elif isinstance(value, list):
+        raw = value
+    else:
+        raise ConversionFailed("Dockerfile JSON must contain an instructions list")
+    if not isinstance(raw, list) or not raw:
+        raise ConversionFailed("Dockerfile JSON needs a non-empty instructions list")
+    instructions: list[dict[str, str]] = []
+    for item in raw:
+        if isinstance(item, str):
+            parts = item.strip().split(None, 1)
+            instruction = parts[0].upper() if parts else ""
+            arguments = parts[1].strip() if len(parts) > 1 else ""
+        elif isinstance(item, dict):
+            instruction = _stringify(item.get("instruction", "")).strip().upper()
+            arguments = _stringify(item.get("arguments", item.get("args", ""))).strip()
+        else:
+            raise ConversionFailed("Dockerfile instruction must be an object or string")
+        if instruction not in _DOCKER_INSTRUCTIONS:
+            raise ConversionFailed(f"unknown Dockerfile instruction: {instruction!r}")
+        if not arguments:
+            raise ConversionFailed(f"Dockerfile {instruction} instruction needs arguments")
+        instructions.append({"instruction": instruction, "arguments": arguments})
+    return {"instructions": instructions}
+
+
+def _write_dockerfile(doc: dict[str, object]) -> str:
+    instructions = doc.get("instructions", [])
+    if not isinstance(instructions, list) or not instructions:
+        raise ConversionFailed("no Dockerfile instructions to write")
+    lines = []
+    for item in instructions:
+        if not isinstance(item, dict):
+            raise ConversionFailed("Dockerfile instruction must be an object")
+        lines.append(f"{item['instruction']} {item['arguments']}")
+    return "\n".join(lines) + "\n"
+
+
+class DockerfileConverter(Converter):
+    name = "dockerfile-convert"
+    sources = frozenset({"dockerfile", "json", "csv", "tsv"})
+    targets = frozenset({"dockerfile", "json", "csv", "tsv"})
+    cost = 3
+    note = "Convert Dockerfiles to/from JSON, CSV and TSV instruction records"
+    pairs = frozenset(
+        (source, target)
+        for source in ("dockerfile", "json", "csv", "tsv")
+        for target in ("dockerfile", "json", "csv", "tsv")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "dockerfile":
+            doc = _parse_dockerfile(_read_text(source))
+        elif src == "json":
+            try:
+                doc = _dockerfile_document(json.loads(_read_text(source)))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            rows = _from_delimited(_read_text(source), "\t" if src == "tsv" else ",")
+            doc = _dockerfile_document(rows)
+        if dst == "dockerfile":
+            _write_text(target, _write_dockerfile(doc))
+        elif dst == "json":
+            _write_text(target, json.dumps(doc, ensure_ascii=False, indent=2) + "\n")
+        else:
+            _write_text(target, _delimited(doc["instructions"], "\t" if dst == "tsv" else ","))
+
+
+# -- pkg-config ----------------------------------------------------------
+
+_PC_VAR = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$")
+_PC_FIELD = re.compile(r"^([A-Za-z][A-Za-z0-9_.-]*)\s*:\s*(.*)$")
+
+
+def _parse_pkgconfig(text: str) -> dict[str, object]:
+    variables: dict[str, str] = {}
+    fields: dict[str, str] = {}
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        match = _PC_VAR.match(line)
+        if match:
+            name = match.group(1)
+            if name in variables:
+                raise ConversionFailed(f"duplicate pkg-config variable: {name}")
+            variables[name] = match.group(2).strip()
+            continue
+        match = _PC_FIELD.match(line)
+        if match:
+            name = match.group(1)
+            if name in fields:
+                raise ConversionFailed(f"duplicate pkg-config field: {name}")
+            fields[name] = match.group(2).strip()
+            continue
+        raise ConversionFailed(f"invalid pkg-config line: {line[:80]!r}")
+    if not fields:
+        raise ConversionFailed("pkg-config file has no fields")
+    return {"variables": variables, "fields": fields}
+
+
+def _pkgconfig_document(value: object) -> dict[str, object]:
+    if isinstance(value, dict) and ("variables" in value or "fields" in value):
+        raw_vars = value.get("variables", {}) or {}
+        raw_fields = value.get("fields", {}) or {}
+        if not isinstance(raw_vars, dict) or not isinstance(raw_fields, dict):
+            raise ConversionFailed("pkg-config variables and fields must be objects")
+        variables = {str(key): _stringify(val) for key, val in raw_vars.items()}
+        fields = {str(key): _stringify(val) for key, val in raw_fields.items()}
+    elif isinstance(value, list):
+        variables, fields = {}, {}
+        for row in value:
+            if not isinstance(row, dict):
+                raise ConversionFailed("pkg-config rows must be objects")
+            kind = _stringify(row.get("kind", "field")).strip().lower() or "field"
+            name = _stringify(row.get("name", "")).strip()
+            val = _stringify(row.get("value", ""))
+            if not name:
+                raise ConversionFailed("pkg-config row needs a name")
+            if kind == "variable":
+                variables[name] = val
+            elif kind == "field":
+                fields[name] = val
+            else:
+                raise ConversionFailed(f"unknown pkg-config row kind: {kind!r}")
+    elif isinstance(value, dict):
+        variables = {}
+        fields = {str(key): _stringify(val) for key, val in value.items()}
+    else:
+        raise ConversionFailed("pkg-config JSON must be an object or a list of rows")
+    for name in variables:
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name):
+            raise ConversionFailed(f"invalid pkg-config variable name: {name!r}")
+    for name in fields:
+        if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_.-]*", name):
+            raise ConversionFailed(f"invalid pkg-config field name: {name!r}")
+    if not fields:
+        raise ConversionFailed("pkg-config document needs at least one field")
+    return {"variables": variables, "fields": fields}
+
+
+def _pkgconfig_rows(doc: dict[str, object]) -> list[dict[str, object]]:
+    rows: list[dict[str, object]] = []
+    variables = doc.get("variables", {})
+    fields = doc.get("fields", {})
+    if isinstance(variables, dict):
+        rows.extend(
+            {"kind": "variable", "name": name, "value": value}
+            for name, value in variables.items()
+        )
+    if isinstance(fields, dict):
+        rows.extend(
+            {"kind": "field", "name": name, "value": value}
+            for name, value in fields.items()
+        )
+    return rows
+
+
+def _write_pkgconfig(doc: dict[str, object]) -> str:
+    variables = doc.get("variables", {})
+    fields = doc.get("fields", {})
+    if not isinstance(variables, dict) or not isinstance(fields, dict) or not fields:
+        raise ConversionFailed("pkg-config document needs fields")
+    lines = [f"{name}={value}" for name, value in variables.items()]
+    if lines:
+        lines.append("")
+    lines.extend(f"{name}: {value}" for name, value in fields.items())
+    return "\n".join(lines) + "\n"
+
+
+class PkgConfigConverter(Converter):
+    name = "pkgconfig-convert"
+    sources = frozenset({"pkgconfig", "json", "csv", "tsv"})
+    targets = frozenset({"pkgconfig", "json", "csv", "tsv"})
+    cost = 3
+    note = "Convert pkg-config .pc files to/from JSON, CSV and TSV"
+    pairs = frozenset(
+        (source, target)
+        for source in ("pkgconfig", "json", "csv", "tsv")
+        for target in ("pkgconfig", "json", "csv", "tsv")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "pkgconfig":
+            doc = _parse_pkgconfig(_read_text(source))
+        elif src == "json":
+            try:
+                doc = _pkgconfig_document(json.loads(_read_text(source)))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            rows = _from_delimited(_read_text(source), "\t" if src == "tsv" else ",")
+            doc = _pkgconfig_document(rows)
+        if dst == "pkgconfig":
+            _write_text(target, _write_pkgconfig(doc))
+        elif dst == "json":
+            _write_text(target, json.dumps(doc, ensure_ascii=False, indent=2) + "\n")
+        else:
+            _write_text(target, _delimited(_pkgconfig_rows(doc), "\t" if dst == "tsv" else ","))
+
+
+# -- gettext PO ----------------------------------------------------------
+
+_PO_KEYWORD = re.compile(r'^(msgctxt|msgid_plural|msgid|msgstr(?:\[\d+\])?)\s+(".*")\s*$')
+_PO_COMMENT_FIELDS = (
+    ("#.", "extracted"),
+    ("#:", "references"),
+    ("#,", "flags"),
+    ("#", "comments"),
+)
+_PO_ESCAPES = {
+    "n": "\n", "t": "\t", "r": "\r", '"': '"', "\\": "\\",
+    "a": "\a", "b": "\b", "f": "\f", "v": "\v",
+}
+
+
+def _po_decode(token: str) -> str:
+    token = token.strip()
+    if len(token) < 2 or token[0] != '"' or token[-1] != '"':
+        raise ConversionFailed(f"invalid PO string: {token[:60]!r}")
+    body = token[1:-1]
+    result: list[str] = []
+    index = 0
+    while index < len(body):
+        char = body[index]
+        if char == "\\":
+            index += 1
+            if index >= len(body):
+                raise ConversionFailed("dangling backslash in PO string")
+            result.append(_PO_ESCAPES.get(body[index], body[index]))
+            index += 1
+        elif char == '"':
+            raise ConversionFailed("unescaped quote in PO string")
+        else:
+            result.append(char)
+            index += 1
+    return "".join(result)
+
+
+def _po_encode(value: object) -> str:
+    text = _stringify(value)
+    text = text.replace("\\", "\\\\").replace('"', '\\"')
+    text = text.replace("\n", "\\n").replace("\t", "\\t").replace("\r", "\\r")
+    return f'"{text}"'
+
+
+def _new_po_entry() -> dict[str, object]:
+    return {
+        "msgctxt": None,
+        "msgid": None,
+        "msgid_plural": None,
+        "msgstr": None,
+        "msgstr_plural": {},
+        "comments": [],
+        "extracted": [],
+        "references": [],
+        "flags": [],
+    }
+
+
+def _finish_po_entry(entry: dict[str, object], entries: list[dict[str, object]]) -> None:
+    if entry["msgid"] is None:
+        has_other = any(
+            entry[key] is not None
+            for key in ("msgctxt", "msgid_plural", "msgstr")
+        ) or any(entry[key] for key in ("msgstr_plural", "comments", "extracted", "references", "flags"))
+        if has_other:
+            raise ConversionFailed("PO entry has no msgid")
+        return
+    item: dict[str, object] = {"msgid": entry["msgid"]}
+    if entry["msgctxt"] is not None:
+        item["msgctxt"] = entry["msgctxt"]
+    if entry["msgid_plural"] is not None:
+        item["msgid_plural"] = entry["msgid_plural"]
+    plural = entry["msgstr_plural"]
+    if isinstance(plural, dict) and plural:
+        item["msgstr_plural"] = {
+            str(index): plural[index]
+            for index in sorted(plural)
+        }
+    else:
+        item["msgstr"] = entry["msgstr"] if entry["msgstr"] is not None else ""
+    for key in ("comments", "extracted", "references", "flags"):
+        values = entry[key]
+        if isinstance(values, list) and values:
+            item[key] = list(values)
+    entries.append(item)
+
+
+def _parse_po(text: str) -> list[dict[str, object]]:
+    entries: list[dict[str, object]] = []
+    entry = _new_po_entry()
+    has_entry = False
+    current_target: tuple[str, int | None] | None = None
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line:
+            if has_entry:
+                _finish_po_entry(entry, entries)
+                entry = _new_po_entry()
+                has_entry = False
+                current_target = None
+            continue
+        if line.startswith("#"):
+            if line.startswith("#~"):
+                continue
+            if line.startswith("#|"):
+                continue
+            for prefix, field in _PO_COMMENT_FIELDS:
+                if line.startswith(prefix):
+                    content = line[len(prefix):].strip()
+                    entry[field].append(content)
+                    has_entry = True
+                    break
+            continue
+        if line.startswith('"'):
+            if current_target is None:
+                raise ConversionFailed("PO continuation string without a keyword")
+            value = _po_decode(line)
+            kind, index = current_target
+            if kind == "msgstr_plural":
+                plural = entry["msgstr_plural"]
+                if isinstance(plural, dict) and index is not None:
+                    plural[index] = str(plural.get(index, "")) + value
+            else:
+                entry[kind] = str(entry[kind] or "") + value
+            continue
+        match = _PO_KEYWORD.match(line)
+        if not match:
+            raise ConversionFailed(f"invalid PO line: {line[:80]!r}")
+        keyword, token = match.group(1), match.group(2)
+        value = _po_decode(token)
+        if keyword in {"msgid", "msgctxt"} and entry["msgid"] is not None:
+            _finish_po_entry(entry, entries)
+            entry = _new_po_entry()
+            has_entry = False
+        has_entry = True
+        if keyword == "msgid":
+            entry["msgid"] = value
+            current_target = ("msgid", None)
+        elif keyword == "msgctxt":
+            entry["msgctxt"] = value
+            current_target = ("msgctxt", None)
+        elif keyword == "msgid_plural":
+            entry["msgid_plural"] = value
+            current_target = ("msgid_plural", None)
+        elif keyword == "msgstr":
+            entry["msgstr"] = value
+            current_target = ("msgstr", None)
+        else:
+            index_match = re.search(r"\[(\d+)\]", keyword)
+            if not index_match:
+                raise ConversionFailed(f"invalid PO plural keyword: {keyword!r}")
+            index = int(index_match.group(1))
+            plural = entry["msgstr_plural"]
+            if isinstance(plural, dict):
+                plural[index] = value
+            current_target = ("msgstr_plural", index)
+        if len(entries) > _MAX_ROWS:
+            raise ConversionFailed("PO entry limit exceeded")
+    if has_entry:
+        _finish_po_entry(entry, entries)
+    if not entries:
+        raise ConversionFailed("no PO entries found")
+    return entries
+
+
+def _po_entries(value: object) -> list[dict[str, object]]:
+    if isinstance(value, dict):
+        if isinstance(value.get("entries"), list):
+            value = value["entries"]
+        elif "msgid" in value:
+            value = [value]
+        else:
+            raise ConversionFailed("PO JSON needs an entries list or an entry object")
+    if not isinstance(value, list):
+        raise ConversionFailed("PO JSON must be a list of entries")
+    entries: list[dict[str, object]] = []
+    for item in value:
+        if not isinstance(item, dict):
+            raise ConversionFailed("PO entry must be an object")
+        if "msgid" not in item:
+            raise ConversionFailed("PO entry requires msgid")
+        normalized: dict[str, object] = {"msgid": _stringify(item["msgid"])}
+        if item.get("msgctxt") is not None:
+            normalized["msgctxt"] = _stringify(item["msgctxt"])
+        if item.get("msgid_plural") is not None:
+            normalized["msgid_plural"] = _stringify(item["msgid_plural"])
+        plural = item.get("msgstr_plural")
+        if isinstance(plural, dict) and plural:
+            normalized["msgstr_plural"] = {
+                str(key): _stringify(val) for key, val in plural.items()
+            }
+        else:
+            normalized["msgstr"] = _stringify(item.get("msgstr", ""))
+        for key in ("comments", "extracted", "references", "flags"):
+            values = item.get(key)
+            if values is None:
+                continue
+            if isinstance(values, str):
+                values = [values]
+            if not isinstance(values, list):
+                raise ConversionFailed(f"PO {key} must be a list of strings")
+            if values:
+                normalized[key] = [_stringify(value) for value in values]
+        entries.append(normalized)
+    if not entries:
+        raise ConversionFailed("no PO entries to write")
+    return entries
+
+
+def _write_po(entries: list[dict[str, object]]) -> str:
+    blocks: list[str] = []
+    for item in entries:
+        if not isinstance(item, dict) or "msgid" not in item:
+            raise ConversionFailed("PO entry requires msgid")
+        lines: list[str] = []
+        for key, prefix in (
+            ("comments", "# "),
+            ("extracted", "#. "),
+            ("references", "#: "),
+            ("flags", "#, "),
+        ):
+            values = item.get(key, [])
+            if isinstance(values, str):
+                values = [values]
+            if isinstance(values, list):
+                for value in values:
+                    lines.append(prefix + _stringify(value))
+        if item.get("msgctxt") is not None:
+            lines.append("msgctxt " + _po_encode(item["msgctxt"]))
+        lines.append("msgid " + _po_encode(item.get("msgid", "")))
+        if item.get("msgid_plural") is not None:
+            lines.append("msgid_plural " + _po_encode(item["msgid_plural"]))
+        plural = item.get("msgstr_plural")
+        if isinstance(plural, dict) and plural:
+            ordered = sorted(
+                plural,
+                key=lambda value: (0, int(value)) if str(value).isdigit() else (1, str(value)),
+            )
+            for index in ordered:
+                lines.append(f"msgstr[{index}] " + _po_encode(plural[index]))
+        else:
+            lines.append("msgstr " + _po_encode(item.get("msgstr", "")))
+        blocks.append("\n".join(lines))
+    if not blocks:
+        raise ConversionFailed("no PO entries to write")
+    return "\n\n".join(blocks) + "\n"
+
+
+def _po_rows(entries: list[dict[str, object]]) -> list[dict[str, object]]:
+    rows: list[dict[str, object]] = []
+    for item in entries:
+        msgstr = item.get("msgstr")
+        if msgstr is None:
+            plural = item.get("msgstr_plural", {})
+            if isinstance(plural, dict):
+                msgstr = plural.get("0", plural.get(0, ""))
+            else:
+                msgstr = ""
+        rows.append(
+            {
+                "msgctxt": item.get("msgctxt", ""),
+                "msgid": item.get("msgid", ""),
+                "msgstr": msgstr,
+            }
+        )
+    return rows
+
+
+def _po_from_rows(rows: list[dict[str, object]]) -> list[dict[str, object]]:
+    entries: list[dict[str, object]] = []
+    for row in rows:
+        if not any(_stringify(value).strip() for value in row.values()):
+            continue
+        entry: dict[str, object] = {
+            "msgid": _stringify(row.get("msgid", "")),
+            "msgstr": _stringify(row.get("msgstr", "")),
+        }
+        msgctxt = _stringify(row.get("msgctxt", ""))
+        if msgctxt:
+            entry["msgctxt"] = msgctxt
+        entries.append(entry)
+    if not entries:
+        raise ConversionFailed("no PO rows found")
+    return entries
+
+
+class PoConverter(Converter):
+    name = "po-convert"
+    sources = frozenset({"po", "json", "csv", "tsv"})
+    targets = frozenset({"po", "json", "csv", "tsv"})
+    cost = 3
+    note = "Convert gettext PO catalogs to/from JSON, CSV and TSV"
+    pairs = frozenset(
+        (source, target)
+        for source in ("po", "json", "csv", "tsv")
+        for target in ("po", "json", "csv", "tsv")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "po":
+            entries = _parse_po(_read_text(source))
+        elif src == "json":
+            try:
+                entries = _po_entries(json.loads(_read_text(source)))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            rows = _from_delimited(_read_text(source), "\t" if src == "tsv" else ",")
+            entries = _po_from_rows(rows)
+        if dst == "po":
+            _write_text(target, _write_po(entries))
+        elif dst == "json":
+            _write_text(target, json.dumps(entries, ensure_ascii=False, indent=2) + "\n")
+        else:
+            _write_text(target, _delimited(_po_rows(entries), "\t" if dst == "tsv" else ","))
+
+
+# -- SPDX tag-value ------------------------------------------------------
+
+_SPDX_TAG = re.compile(r"^[A-Za-z][A-Za-z0-9.-]*$")
+
+
+def _spdx_add(stanza: dict[str, object], tag: str, value: str) -> None:
+    if tag not in stanza:
+        stanza[tag] = value
+        return
+    existing = stanza[tag]
+    if isinstance(existing, list):
+        existing.append(value)
+    else:
+        stanza[tag] = [existing, value]
+
+
+def _parse_spdx(text: str) -> dict[str, object]:
+    stanzas: list[dict[str, object]] = []
+    current: dict[str, object] = {}
+    pending: tuple[str, list[str]] | None = None
+    for raw in text.splitlines():
+        line = raw.rstrip("\r")
+        if pending is not None:
+            tag, lines = pending
+            lines.append(line)
+            if "</text>" in line:
+                _spdx_add(current, tag, "\n".join(lines))
+                pending = None
+            continue
+        if not line.strip() or line.lstrip().startswith("#"):
+            if current:
+                stanzas.append(current)
+                current = {}
+            continue
+        if ":" not in line:
+            raise ConversionFailed(f"invalid SPDX line: {line[:80]!r}")
+        tag, _, value = line.partition(":")
+        tag, value = tag.strip(), value.strip()
+        if not _SPDX_TAG.fullmatch(tag):
+            raise ConversionFailed(f"invalid SPDX tag: {tag!r}")
+        if value.startswith("<text>") and "</text>" not in value:
+            pending = (tag, [value])
+            continue
+        _spdx_add(current, tag, value)
+    if pending is not None:
+        raise ConversionFailed("unterminated SPDX <text> block")
+    if current:
+        stanzas.append(current)
+    if not stanzas:
+        raise ConversionFailed("no SPDX stanzas found")
+    if "SPDXVersion" not in stanzas[0]:
+        raise ConversionFailed("SPDX document is missing SPDXVersion in the first stanza")
+    return {"stanzas": stanzas}
+
+
+def _spdx_document(value: object) -> dict[str, object]:
+    if isinstance(value, dict) and isinstance(value.get("stanzas"), list):
+        raw_stanzas = value["stanzas"]
+    elif isinstance(value, dict):
+        raw_stanzas = [value]
+    elif isinstance(value, list):
+        raw_stanzas = value
+    else:
+        raise ConversionFailed("SPDX JSON must be an object or a list of stanzas")
+    stanzas: list[dict[str, object]] = []
+    for raw in raw_stanzas:
+        if not isinstance(raw, dict):
+            raise ConversionFailed("SPDX stanza must be an object")
+        stanza: dict[str, object] = {}
+        for tag, val in raw.items():
+            tag = str(tag).strip()
+            if not _SPDX_TAG.fullmatch(tag):
+                raise ConversionFailed(f"invalid SPDX tag: {tag!r}")
+            values = val if isinstance(val, list) else [val]
+            for item in values:
+                text = _stringify(item)
+                if "\n" in text and not (
+                    text.startswith("<text>") and text.rstrip().endswith("</text>")
+                ):
+                    raise ConversionFailed(
+                        "SPDX multi-line values must be wrapped in <text>...</text>"
+                    )
+                _spdx_add(stanza, tag, text)
+        if stanza:
+            stanzas.append(stanza)
+    if not stanzas:
+        raise ConversionFailed("no SPDX stanzas to write")
+    if "SPDXVersion" not in stanzas[0]:
+        raise ConversionFailed("SPDX document is missing SPDXVersion in the first stanza")
+    return {"stanzas": stanzas}
+
+
+def _write_spdx(doc: dict[str, object]) -> str:
+    stanzas = doc.get("stanzas", [])
+    if not isinstance(stanzas, list) or not stanzas:
+        raise ConversionFailed("no SPDX stanzas to write")
+    blocks: list[str] = []
+    for stanza in stanzas:
+        if not isinstance(stanza, dict):
+            raise ConversionFailed("SPDX stanza must be an object")
+        lines: list[str] = []
+        for tag, value in stanza.items():
+            values = value if isinstance(value, list) else [value]
+            for item in values:
+                lines.append(f"{tag}: {_stringify(item)}")
+        if lines:
+            blocks.append("\n".join(lines))
+    if not blocks:
+        raise ConversionFailed("no SPDX stanzas to write")
+    return "\n\n".join(blocks) + "\n"
+
+
+class SpdxConverter(Converter):
+    name = "spdx-convert"
+    sources = frozenset({"spdx", "json"})
+    targets = frozenset({"spdx", "json"})
+    cost = 3
+    note = "Convert SPDX tag-value SBOM documents to/from JSON stanzas"
+    pairs = frozenset({("spdx", "json"), ("json", "spdx")})
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "spdx":
+            doc = _parse_spdx(_read_text(source))
+        elif src == "json":
+            try:
+                doc = _spdx_document(json.loads(_read_text(source)))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            raise ConversionFailed(f"unsupported source format: {src}")
+        if dst == "json":
+            _write_text(target, json.dumps(doc, ensure_ascii=False, indent=2) + "\n")
+        elif dst == "spdx":
+            _write_text(target, _write_spdx(doc))
+        else:
+            raise ConversionFailed(f"unsupported target format: {dst}")
+
+
+for _converter in (
+    DockerfileConverter(), PkgConfigConverter(), PoConverter(), SpdxConverter(),
+):
+    register(_converter)
