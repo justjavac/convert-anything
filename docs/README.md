@@ -18,7 +18,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/format-conversion-cover-dark.svg">
-    <img src="assets/format-conversion-cover-light.svg" alt="Any input to any output: 1,000+ recognized formats flow into one local convert-anything Skill and emerge as 226 verified output formats; install with npx skills add justjavac/convert-anything">
+    <img src="assets/format-conversion-cover-light.svg" alt="Any input to any output: 1,000+ recognized formats flow into one local convert-anything Skill and emerge as 246 verified output formats; install with npx skills add justjavac/convert-anything">
   </picture>
 </p>
 
@@ -41,7 +41,7 @@ No command syntax, parameters or format aliases to memorize. The Agent detects t
 ## What it does
 
 - **Any-to-any conversion**: text/data, images, audio, video and archives, automatically chaining intermediate formats when needed.
-- **Recognition scope**: 1,000+ real extensions, codec names and container formats (including ffmpeg demuxer names); the router keeps 226 canonical output formats executed by 144 converters.
+- **Recognition scope**: 1,000+ real extensions, codec names and container formats (including ffmpeg demuxer names); the router keeps 246 canonical output formats executed by 164 converters.
 - **Cross-domain bridges**: text → image / SVG / PDF (selectable Latin text); PDF → image; image → ASCII / optional OCR; video → audio / frame / GIF; audio → waveform; directory ↔ archive.
 - **Documents and text**: extract real text from PDF (pypdf), DOCX/XLSX/PPTX (including macro-enabled and template variants), ODF (ODT/ODS/ODP), EPUB, RTF, Jupyter notebooks and FB2; export worksheets to CSV/TSV; convert SRT ↔ WebVTT, ASS/SSA, SBV and LRC.
 - **Application formats**: export SQLite tables, iCalendar events, vCard contacts, GPX tracks and eml/mbox mailboxes to JSON/CSV; convert Apple plist and Java properties; TTML/SubViewer/SAMI subtitles.
@@ -52,6 +52,7 @@ No command syntax, parameters or format aliases to memorize. The Agent detects t
 - **Config, observability and specialist records**: convert JSONC/JSON5 and Protocol Buffers text (pbtxt), systemd units, SSH configs and DNS zone files, logfmt and InfluxDB line protocol, Ledger journals and CAMT.053 statements, GTF annotations, XYZ coordinates and G-code, chess PGN and Go SGF records, TCX/NMEA GPS tracks, OPML outlines, MHTML/WARC web archives, BBCode markup and roff man pages.
 - **Registries, certificates and specialist logs**: convert Windows Registry exports, PEM/DER certificates and keys, StatsD and Graphite metrics, ArcSight CEF and LTSV logs, FIX protocol messages, Beancount journals, Tripos MOL2 molecules, Clustal/Stockholm alignments, PCAPNG captures, Textile/Creole/POD markup, and M3U/PLS/XSPF playlists or CUE sheets.
 - **Apps, networks and science**: convert Dockerfiles, pkg-config files, X resources, WireGuard configs and robots.txt; parse Apache/Nginx error logs, W3C extended logs, NetFlow v5 exports and nmap XML scans; convert NumPy `.npy` arrays, WIG tracks, PHYLIP alignments, CML molecules, GEDCOM genealogies, gettext PO catalogs, SPDX documents, RDoc markup, S-expressions, bencode data and JWT tokens.
+- **Developer configs, security and science**: convert HCL/Terraform, nginx, Apache httpd, git config, Makefile, Debian control, netrc, resolv.conf and sysctl configs; parse OpenSSH public keys and known_hosts entries; convert QRadar LEEF, Zeek TSV and Snort/Suricata alerts; align NEXUS and mmCIF structures, SMILES molecules, EDN, GML graphs and RDF N-Triples.
 - **Cross-platform by design**: Windows, macOS and Linux; resolves ffmpeg/Tesseract outside `PATH`, discovers system fonts (including CJK), and forces UTF-8 I/O.
 - **Clear failures**: distinguishes unsupported formats, missing dependencies and encoding failures, with next-step advice.
 
@@ -133,21 +134,21 @@ and subprocess call is platform-aware.
 | Document | `docx` `docm` `dotx` `xlsx` `xlsm` `xltx` `pptx` `pptm` `potx` `odt` `ods` `odp` `epub` `rtf` `ipynb` `fb2` `sqlite` `eml` `mbox` `ics` `vcf` |
 | Subtitle | `srt` `vtt` `ass` `ssa` `sbv` `lrc` `ttml` `sub` `smi` |
 | Geospatial | `gpx` `kml` `geojson` `wkt` `osm` `tcx` `nmea` |
-| Structured | `rss` `atom` `sitemap` `opml` `har` `junit` `dot` `dotenv` `mermaid` `qif` `ofx` `patch` `mt940` `po` `spdx` `gedcom` |
-| Bio / sequence | `fasta` `fastq` `bed` `gff` `gtf` `genbank` `pdb` `sam` `newick` `clustal` `stockholm` `phylip` `wig` |
+| Structured | `rss` `atom` `sitemap` `opml` `har` `junit` `dot` `dotenv` `mermaid` `qif` `ofx` `patch` `mt940` `po` `spdx` `gedcom` `debcontrol` |
+| Bio / sequence | `fasta` `fastq` `bed` `gff` `gtf` `genbank` `pdb` `sam` `newick` `clustal` `stockholm` `phylip` `wig` `nexus` `mmcif` |
 | Finance | `qif` `ofx` `mt940` `ledger` `camt` `beancount` `fix` |
 | Markup / diagram | `rst` `org` `adoc` `mediawiki` `tex` `bbcode` `man` `textile` `creole` `pod` `rdoc` |
-| Operations | `syslog` `accesslog` `hosts` `errorlog` `w3clog` `netflow` `nmap` |
+| Operations | `syslog` `accesslog` `hosts` `errorlog` `w3clog` `netflow` `nmap` `zeek` `snort` |
 | Machine learning | `arff` `libsvm` `npy` |
 | 3D mesh | `obj` `stl` `ply` `off` `gcode` |
 | Citation | `bib` `ris` |
-| Serialization | `cbor` `msgpack` `bson` `pbtxt` `sexp` `bencode` |
-| Config | `crontab` `fstab` `ldif` `desktop` `systemd` `sshconfig` `dns` `reg` `xresources` `dockerfile` `pkgconfig` `wireguard` `robots` |
-| Telemetry | `prometheus` `pcap` `logfmt` `influx` `statsd` `graphite` `cef` `ltsv` `pcapng` |
-| Chemistry | `sdf` `xyz` `mol2` `cml` |
+| Serialization | `cbor` `msgpack` `bson` `pbtxt` `sexp` `bencode` `edn` `gml` `ntriples` |
+| Config | `crontab` `fstab` `ldif` `desktop` `systemd` `sshconfig` `dns` `reg` `xresources` `dockerfile` `pkgconfig` `wireguard` `robots` `hcl` `nginx` `apacheconf` `gitconfig` `makefile` `netrc` `resolv` `sysctl` |
+| Telemetry | `prometheus` `pcap` `logfmt` `influx` `statsd` `graphite` `cef` `ltsv` `pcapng` `leef` |
+| Chemistry | `sdf` `xyz` `mol2` `cml` `smiles` |
 | Games | `pgn` `sgf` |
 | Web archive | `mhtml` `warc` |
-| Crypto | `pem` `der` `jwt` |
+| Crypto | `pem` `der` `jwt` `sshpubkey` `knownhosts` |
 | Playlist | `m3u` `pls` `xspf` `cue` |
 
 1,000+ input aliases (for example `jpeg`, `tif`, `mk3d`, `apng`, `flac`, `docx`,
@@ -229,7 +230,7 @@ code, sync the bundled copy. See [AGENTS.md](AGENTS.md) for conventions.
 python -m unittest discover -s tests -v
 ```
 
-136 end-to-end tests cover text/data conversion, Markdown/HTML, text
+148 end-to-end tests cover text/data conversion, Markdown/HTML, text
 rendering, image conversion and ASCII output, modern image formats (AVIF, JPEG
 2000, QOI, PCX, SGI, DDS, ICNS, HEIC), audio/video conversion (when ffmpeg is
 available), document/PDF text extraction, worksheet → CSV export, PDF page

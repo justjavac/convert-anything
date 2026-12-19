@@ -18,7 +18,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/format-conversion-cover.de.dark.svg">
-    <img src="assets/format-conversion-cover.de.light.svg" alt="Von beliebigen Eingaben zu beliebigen Ausgaben: 1.000+ erkannte Formate laufen in einem lokalen convert-anything Skill zusammen und werden als 226 verifizierte Formate ausgegeben; installieren mit npx skills add justjavac/convert-anything">
+    <img src="assets/format-conversion-cover.de.light.svg" alt="Von beliebigen Eingaben zu beliebigen Ausgaben: 1.000+ erkannte Formate laufen in einem lokalen convert-anything Skill zusammen und werden als 246 verifizierte Formate ausgegeben; installieren mit npx skills add justjavac/convert-anything">
   </picture>
 </p>
 
@@ -41,7 +41,7 @@ Keine Befehlssyntax, Parameter oder Format-Aliase nötig. Der Agent erkennt die 
 ## Was es leistet
 
 - **Konvertierung zwischen beliebigen Formaten**: Text/Daten, Bilder, Audio, Video und Archive, bei Bedarf mit automatisch verketteten Zwischenformaten.
-- **Erkennungsumfang**: 1.000+ echte Dateiendungen, Codec-Namen und Container-Formate (einschließlich ffmpeg-Demuxer-Namen); der Router behält 226 kanonische Ausgabeformate, ausgeführt von 144 Konvertern.
+- **Erkennungsumfang**: 1.000+ echte Dateiendungen, Codec-Namen und Container-Formate (einschließlich ffmpeg-Demuxer-Namen); der Router behält 246 kanonische Ausgabeformate, ausgeführt von 164 Konvertern.
 - **Brücken zwischen Bereichen**: Text → Bild / SVG / PDF (lateinischer Text selektierbar); PDF → Bild; Bild → ASCII / optionales OCR; Video → Audio / Frame / GIF; Audio → Wellenform; Verzeichnis ↔ Archiv.
 - **Dokumente und Text**: echter PDF-Text über pypdf, Text aus DOCX/XLSX/PPTX (auch Makro- und Vorlagenvarianten), ODF (ODT/ODS/ODP), EPUB, RTF, Jupyter-Notebooks und FB2, Export von Arbeitsblättern nach CSV/TSV, SRT ↔ WebVTT, ASS/SSA, SBV und LRC.
 - **Anwendungsformate**: Export von SQLite-Tabellen, iCalendar-Terminen, vCard-Kontakten, GPX-Tracks und eml/mbox-Postfächern nach JSON/CSV; Konvertierung von Apple-plist und Java-properties; TTML-/SubViewer-/SAMI-Untertitel.
@@ -52,6 +52,7 @@ Keine Befehlssyntax, Parameter oder Format-Aliase nötig. Der Agent erkennt die 
 - **Konfiguration, Observability und Spezialformate**: JSONC/JSON5 und Protocol-Buffers-Text (pbtxt), systemd-Units, SSH-Konfigurationen und DNS-Zonendateien, logfmt und InfluxDB-Line-Protokoll, Ledger-Journale und CAMT.053-Auszüge, GTF-Annotationen, XYZ-Koordinaten und G-Code, Schach-PGN- und Go-SGF-Partien, TCX/NMEA-GPS-Tracks, OPML-Gliederungen, MHTML/WARC-Webarchive, BBCode-Markup und roff-Manpages konvertieren.
 - **Registry, Zertifikate und Spezialprotokolle**: Windows-Registry-Exporte, PEM/DER-Zertifikate und -Schlüssel, StatsD- und Graphite-Metriken, ArcSight-CEF- und LTSV-Logs, FIX-Nachrichten, Beancount-Journale, Tripos-MOL2-Moleküle, Clustal/Stockholm-Alignments, PCAPNG-Mitschnitte, Textile/Creole/POD-Markup sowie M3U/PLS/XSPF-Playlists und CUE-Sheets konvertieren.
 - **Apps, Netzwerke und Wissenschaft**: Dockerfiles, pkg-config-Dateien, X resources, WireGuard-Konfigurationen und robots.txt konvertieren; Apache/Nginx-Fehlerprotokolle, W3C-Extended-Logs, NetFlow-v5-Exporte und nmap-XML-Scans parsen; NumPy-`.npy`-Arrays, WIG-Tracks, PHYLIP-Alignments, CML-Moleküle, GEDCOM-Stammbäume, gettext-PO-Kataloge, SPDX-Dokumente, RDoc-Markup, S-Ausdrücke, bencode-Daten und JWT-Tokens konvertieren.
+- **Entwickler-Konfigurationen, Sicherheit und Wissenschaft**: HCL/Terraform-, nginx-, Apache-httpd-, Git-, Makefile-, Debian-control-, netrc-, resolv.conf- und sysctl-Konfigurationen konvertieren; OpenSSH-Public-Keys und known_hosts-Einträge parsen; QRadar-LEEF-, Zeek-TSV- und Snort/Suricata-Alerts konvertieren; NEXUS- und mmCIF-Strukturen, SMILES-Moleküle, EDN, GML-Graphen und RDF-N-Triples verarbeiten.
 - **Plattformübergreifend**: Windows, macOS und Linux; ffmpeg und Tesseract werden auch außerhalb des PATH gefunden, Systemschriften (inkl. CJK) durchsucht und Ein-/Ausgaben auf UTF-8 festgelegt.
 - **Klare Fehler**: unterscheidet nicht unterstützte Formate, fehlende Abhängigkeiten und Kodierungsfehler – jeweils mit nächstem Schritt.
 
@@ -119,21 +120,21 @@ Skills nutzen progressives Laden: Der Agent sieht zuerst nur die Metadaten von
 | Dokument | `docx` `docm` `dotx` `xlsx` `xlsm` `xltx` `pptx` `pptm` `potx` `odt` `ods` `odp` `epub` `rtf` `ipynb` `fb2` `sqlite` `eml` `mbox` `ics` `vcf` |
 | Untertitel | `srt` `vtt` `ass` `ssa` `sbv` `lrc` `ttml` `sub` `smi` |
 | Geospatial | `gpx` `kml` `geojson` `wkt` `osm` `tcx` `nmea` |
-| Strukturierte Daten | `rss` `atom` `sitemap` `opml` `har` `junit` `dot` `dotenv` `mermaid` `qif` `ofx` `patch` `mt940` `po` `spdx` `gedcom` |
-| Bio / Sequenzen | `fasta` `fastq` `bed` `gff` `gtf` `genbank` `pdb` `sam` `newick` `clustal` `stockholm` `phylip` `wig` |
+| Strukturierte Daten | `rss` `atom` `sitemap` `opml` `har` `junit` `dot` `dotenv` `mermaid` `qif` `ofx` `patch` `mt940` `po` `spdx` `gedcom` `debcontrol` |
+| Bio / Sequenzen | `fasta` `fastq` `bed` `gff` `gtf` `genbank` `pdb` `sam` `newick` `clustal` `stockholm` `phylip` `wig` `nexus` `mmcif` |
 | Finanzen | `qif` `ofx` `mt940` `ledger` `camt` `beancount` `fix` |
 | Markup / Diagramme | `rst` `org` `adoc` `mediawiki` `tex` `bbcode` `man` `textile` `creole` `pod` `rdoc` |
-| Betrieb | `syslog` `accesslog` `hosts` `errorlog` `w3clog` `netflow` `nmap` |
+| Betrieb | `syslog` `accesslog` `hosts` `errorlog` `w3clog` `netflow` `nmap` `zeek` `snort` |
 | Maschinelles Lernen | `arff` `libsvm` `npy` |
 | 3D-Mesh | `obj` `stl` `ply` `off` `gcode` |
 | Literatur | `bib` `ris` |
-| Serialisierung | `cbor` `msgpack` `bson` `pbtxt` `sexp` `bencode` |
-| Systemkonfiguration | `crontab` `fstab` `ldif` `desktop` `systemd` `sshconfig` `dns` `reg` `xresources` `dockerfile` `pkgconfig` `wireguard` `robots` |
-| Telemetrie | `prometheus` `pcap` `logfmt` `influx` `statsd` `graphite` `cef` `ltsv` `pcapng` |
-| Chemie | `sdf` `xyz` `mol2` `cml` |
+| Serialisierung | `cbor` `msgpack` `bson` `pbtxt` `sexp` `bencode` `edn` `gml` `ntriples` |
+| Systemkonfiguration | `crontab` `fstab` `ldif` `desktop` `systemd` `sshconfig` `dns` `reg` `xresources` `dockerfile` `pkgconfig` `wireguard` `robots` `hcl` `nginx` `apacheconf` `gitconfig` `makefile` `netrc` `resolv` `sysctl` |
+| Telemetrie | `prometheus` `pcap` `logfmt` `influx` `statsd` `graphite` `cef` `ltsv` `pcapng` `leef` |
+| Chemie | `sdf` `xyz` `mol2` `cml` `smiles` |
 | Spiele | `pgn` `sgf` |
 | Webarchive | `mhtml` `warc` |
-| Krypto | `pem` `der` `jwt` |
+| Krypto | `pem` `der` `jwt` `sshpubkey` `knownhosts` |
 | Playlists | `m3u` `pls` `xspf` `cue` |
 
 1.000+ Eingabe-Aliase (z. B. `jpeg`, `tif`, `mk3d`, `apng`, `flac`, `docx`,
@@ -210,7 +211,7 @@ an der Laufzeit die eingebettete Kopie synchronisieren. Siehe [AGENTS.md](../AGE
 python -m unittest discover -s tests -v
 ```
 
-136 End-to-End-Tests decken Text/Daten, Markdown/HTML, Textrendering, Bilder und
+148 End-to-End-Tests decken Text/Daten, Markdown/HTML, Textrendering, Bilder und
 ASCII, moderne Bildformate (AVIF, JPEG 2000, QOI, PCX, SGI, DDS, ICNS, HEIC), Audio/Video
 (mit ffmpeg), Dokument- und PDF-Textextraktion, Arbeitsblatt-Export nach CSV, PDF-Seiten-
 rendering, Text → PDF (lateinischer Text selektierbar, CJK rasterisiert), Untertitel-
