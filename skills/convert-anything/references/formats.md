@@ -1,6 +1,6 @@
 # Supported formats and options
 
-The routing graph uses 165 canonical output formats and 83 registered converters.
+The routing graph uses 186 canonical output formats and 104 registered converters.
 Recognition accepts 1000+ input names: real extensions, codec names and ffmpeg
 container names from `alias_data.py`. Every alias is normalized to a canonical
 format before routing, and a canonical name always wins over an alias, so
@@ -10,30 +10,35 @@ format before routing, and a canonical name always wins over an alias, so
 
 | Group | Formats |
 | --- | --- |
-| text | `txt` `md` `html` `xml` `json` `csv` `tsv` `yaml` `ini` `base64` `hex` `url` `log` `jsonl` `toml` `plist` `properties` |
+| text | `txt` `md` `html` `xml` `json` `jsonc` `csv` `tsv` `yaml` `ini` `base64` `hex` `url` `log` `jsonl` `toml` `plist` `properties` |
 | image | `png` `jpg` `webp` `avif` `heic` `bmp` `gif` `tiff` `ico` `icns` `jp2` `qoi` `pcx` `sgi` `dds` `ppm` `pgm` `pbm` `tga` `svg` `pdf` `eps` (output only) `xbm` |
 | audio | `mp3` `wav` `flac` `aac` `m4a` `m4b` `ogg` `opus` `wma` `aiff` `ac3` `eac3` `caf` `amr` `wv` `mka` `tta` |
 | video | `mp4` `mkv` `webm` `avi` `mov` `flv` `wmv` `m4v` `ts` `m2ts` `ogv` `3gp` `vob` `asf` `f4v` |
 | archive | `zip` `tar` `tar.gz` `tar.bz2` `tar.xz` `7z` `gz` `bz2` `xz` `zst` `br` plus directories (`dir`) |
 | document | `docx` `docm` `dotx` `xlsx` `xlsm` `xltx` `pptx` `pptm` `potx` `odt` `ods` `odp` `epub` `rtf` `ipynb` `fb2` `sqlite` `eml` `mbox` `ics` `vcf` |
 | subtitle | `srt` `vtt` `ass` `ssa` `sbv` `lrc` `ttml` `sub` `smi` |
-| geospatial | `gpx` `kml` `geojson` `wkt` `osm` |
-| structured | `rss` `atom` `sitemap` `har` `junit` `dot` `dotenv` `mermaid` `qif` `ofx` `patch` `mt940` |
-| bio | `fasta` `fastq` `bed` `gff` `genbank` `pdb` `sam` `newick` |
-| markup | `rst` `org` `adoc` `mediawiki` `tex` |
+| geospatial | `gpx` `kml` `geojson` `wkt` `osm` `tcx` `nmea` |
+| structured | `rss` `atom` `sitemap` `opml` `har` `junit` `dot` `dotenv` `mermaid` `qif` `ofx` `patch` `mt940` `ledger` `camt` |
+| bio | `fasta` `fastq` `bed` `gff` `gtf` `genbank` `pdb` `sam` `newick` |
+| markup | `rst` `org` `adoc` `mediawiki` `tex` `bbcode` `man` |
 | ops | `syslog` `accesslog` `hosts` |
 | ml | `arff` `libsvm` |
-| mesh | `obj` `stl` `ply` `off` |
+| mesh | `obj` `stl` `ply` `off` `gcode` |
 | citation | `bib` `ris` |
-| serialization | `cbor` `msgpack` `bson` |
-| config | `crontab` `fstab` `ldif` `desktop` |
-| telemetry | `prometheus` `pcap` |
-| chemistry | `sdf` |
+| serialization | `cbor` `msgpack` `bson` `pbtxt` |
+| config | `crontab` `fstab` `ldif` `desktop` `systemd` `sshconfig` `dns` |
+| telemetry | `prometheus` `pcap` `logfmt` `influx` |
+| chemistry | `sdf` `xyz` |
+| games | `pgn` `sgf` |
+| webarchive | `mhtml` `warc` |
 
 Aliases: `jpeg → jpg`, `tif → tiff`, `htm → html`, `yml → yaml`, `tgz → tar.gz`,
 `tbz2 → tar.bz2`, `txz → tar.xz`, `aif → aiff`, `latex → tex`,
 `asciidoc → adoc`, `bibtex → bib`, `mol → sdf`, `nwk → newick`,
-`prom → prometheus`, `cron → crontab`, `mpk → msgpack`. Office/ODF/EPUB names
+`prom → prometheus`, `cron → crontab`, `mpk → msgpack`, `json5 → jsonc`,
+`textproto → pbtxt`, `service → systemd`, `ssh_config → sshconfig`,
+`zone → dns`, `influxdb → influx`, `hledger → ledger`, `camt053 → camt`,
+`roff → man`, `mht → mhtml`, `g-code → gcode`, `nmea0183 → nmea`. Office/ODF/EPUB names
 (`docx`, `xlsx`, `pptx`, `odt`, `ods`, `odp`, `epub`) are read as text/table
 containers, not rendered documents; macro-enabled and template variants
 (`docm`, `dotx`, `xlsm`, `xltx`, `pptm`, `potx`) use the same readers. RTF,
@@ -91,7 +96,8 @@ magic bytes second; an explicit `--from` always wins.
 | fasta-convert | FASTA ↔ json/csv/tsv; FASTQ/GenBank → FASTA | Python standard library |
 | fastq-convert | FASTQ ↔ json/csv/tsv (quality preserved) | Python standard library |
 | bed-convert | BED ↔ GFF/json/csv/tsv | Python standard library |
-| gff-convert | GFF/GTF ↔ BED/json/csv/tsv | Python standard library |
+| gff-convert | GFF ↔ BED/json/csv/tsv | Python standard library |
+| gtf-convert | GTF ↔ GFF/json/csv/tsv | Python standard library |
 | genbank-convert | GenBank ↔ FASTA/json/csv/tsv | Python standard library |
 | qif-convert | QIF ↔ json/csv/tsv; OFX → QIF | Python standard library |
 | ofx-convert | OFX ↔ json/csv/tsv; QIF → OFX | xml.etree |
@@ -124,6 +130,26 @@ magic bytes second; an explicit `--from` always wins.
 | mt940-convert | MT940 statements ↔ JSON/CSV/TSV; MT940 → QIF | Python standard library |
 | sdf-convert | MDL MOL/SDF (V2000) ↔ JSON/CSV/TSV | Python standard library |
 | osm-convert | OSM XML ↔ GeoJSON/JSON/CSV/TSV | xml.etree |
+| jsonc-convert | JSONC/JSON5 ↔ JSON | Python standard library |
+| pbtxt-convert | Protocol Buffers text format ↔ JSON | Python standard library |
+| systemd-convert | systemd units ↔ JSON/CSV/TSV | Python standard library |
+| sshconfig-convert | OpenSSH client config ↔ JSON | Python standard library |
+| dns-convert | DNS zone files ↔ JSON/CSV/TSV | Python standard library |
+| logfmt-convert | logfmt logs ↔ JSON/CSV/TSV | Python standard library |
+| influx-convert | InfluxDB line protocol ↔ JSON/CSV/TSV | Python standard library |
+| ledger-convert | Ledger/hledger journals ↔ JSON/CSV/TSV | Python standard library |
+| camt-convert | CAMT.053 statements ↔ JSON/CSV/TSV (→ MT940/QIF via JSON) | xml.etree |
+| xyz-convert | XYZ molecular coordinates ↔ JSON/CSV/TSV | Python standard library |
+| pgn-convert | chess PGN games ↔ JSON | Python standard library |
+| sgf-convert | Go SGF games ↔ JSON | Python standard library |
+| tcx-convert | Garmin TCX trackpoints ↔ JSON/CSV/TSV | xml.etree |
+| nmea-convert | NMEA 0183 GPS sentences ↔ JSON/CSV/TSV | Python standard library |
+| opml-convert | OPML outlines ↔ JSON/CSV/TSV | xml.etree |
+| gcode-convert | G-code toolpaths ↔ JSON/CSV/TSV | Python standard library |
+| mhtml-convert | MHTML → HTML/Markdown/text/JSON parts | email |
+| warc-convert | WARC records ↔ JSON (headers + base64 body) | Python standard library |
+| bbcode-convert | BBCode ↔ Markdown/text | Python standard library |
+| man-convert | roff man pages → Markdown/text | Python standard library |
 
 ## Common routes
 
@@ -162,6 +188,22 @@ magic bytes second; an explicit `--from` always wins.
 - `prometheus → json/csv`, `pcap → json/csv`: metrics and packet capture summaries.
 - `mt940 → json/csv/qif`, `sdf ↔ json/csv`, `osm ↔ geojson/json`: bank
   statements, chemical structures and OpenStreetMap data.
+- `jsonc ↔ json`, `pbtxt ↔ json`: JSONC/JSON5 config files and Protocol Buffers
+  text-format messages.
+- `systemd ↔ json/csv`, `sshconfig ↔ json`, `dns ↔ json/csv`: unit files, SSH
+  client configs and DNS zone files.
+- `logfmt ↔ json/csv`, `influx ↔ json/csv`: structured log lines and InfluxDB
+  line-protocol points.
+- `ledger ↔ json/csv`, `camt ↔ json/csv`, `camt → mt940/qif`: journals and bank
+  statements.
+- `gtf ↔ gff/json/csv`, `xyz ↔ json/csv`: gene annotations and molecular
+  coordinates.
+- `pgn ↔ json`, `sgf ↔ json`: chess and Go game records.
+- `tcx → json → gpx`, `nmea ↔ json/csv`, `opml ↔ json/csv`: GPS tracks, NMEA
+  sentences and subscription outlines.
+- `gcode ↔ json/csv`: G-code toolpaths with parameters and comments.
+- `mhtml → html/md/txt/json`, `warc ↔ json`: web archives.
+- `bbcode ↔ md/txt`, `man → md/txt`: forum markup and roff man pages.
 - `txt → zst / br` and back: modern single-file compression (optional deps).
 - `png → xbm`, `png → eps`: Pillow image encoders (EPS is output-only; reading
   arbitrary PostScript needs Ghostscript, so no `eps → ...` route is advertised).
@@ -334,6 +376,46 @@ by converters that do not use them.
   atoms, bonds and `> <FIELD>` data fields. OSM conversion handles nodes, ways
   and relations; ways become LineStrings in GeoJSON, and relation geometry is
   preserved only in JSON/OSM output.
+- JSONC/JSON5 parsing accepts comments, trailing commas, single-quoted strings
+  and unquoted keys, then emits standard JSON; `Infinity`/`NaN` values are
+  rejected. pbtxt conversion is schema-less: repeated fields become JSON arrays
+  when a field name occurs more than once, and `null` cannot be represented.
+- systemd units keep section/key/value text and repeated keys as arrays; empty
+  assignments are stored as empty strings. SSH config keeps `Host`/`Match`
+  blocks and repeated options as arrays; comments are dropped. DNS zones parse
+  common record types (A/AAAA/CNAME/MX/NS/PTR/TXT/SOA/SRV/CAA), expand `$ORIGIN`
+  and `$TTL`, and drop comments; `$INCLUDE` is rejected.
+- logfmt values stay strings (quotes are removed) and CSV output drops empty
+  cells. InfluxDB line protocol preserves measurement, tags, typed fields and
+  integer timestamps; CSV flattening uses `tag:`/`field:` columns and cannot
+  distinguish a numeric string from a number.
+- Ledger journals keep transaction date/status/payee and posting
+  account/amount/commodity; comments, metadata and price annotations are
+  dropped, and CSV rows carry a transaction index for grouping. CAMT parsing
+  keeps one row per `Ntry` with amount, currency, direction, booking date,
+  reference, remittance text and creditor/debtor name; nested transaction
+  details are flattened.
+- GTF keeps the nine columns with quoted `key "value"` attributes; GFF
+  attributes use `key=value` when converting between them. XYZ keeps multiple
+  frames as separate molecules with a title line and atom coordinates.
+- PGN keeps tag pairs, SAN move tokens and the result; comments, variations and
+  NAGs are dropped. SGF keeps root properties and the main move sequence;
+  nested variations are skipped.
+- TCX extracts trackpoints (time, position, altitude, distance, heart rate,
+  cadence) and flattens activities into rows; lap summaries and non-trackpoint
+  data are dropped. NMEA validates checksums, preserves raw fields and decodes
+  GGA/RMC coordinates. OPML preserves nested outlines and attributes; CSV
+  flattening stores depth and drops the document title.
+- G-code keeps commands, letter parameters and comments; comments become
+  standalone rows and non-`G`/`M`/`T` lines are rejected.
+- MHTML extracts the primary HTML (or plain-text) part to HTML/Markdown/text and
+  lists all MIME parts in JSON; it does not rewrite resources. WARC keeps record
+  headers and base64 bodies for round-trip; only classic `WARC/1.x` records with
+  `Content-Length` are parsed.
+- BBCode conversion covers common formatting, links, images, lists, quotes and
+  code blocks; nested or malformed tags are not validated. roff conversion
+  handles `.TH`/`.SH`/`.SS`, paragraph and font macros, `.nf`/`.fi` code blocks
+  and common escapes; arbitrary roff requests and macro packages are ignored.
 - Python 3.10 needs the `tomli` package for TOML reads; Python 3.11+ uses
   the standard-library `tomllib`.
 - Cross-domain conversions can be lossy; the CLI reports the chain used.

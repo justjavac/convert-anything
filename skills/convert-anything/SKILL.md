@@ -15,7 +15,7 @@ input, plan a converter chain, execute it with the bundled local engine and
 verify the result. The CLI is an implementation detail, not the product.
 
 The engine recognizes 1000+ input format names (extensions, codec names and
-ffmpeg containers) and routes them through 165 canonical output formats using 83
+ffmpeg containers) and routes them through 186 canonical output formats using 104
 registered converters. It composes them cheapest-first, so `docx → PDF` becomes
 `docx → txt → PDF` automatically. Nothing is uploaded and no model generates
 content.
@@ -81,8 +81,12 @@ skill is already loaded, skip installation and start with `probe`.
   encode/decode CBOR/MessagePack/BSON payloads, inspect PDB/SAM/Newick bio
   records, parse crontab/fstab/LDIF/.desktop files, convert AsciiDoc/MediaWiki/
   LaTeX markup, Prometheus metrics, PCAP captures, MT940 statements, MDL SDF
-  molecules and OpenStreetMap XML, or use 7z / tar.bz2 / tar.xz / bz2 / xz /
-  zst / br archives.
+  molecules and OpenStreetMap XML, convert JSONC/JSON5 or Protocol Buffers text
+  (pbtxt), parse systemd units, SSH configs, DNS zones, logfmt logs, InfluxDB
+  line protocol, Ledger journals, CAMT.053 statements, GTF annotations, XYZ
+  coordinates, G-code, chess PGN and Go SGF records, TCX/NMEA GPS tracks, OPML
+  outlines, MHTML/WARC web archives, BBCode and roff man pages, or use 7z /
+  tar.bz2 / tar.xz / bz2 / xz / zst / br archives.
 - A user asks which conversions are possible, or whether the machine is ready.
 
 Do not use for semantic generation such as speech synthesis, translation or
@@ -120,6 +124,10 @@ Treat all of the following as triggers for this skill:
 - "把 `doc.adoc`、`notes.tex` 或 `wiki.mediawiki` 转成 Markdown。"
 - "把 `metrics.prometheus` 导成 CSV，把 `traffic.pcap` 的抓包摘要导成 JSON。"
 - "把 `statement.mt940` 转成 QIF，把 `molecule.sdf` 转成 JSON，把 `map.osm` 转成 GeoJSON。"
+- "把 `tsconfig.jsonc` 或 `model.pbtxt` 转成标准 JSON，把 `app.service` 和 `config.ssh` 转成 JSON。"
+- "把 `example.zone` 的 DNS 记录导成 CSV，把 `journal.ledger` 转成 JSON，把 `statement.xml` 的 CAMT 记录转成 MT940。"
+- "把 `run.tcx` 转成 GPX，把 `track.nmea` 导成 JSON，把 `game.pgn` 或 `game.sgf` 转成 JSON。"
+- "把 `page.mhtml` 抽成 Markdown，把 `capture.warc` 的记录导成 JSON，把 `post.bbcode` 转成 Markdown。"
 - "把 `photo.png` 转成 AVIF / TGA / PPM，把 `song.wav` 转成 AC3 或 M4B。"
 
 Do not ask the user to remember command syntax or format aliases. Translate the

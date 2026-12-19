@@ -10,7 +10,7 @@
   后完成探测、规划、执行与验证。CLI 与 Python API 只是 skill 调用的执行层。
 - 目标：文本 / 数据、图片、音频、视频、归档格式之间尽可能互相转换。
 - 口径：**1000+ 种可识别输入格式名**（扩展名、编码器名、ffmpeg 容器名），
-  归一化为 **165 种规范输出格式**、由 **83 个转换器**执行。不要混为一谈。
+  归一化为 **186 种规范输出格式**、由 **104 个转换器**执行。不要混为一谈。
 - 方法：小转换器 + 代价图路由。没有单一"万能编码器"，而是把每个可实现的
   单向能力注册为 `Converter`，由路由器串联多步链条。
 - 边界：不联网、不上传文件、不嵌入模型；能力来自本机 Python、Pillow 与 ffmpeg。
@@ -45,19 +45,21 @@ convert_anything/
     subtitle.py        # SRT/VTT/ASS/SSA/SBV/LRC 互转
     special.py         # 文本→图片/PDF、图片→ASCII、SVG、OCR
     scenario.py        # plist/properties/sqlite/eml/mbox/ics/vcf 等应用数据
-    geoweb.py          # KML/GeoJSON/WKT/OSM、RSS/Atom/sitemap、HAR/JUnit/DOT/dotenv
-    bio.py             # FASTA/FASTQ/BED/GFF/GenBank、PDB、SAM、Newick
-    finance.py         # QIF/OFX/MT940 交易与账单
-    markup.py          # RST/Org/AsciiDoc/MediaWiki/LaTeX、Mermaid↔DOT
+    geoweb.py          # KML/GeoJSON/WKT/OSM、RSS/Atom/sitemap/OPML、HAR/JUnit/DOT/dotenv、TCX/NMEA
+    bio.py             # FASTA/FASTQ/BED/GFF/GTF/GenBank、PDB、SAM、Newick
+    finance.py         # QIF/OFX/MT940/Ledger/CAMT 交易与账单
+    markup.py          # RST/Org/AsciiDoc/MediaWiki/LaTeX/BBCode、Mermaid↔DOT、roff man
     ops.py             # syslog、访问日志、hosts
     mlformats.py       # ARFF、LIBSVM
-    mesh3d.py          # OBJ/STL/PLY/OFF 网格
+    mesh3d.py          # OBJ/STL/PLY/OFF 网格、G-code 刀路
     vcs.py             # unified diff 补丁
     citation.py        # BibTeX、RIS 文献格式
-    serialization.py   # CBOR、MessagePack、BSON 二进制编解码
-    sysconf.py         # crontab、fstab、LDIF、.desktop
-    telemetry.py       # Prometheus 指标、PCAP 抓包摘要
-    chemistry.py       # MDL MOL/SDF V2000 分子结构
+    serialization.py   # CBOR、MessagePack、BSON、JSONC、pbtxt 编解码
+    sysconf.py         # crontab、fstab、LDIF、.desktop、systemd、SSH 配置、DNS 区域
+    telemetry.py       # Prometheus 指标、logfmt、InfluxDB 行协议、PCAP 抓包摘要
+    chemistry.py       # MDL MOL/SDF V2000、XYZ 分子坐标
+    games.py           # 国际象棋 PGN、围棋 SGF 棋谱
+    webarchive.py      # MHTML、WARC 网页归档
 skills/convert-anything/  # agent skill（见该目录的 SKILL.md）
 tests/                    # unittest 端到端测试
 docs/assets/              # README 使用的 SVG（由 Archify 生成）

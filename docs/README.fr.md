@@ -18,7 +18,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/format-conversion-cover.fr.dark.svg">
-    <img src="assets/format-conversion-cover.fr.light.svg" alt="De toute entrée vers toute sortie : plus de 1 000 formats reconnus convergent vers un Skill local convert-anything et ressortent en 165 formats vérifiés ; installez avec npx skills add justjavac/convert-anything">
+    <img src="assets/format-conversion-cover.fr.light.svg" alt="De toute entrée vers toute sortie : plus de 1 000 formats reconnus convergent vers un Skill local convert-anything et ressortent en 186 formats vérifiés ; installez avec npx skills add justjavac/convert-anything">
   </picture>
 </p>
 
@@ -41,7 +41,7 @@ Aucune syntaxe de commande, aucun paramètre ni alias de format à mémoriser. L
 ## Ce qu'il fait
 
 - **Conversion tout-format** : texte/données, images, audio, vidéo et archives, avec enchaînement automatique des formats intermédiaires si nécessaire.
-- **Portée de reconnaissance** : plus de 1 000 extensions réelles, noms de codecs et conteneurs (y compris les demuxers ffmpeg) ; le routeur conserve 165 formats de sortie canoniques exécutés par 83 convertisseurs.
+- **Portée de reconnaissance** : plus de 1 000 extensions réelles, noms de codecs et conteneurs (y compris les demuxers ffmpeg) ; le routeur conserve 186 formats de sortie canoniques exécutés par 104 convertisseurs.
 - **Ponts entre domaines** : texte → image / SVG / PDF (texte latin sélectionnable) ; PDF → image ; image → ASCII / OCR optionnel ; vidéo → audio / image / GIF ; audio → forme d'onde ; répertoire ↔ archive.
 - **Documents et texte** : extraction du texte réel des PDF avec pypdf, des DOCX/XLSX/PPTX (y compris variantes macro et modèles), ODF (ODT/ODS/ODP), EPUB, RTF, notebooks Jupyter et FB2 ; export des feuilles de calcul en CSV/TSV ; conversion SRT ↔ WebVTT, ASS/SSA, SBV et LRC.
 - **Formats applicatifs** : export des tables SQLite, événements iCalendar, contacts vCard, traces GPX et boîtes eml/mbox en JSON/CSV ; conversion des plist Apple et fichiers properties Java ; sous-titres TTML/SubViewer/SAMI.
@@ -49,6 +49,7 @@ Aucune syntaxe de commande, aucun paramètre ni alias de format à mémoriser. L
 - **Bio, finance et rédaction** : conversion des lectures FASTA/FASTQ, des annotations BED/GFF/GenBank et des séquences ; échange de transactions QIF/OFX ; conversion des diagrammes Mermaid vers/depuis DOT et de reStructuredText/Org-mode vers/depuis Markdown.
 - **Exploitation, ML, 3D et patches** : analyser les journaux syslog et Apache/Nginx, échanger les fichiers hosts, convertir les jeux Weka ARFF et LIBSVM, round-tripper les maillages OBJ/STL/PLY/OFF via une structure sommets/faces et inspecter les diffs unifiés en JSON/CSV.
 - **Références, données binaires et configuration système** : convertir les références BibTeX/RIS, les charges CBOR/MessagePack/BSON, les enregistrements bio PDB/SAM/Newick, les fichiers de configuration crontab/fstab/LDIF/.desktop, le balisage AsciiDoc/MediaWiki/LaTeX, les métriques Prometheus, les captures PCAP, les relevés MT940, les molécules MDL SDF et le XML OpenStreetMap.
+- **Configuration, observabilité et formats spécialisés** : convertir JSONC/JSON5 et le texte Protocol Buffers (pbtxt), les unités systemd, les configurations SSH et les fichiers de zone DNS, logfmt et le protocole ligne InfluxDB, les journaux Ledger et les relevés CAMT.053, les annotations GTF, les coordonnées XYZ et le G-code, les parties d'échecs PGN et les parties de go SGF, les traces GPS TCX/NMEA, les plans OPML, les archives web MHTML/WARC, le balisage BBCode et les pages de manuel roff.
 - **Multiplateforme** : Windows, macOS et Linux ; ffmpeg et Tesseract sont détectés hors du PATH, les polices système (y compris CJK) sont analysées et les entrées/sorties sont forcées en UTF-8.
 - **Erreurs explicites** : distingue les formats non pris en charge, les dépendances manquantes et les échecs d'encodage, avec des conseils d'action.
 
@@ -109,26 +110,28 @@ métadonnées de `SKILL.md`, charge le corps lors du déclenchement, et ne lit
 
 | Catégorie | Formats canoniques |
 | --- | --- |
-| Texte / données | `txt` `md` `html` `xml` `json` `csv` `tsv` `yaml` `ini` `base64` `hex` `url` `log` `jsonl` `toml` `plist` `properties` |
+| Texte / données | `txt` `md` `html` `xml` `json` `jsonc` `csv` `tsv` `yaml` `ini` `base64` `hex` `url` `log` `jsonl` `toml` `plist` `properties` |
 | Image | `png` `jpg` `webp` `avif` `heic` `bmp` `gif` `tiff` `ico` `icns` `jp2` `qoi` `pcx` `sgi` `dds` `ppm` `pgm` `pbm` `tga` `svg` `pdf` `eps` `xbm` |
 | Audio | `mp3` `wav` `flac` `aac` `m4a` `m4b` `ogg` `opus` `wma` `aiff` `ac3` `eac3` `caf` `amr` `wv` `mka` `tta` |
 | Vidéo | `mp4` `mkv` `webm` `avi` `mov` `flv` `wmv` `m4v` `ts` `m2ts` `ogv` `3gp` `vob` `asf` `f4v` |
 | Archive | `zip` `tar` `tar.gz` `tar.bz2` `tar.xz` `7z` `gz` `bz2` `xz` `zst` `br`, répertoires |
 | Document | `docx` `docm` `dotx` `xlsx` `xlsm` `xltx` `pptx` `pptm` `potx` `odt` `ods` `odp` `epub` `rtf` `ipynb` `fb2` `sqlite` `eml` `mbox` `ics` `vcf` |
 | Sous-titre | `srt` `vtt` `ass` `ssa` `sbv` `lrc` `ttml` `sub` `smi` |
-| Géospatial | `gpx` `kml` `geojson` `wkt` `osm` |
-| Données structurées | `rss` `atom` `sitemap` `har` `junit` `dot` `dotenv` `mermaid` `qif` `ofx` `patch` `mt940` |
-| Bio / séquences | `fasta` `fastq` `bed` `gff` `genbank` `pdb` `sam` `newick` |
-| Finance | `qif` `ofx` `mt940` |
-| Balisage / schémas | `rst` `org` `adoc` `mediawiki` `tex` |
+| Géospatial | `gpx` `kml` `geojson` `wkt` `osm` `tcx` `nmea` |
+| Données structurées | `rss` `atom` `sitemap` `opml` `har` `junit` `dot` `dotenv` `mermaid` `qif` `ofx` `patch` `mt940` |
+| Bio / séquences | `fasta` `fastq` `bed` `gff` `gtf` `genbank` `pdb` `sam` `newick` |
+| Finance | `qif` `ofx` `mt940` `ledger` `camt` |
+| Balisage / schémas | `rst` `org` `adoc` `mediawiki` `tex` `bbcode` `man` |
 | Exploitation | `syslog` `accesslog` `hosts` |
 | Apprentissage | `arff` `libsvm` |
-| Maillage 3D | `obj` `stl` `ply` `off` |
+| Maillage 3D | `obj` `stl` `ply` `off` `gcode` |
 | Citations | `bib` `ris` |
-| Sérialisation | `cbor` `msgpack` `bson` |
-| Configuration | `crontab` `fstab` `ldif` `desktop` |
-| Télémétrie | `prometheus` `pcap` |
-| Chimie | `sdf` |
+| Sérialisation | `cbor` `msgpack` `bson` `pbtxt` |
+| Configuration | `crontab` `fstab` `ldif` `desktop` `systemd` `sshconfig` `dns` |
+| Télémétrie | `prometheus` `pcap` `logfmt` `influx` |
+| Chimie | `sdf` `xyz` |
+| Jeux | `pgn` `sgf` |
+| Archives web | `mhtml` `warc` |
 
 Plus de 1 000 alias d'entrée (par exemple `jpeg`, `tif`, `mk3d`, `apng`, `flac`,
 `docx`, `bashrc`, `h265`, `matroska`) sont normalisés vers ces formats canoniques

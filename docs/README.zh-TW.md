@@ -18,7 +18,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/format-conversion-cover.zh-TW.dark.svg">
-    <img src="assets/format-conversion-cover.zh-TW.light.svg" alt="任意輸入到任意輸出：1000+ 種可辨識格式匯入本機 convert-anything Skill，再輸出為 165 種經驗證的格式；用 npx skills add justjavac/convert-anything 安裝">
+    <img src="assets/format-conversion-cover.zh-TW.light.svg" alt="任意輸入到任意輸出：1000+ 種可辨識格式匯入本機 convert-anything Skill，再輸出為 186 種經驗證的格式；用 npx skills add justjavac/convert-anything 安裝">
   </picture>
 </p>
 
@@ -41,7 +41,7 @@
 ## 它能做什麼
 
 - **任意格式互轉**：文字／資料、圖片、音訊、影片、壓縮檔之間互相轉換，必要時自動串接中間格式。
-- **辨識範圍**：1000+ 個真實副檔名、編碼器名稱與容器格式（含 ffmpeg demuxer 名稱）；路由層保留 165 種標準輸出格式，由 83 個轉換器執行。
+- **辨識範圍**：1000+ 個真實副檔名、編碼器名稱與容器格式（含 ffmpeg demuxer 名稱）；路由層保留 186 種標準輸出格式，由 104 個轉換器執行。
 - **跨類別橋接**：文字 → 圖片／SVG／PDF（拉丁文字可選取）；PDF → 圖片；圖片 → ASCII／選用 OCR；影片 → 音訊／單帧／GIF；音訊 → 波形圖；目錄 ↔ 壓縮檔。
 - **文件與文字**：用 pypdf 擷取 PDF 真實文字；擷取 DOCX/XLSX/PPTX（含啟用巨集與範本變體）、ODF（ODT/ODS/ODP）、EPUB、RTF、Jupyter Notebook 與 FB2 文字；工作表可匯出 CSV/TSV；SRT ↔ WebVTT、ASS/SSA、SBV、LRC 字幕互轉。
 - **應用程式格式**：SQLite 資料表、iCalendar 行程、vCard 聯絡人、GPX 軌跡與 eml/mbox 郵件可匯出 JSON/CSV；Apple plist 與 Java properties 可互轉；支援 TTML、SubViewer、SAMI 字幕。
@@ -49,6 +49,7 @@
 - **生物、財務與寫作**：轉換 FASTA/FASTQ 序列、BED/GFF/GenBank 註釋與序列記錄；交換 QIF/OFX 交易；Mermaid 圖表與 DOT 互轉，reStructuredText/Org-mode 與 Markdown 互轉。
 - **維運、機器學習、3D 與修補**：解析 syslog 與 Apache/Nginx 存取日誌、交換 hosts 檔；轉換 Weka ARFF 與 LIBSVM 資料集；透過頂點/面結構互轉 OBJ/STL/PLY/OFF 網格；將統一差異修補轉為 JSON/CSV。
 - **文獻、二進位與系統資料**：轉換 BibTeX/RIS 文獻條目、CBOR/MessagePack/BSON 二進位負載、PDB/SAM/Newick 生物記錄、crontab/fstab/LDIF/.desktop 設定、AsciiDoc/MediaWiki/LaTeX 標記、Prometheus 指標、PCAP 封包擷取、MT940 對帳單、MDL SDF 分子與 OpenStreetMap XML。
+- **設定、可觀測性與專業記錄**：轉換 JSONC/JSON5 與 Protocol Buffers 文字（pbtxt）、systemd 單元、SSH 設定與 DNS 區域檔、logfmt 與 InfluxDB 行協定、Ledger 帳本與 CAMT.053 對帳單、GTF 註記、XYZ 座標與 G-code、西洋棋 PGN 與圍棋 SGF 棋譜、TCX/NMEA GPS 軌跡、OPML 大綱、MHTML/WARC 網頁封存、BBCode 標記與 roff man 手冊。
 - **跨平台可用**：Windows / macOS / Linux 行為一致；ffmpeg 與 Tesseract 可在 PATH 之外自動尋找，掃描系統字型（含中日韓），並強制 UTF-8 輸入輸出。
 - **失敗也說清楚**：明確區分「不支援」「缺少依賴」「編碼失敗」，並給出下一步建議。
 
@@ -107,26 +108,28 @@ Skill 採用漸進式載入：Agent 一開始只讀取 `SKILL.md` 中繼資料�
 
 | 類別 | 標準格式 |
 | --- | --- |
-| 文字／資料 | `txt` `md` `html` `xml` `json` `csv` `tsv` `yaml` `ini` `base64` `hex` `url` `log` `jsonl` `toml` `plist` `properties` |
+| 文字／資料 | `txt` `md` `html` `xml` `json` `jsonc` `csv` `tsv` `yaml` `ini` `base64` `hex` `url` `log` `jsonl` `toml` `plist` `properties` |
 | 圖片 | `png` `jpg` `webp` `avif` `heic` `bmp` `gif` `tiff` `ico` `icns` `jp2` `qoi` `pcx` `sgi` `dds` `ppm` `pgm` `pbm` `tga` `svg` `pdf` `eps` `xbm` |
 | 音訊 | `mp3` `wav` `flac` `aac` `m4a` `m4b` `ogg` `opus` `wma` `aiff` `ac3` `eac3` `caf` `amr` `wv` `mka` `tta` |
 | 影片 | `mp4` `mkv` `webm` `avi` `mov` `flv` `wmv` `m4v` `ts` `m2ts` `ogv` `3gp` `vob` `asf` `f4v` |
 | 壓縮檔 | `zip` `tar` `tar.gz` `tar.bz2` `tar.xz` `7z` `gz` `bz2` `xz` `zst` `br`、目錄 |
 | 文件 | `docx` `docm` `dotx` `xlsx` `xlsm` `xltx` `pptx` `pptm` `potx` `odt` `ods` `odp` `epub` `rtf` `ipynb` `fb2` `sqlite` `eml` `mbox` `ics` `vcf` |
 | 字幕 | `srt` `vtt` `ass` `ssa` `sbv` `lrc` `ttml` `sub` `smi` |
-| 地理空間 | `gpx` `kml` `geojson` `wkt` `osm` |
-| 結構化資料 | `rss` `atom` `sitemap` `har` `junit` `dot` `dotenv` `mermaid` `qif` `ofx` `patch` `mt940` |
-| 生物序列 | `fasta` `fastq` `bed` `gff` `genbank` `pdb` `sam` `newick` |
-| 財務資料 | `qif` `ofx` `mt940` |
-| 標記 / 圖表 | `rst` `org` `adoc` `mediawiki` `tex` |
+| 地理空間 | `gpx` `kml` `geojson` `wkt` `osm` `tcx` `nmea` |
+| 結構化資料 | `rss` `atom` `sitemap` `opml` `har` `junit` `dot` `dotenv` `mermaid` `qif` `ofx` `patch` `mt940` |
+| 生物序列 | `fasta` `fastq` `bed` `gff` `gtf` `genbank` `pdb` `sam` `newick` |
+| 財務資料 | `qif` `ofx` `mt940` `ledger` `camt` |
+| 標記 / 圖表 | `rst` `org` `adoc` `mediawiki` `tex` `bbcode` `man` |
 | 維運日誌 | `syslog` `accesslog` `hosts` |
 | 機器學習 | `arff` `libsvm` |
-| 3D 網格 | `obj` `stl` `ply` `off` |
+| 3D 網格 | `obj` `stl` `ply` `off` `gcode` |
 | 文獻引用 | `bib` `ris` |
-| 二進位序列化 | `cbor` `msgpack` `bson` |
-| 系統設定 | `crontab` `fstab` `ldif` `desktop` |
-| 遙測 / 封包擷取 | `prometheus` `pcap` |
-| 化學結構 | `sdf` |
+| 二進位序列化 | `cbor` `msgpack` `bson` `pbtxt` |
+| 系統設定 | `crontab` `fstab` `ldif` `desktop` `systemd` `sshconfig` `dns` |
+| 遙測 / 封包擷取 | `prometheus` `pcap` `logfmt` `influx` |
+| 化學結構 | `sdf` `xyz` |
+| 遊戲棋譜 | `pgn` `sgf` |
+| 網頁封存 | `mhtml` `warc` |
 
 1000+ 個輸入別名（例如 `jpeg`、`tif`、`mk3d`、`apng`、`flac`、`docx`、
 `bashrc`、`h265`、`matroska`）會先正規化為上述標準格式再進入路由圖。
