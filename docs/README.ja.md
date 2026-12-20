@@ -13,12 +13,12 @@
 
 <p align="center"><b>あらゆる形式 → あらゆる形式。AI Agent 向けの形式変換 Skill です。</b></p>
 
-<p align="center">テキスト、画像、音声、動画、アーカイブを対象に <b>1000+ の形式・拡張子・コンテナ名</b> を認識。ローカルで動作し、ファイルはアップロードされません。</p>
+<p align="center">テキスト、画像、音声、動画、アーカイブを対象に <b>1367 の形式・拡張子・コンテナ名</b> を認識し、176 のコンバーターで 266 の標準出力形式へルーティング。ローカルで動作し、ファイルはアップロードされません。</p>
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/format-conversion-cover.ja.dark.svg">
-    <img src="assets/format-conversion-cover.ja.light.svg" alt="あらゆる入力からあらゆる出力へ：1000+ の認識形式がローカルの convert-anything Skill に集まり、検証済みの 266 形式として出力されます。インストールは npx skills add justjavac/convert-anything">
+    <img src="assets/format-conversion-cover.ja.light.svg" alt="あらゆる入力からあらゆる出力へ：1367 の認識形式がローカルの convert-anything Skill に集まり、検証済みの 266 形式として出力されます。インストールは npx skills add justjavac/convert-anything">
   </picture>
 </p>
 
@@ -41,7 +41,7 @@
 ## できること
 
 - **任意の形式間の変換**：テキスト／データ、画像、音声、動画、アーカイブを相互変換。必要なら中間形式を自動でチェーンします。
-- **認識範囲**：1000+ の実際の拡張子、コーデック名、コンテナ名（ffmpeg の demuxer 名を含む）。ルーターは 266 の標準出力形式を 176 のコンバーターで実行します。
+- **認識範囲**：1367 の認識可能な入力形式名（実際の拡張子、コーデック名、コンテナ名、別名。ffmpeg の demuxer 名を含む）。ルーターは 266 の標準出力形式を 176 のコンバーターで実行し、5027 組の直接変換ペアを備えます。70,490 組の順序付き形式ペアのうち 68,677 組（97.4%）が多段ルーティングで到達可能です。
 - **領域をまたぐ橋渡し**：テキスト → 画像／SVG／PDF（ラテン文字は選択可能）、PDF → 画像、画像 → ASCII／任意の OCR、動画 → 音声／フレーム／GIF、音声 → 波形、ディレクトリ ↔ アーカイブ。
 - **ドキュメントとテキスト**：pypdf で PDF の実際のテキストを抽出し、DOCX/XLSX/PPTX（マクロ有効・テンプレート版を含む）、ODF（ODT/ODS/ODP）、EPUB、RTF、Jupyter Notebook、FB2 からもテキストを抽出。ワークシートは CSV/TSV へ書き出し可能。SRT ↔ WebVTT、ASS/SSA、SBV、LRC の相互変換にも対応。
 - **アプリケーション形式**：SQLite テーブル、iCalendar イベント、vCard 連絡先、GPX トラック、eml/mbox メールを JSON/CSV へ書き出し。Apple plist と Java properties の相互変換、TTML/SubViewer/SAMI 字幕にも対応。
@@ -137,7 +137,7 @@ Skill は段階的読み込みを採用しています。Agent は最初に `SKI
 | 証明書 / 鍵 | `pem` `der` `jwt` `sshpubkey` `knownhosts` |
 | プレイリスト | `m3u` `pls` `xspf` `cue` |
 
-1000+ の入力エイリアス（例：`jpeg`、`tif`、`mk3d`、`apng`、`flac`、`docx`、
+1367 個の入力名（標準形式名と別名、例：`jpeg`、`tif`、`mk3d`、`apng`、`flac`、`docx`、
 `bashrc`、`h265`、`matroska`）はルーティング前にこれらの標準形式へ正規化されます。
 多数の実際の形式名を受け付けつつ、ルーティンググラフの膨張を抑えます。標準形式名は別名より
 優先されるため、`docm`、`avif`、`mka` が別形式へ書き換わることはありません。
@@ -217,7 +217,7 @@ PDF ページ描画、テキスト → PDF（ラテン文字は選択可能、CJ
 カスタムコンバーター、フォント探索、CLI をカバーします。
 
 - 領域をまたぐ変換は中間形式を使うため損失があり得ます（例：`video → ASCII` は輝度構造のみ保持）。
-- 1000+ は認識できる入力形式名の数です。実際のデコード能力は Pillow／ffmpeg／任意依存に左右されます。
+- 1367 は認識できる入力形式名の総数（重複を除いた標準形式名・拡張子・コーデック名・コンテナ名・別名）です。実際のデコード能力は Pillow／ffmpeg／任意依存に左右されます。
 - SVG ラスタライズには resvg-py または CairoSVG、OCR にはローカルの Tesseract、PDF ページ描画には pypdfium2、PDF テキストには pypdf を使います。
 - テキスト → PDF は内蔵 Helvetica で選択可能なテキストを書き出します。Latin-1 外の文字（CJK、絵文字）は可逆なページ画像として描画され、結果に注記されます。
 - 7z は py7zr、HEIC/HEIF は pillow-heif を使用します。Office/ODF/EPUB/RTF/Notebook/FB2 は標準ライブラリでテキストを抽出し、レイアウトは保持しません。

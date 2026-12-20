@@ -13,12 +13,12 @@
 
 <p align="center"><b>Any format → any format. A format-conversion Skill for AI Agents.</b></p>
 
-<p align="center">Recognizes <b>1,000+ formats, extensions and container names</b> across text, images, audio, video and archives. Runs locally; nothing is uploaded.</p>
+<p align="center">Recognizes <b>1,367 formats, extensions and container names</b> across text, images, audio, video and archives, and routes them into 266 canonical output formats via 176 converters. Runs locally; nothing is uploaded.</p>
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/format-conversion-cover-dark.svg">
-    <img src="docs/assets/format-conversion-cover-light.svg" alt="Any input to any output: 1,000+ recognized formats flow into one local convert-anything Skill and emerge as 266 verified output formats; install with npx skills add justjavac/convert-anything">
+    <img src="docs/assets/format-conversion-cover-light.svg" alt="Any input to any output: 1,367 recognized formats flow into one local convert-anything Skill and emerge as 266 verified output formats; install with npx skills add justjavac/convert-anything">
   </picture>
 </p>
 
@@ -41,7 +41,7 @@ No command syntax, parameters or format aliases to memorize. The Agent detects t
 ## What it does
 
 - **Any-to-any conversion**: text/data, images, audio, video and archives, automatically chaining intermediate formats when needed.
-- **Recognition scope**: 1,000+ real extensions, codec names and container formats (including ffmpeg demuxer names); the router keeps 266 canonical output formats executed by 176 converters.
+- **Recognition scope**: 1,367 recognizable input format names (extensions, codec names, container formats and aliases, including ffmpeg demuxer names); the router keeps 266 canonical output formats executed by 176 converters, with 5,027 direct conversion pairs and 68,677 of 70,490 ordered format pairs (97.4%) routable through multi-step chains.
 - **Cross-domain bridges**: text → image / SVG / PDF (selectable Latin text); PDF → image; image → ASCII / optional OCR; video → audio / frame / GIF; audio → waveform; directory ↔ archive.
 - **Documents and text**: extract real text from PDF (pypdf), DOCX/XLSX/PPTX (including macro-enabled and template variants), ODF (ODT/ODS/ODP), EPUB, RTF, Jupyter notebooks and FB2; export worksheets to CSV/TSV; convert SRT ↔ WebVTT, ASS/SSA, SBV and LRC.
 - **Application formats**: export SQLite tables, iCalendar events, vCard contacts, GPX tracks and eml/mbox mailboxes to JSON/CSV; convert Apple plist and Java properties; TTML/SubViewer/SAMI subtitles.
@@ -152,11 +152,11 @@ and subprocess call is platform-aware.
 | Crypto | `pem` `der` `jwt` `sshpubkey` `knownhosts` |
 | Playlist | `m3u` `pls` `xspf` `cue` |
 
-1,000+ input aliases (for example `jpeg`, `tif`, `mk3d`, `apng`, `flac`, `docx`,
-`bashrc`, `h265`, `matroska`) normalize to these canonical formats before
-routing. This accepts a wide range of real format names without expanding the
-routing graph uncontrollably. A canonical name always wins over an alias, so
-`docm`, `avif` or `mka` keep their own identity.
+1,367 input names (canonical formats plus aliases such as `jpeg`, `tif`, `mk3d`,
+`apng`, `flac`, `docx`, `bashrc`, `h265`, `matroska`) normalize to these canonical
+formats before routing. This accepts a wide range of real format names without
+expanding the routing graph uncontrollably. A canonical name always wins over an
+alias, so `docm`, `avif` or `mka` keep their own identity.
 
 Codec-level output is available as options rather than formats: `-o codec=alac`
 for audio, `-o vcodec=libx265 -o acodec=aac` for video, and
@@ -241,7 +241,7 @@ and xz), SVG rasterization, routing guards, custom converters, font discovery
 and the CLI.
 
 - Cross-domain conversions use intermediate formats and may be lossy (for example `video → ASCII` keeps only luminance structure).
-- 1,000+ refers to recognizable input format names; actual decoding depends on Pillow / ffmpeg / optional dependencies. `formats` marks formats whose dependency is missing with `*`.
+- 1,367 is the number of unique recognizable input format names (canonical formats, extensions, codec names, container names and aliases); actual decoding depends on Pillow / ffmpeg / optional dependencies. `formats` marks formats whose dependency is missing with `*`.
 - SVG rasterization uses resvg-py (or CairoSVG); OCR requires Tesseract; PDF page rendering uses pypdfium2 and PDF text uses pypdf.
 - Text → PDF writes selectable Latin-1 text with the built-in Helvetica font; text outside that encoding (CJK, emoji) is rendered as lossless page images and reported in the conversion notes.
 - 7z support uses py7zr; HEIC/HEIF uses pillow-heif; Office/ODF/EPUB/RTF/notebook/FB2 text extraction uses the standard library and does not preserve visual layout.

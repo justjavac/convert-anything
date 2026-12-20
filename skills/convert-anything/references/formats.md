@@ -1,8 +1,9 @@
 # Supported formats and options
 
-The routing graph uses 266 canonical output formats and 176 registered converters.
-Recognition accepts 1000+ input names: real extensions, codec names and ffmpeg
-container names from `alias_data.py`. Every alias is normalized to a canonical
+The routing graph uses 266 canonical output formats and 176 registered converters,
+exposing 5,027 direct conversion pairs and 68,677 routable format pairs.
+Recognition accepts 1,367 input names: real extensions, codec names, container
+names and aliases from `alias_data.py`. Every alias is normalized to a canonical
 format before routing, and a canonical name always wins over an alias, so
 `docm`, `avif` or `mka` are never rewritten into another format.
 
