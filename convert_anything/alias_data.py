@@ -1,7 +1,7 @@
 """Extension aliases recognized by convert-anything.
 
 These aliases map real-world file extensions onto the canonical formats in
-``formats.GROUPS``. They make the skill accept 1,367 input format names while
+``formats.GROUPS``. They make the skill accept 1,409 input format names while
 keeping the routing graph small: every alias is resolved to one canonical
 format before conversion. Text-style aliases are read as UTF-8 text; media
 aliases are decoded by content sniffing in ffmpeg/Pillow.
@@ -550,6 +550,26 @@ _CANONICAL_EXTENSIONS: dict[str, tuple[str, ...]] = {
     "vsdx": ("vsdx",),
     "drawio": ("drawio", "dio", "diagramsnet"),
     "msg": ("msg", "outlookmsg", "outlook"),
+    "mobi": ("mobi", "mobipocket", "kindle", "azw"),
+    "azw3": ("azw3", "kf8"),
+    "emlx": ("emlx", "applemail"),
+    "abw": ("abw", "abiword"),
+    "csljson": ("csljson", "csl", "csljsonbiblio"),
+    "nbib": ("nbib", "medline", "pubmed"),
+    "endnote": ("endnote", "enw", "endnoteenl"),
+    "mods": ("mods", "modsxml"),
+    "ttf": ("ttf", "truetype", "sfnt"),
+    "otf": ("otf", "opentype"),
+    "woff": ("woff", "webfont"),
+    "paf": ("paf", "pairwise"),
+    "gfa": ("gfa", "gfa1", "gfa2"),
+    "embl": ("embl", "emblflatfile"),
+    "nquads": ("nquads", "nq", "rdfnquads"),
+    "turtle": ("turtle", "ttl", "rdfturtle"),
+    "asx": ("asx", "asxplaylist"),
+    "wpl": ("wpl", "wplplaylist"),
+    "scc": ("scc", "scenarist", "cea608"),
+    "mpl2": ("mpl2", "mpl2subtitle"),
 }
 for _canonical, _tokens in _CANONICAL_EXTENSIONS.items():
     for _token in _tokens:
@@ -976,5 +996,8 @@ for _canonical in (
     "sshpubkey", "knownhosts", "leef", "zeek", "snort", "nexus", "mmcif", "smiles", "edn", "gml", "ntriples",
     "dotm", "xltm", "xlam", "potm", "ppsx", "ppsm", "fodt", "fods", "fodp", "wordml", "spreadsheetml",
     "xps", "ofd", "sylk", "dif", "dbf", "gnumeric", "vsdx", "drawio", "msg",
+    "mobi", "azw3", "emlx", "abw", "csljson", "nbib", "endnote", "mods",
+    "ttf", "otf", "woff", "paf", "gfa", "embl", "nquads", "turtle",
+    "asx", "wpl", "scc", "mpl2",
 ):
     EXTENSION_ALIASES[_canonical] = _canonical

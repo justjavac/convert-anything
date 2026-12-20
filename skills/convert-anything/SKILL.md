@@ -14,10 +14,10 @@ loads this skill and handles a natural-language request end to end: inspect the
 input, plan a converter chain, execute it with the bundled local engine and
 verify the result. The CLI is an implementation detail, not the product.
 
-The engine recognizes 1,367 input format names (extensions, codec names,
-container names and aliases) and routes them through 266 canonical output formats
-using 176 registered converters, exposing 5,027 direct conversion pairs and
-68,677 routable format pairs. It composes them cheapest-first, so `docx → PDF`
+The engine recognizes 1,409 input format names (extensions, codec names,
+container names and aliases) and routes them through 286 canonical output formats
+using 188 registered converters, exposing 5,387 direct conversion pairs and
+79,557 routable format pairs. It composes them cheapest-first, so `docx → PDF`
 becomes `docx → txt → PDF` automatically. Nothing is uploaded and no model
 generates content.
 
@@ -101,7 +101,11 @@ skill is already loaded, skip installation and start with `probe`.
   and mmCIF structures, SMILES molecules, EDN, GML graphs and RDF N-Triples,
   convert office documents and spreadsheets (OOXML macro/template/show
   variants, flat ODF, WordprocessingML, SpreadsheetML, XPS, OFD, SYLK, DIF,
-  DBF, Gnumeric, Visio VSDX, draw.io and Outlook MSG), or use
+  DBF, Gnumeric, Visio VSDX, draw.io and Outlook MSG), extract text from
+  MOBI/AZW3 e-books, Apple Mail EMLX messages and AbiWord ABW documents,
+  repackage TTF/OTF fonts as WOFF or read font metadata, exchange CSL JSON,
+  MEDLINE/NBIB, EndNote and MODS citations, convert PAF/GFA/EMBL bio records,
+  N-Quads/Turtle RDF, ASX/WPL playlists and MPL2/SCC captions, or use
   7z / tar.bz2 / tar.xz / bz2 / xz / zst / br
   archives.
 - A user asks which conversions are possible, or whether the machine is ready.
@@ -160,6 +164,10 @@ Treat all of the following as triggers for this skill:
 - "把 `template.dotm`、`show.ppsx` 或 `budget.xltm` 里的文字和表格导出来，把 `report.fodt` 或 `sales.spreadsheetml` 转成 JSON。"
 - "把 `contract.ofd`、`report.xps` 或 `process.vsdx` 的文字抽出来，把 `mail.msg` 的正文和附件信息导成 JSON。"
 - "把 `table.csv` 转成 SYLK、DIF、DBF 或 Gnumeric，把 `flow.drawio` 转成 JSON 再还原。"
+- "把 `book.mobi` 或 `book.azw3` 的正文和书名导成 Markdown，把 `mail.emlx` 的邮件头导成 JSON。"
+- "把 `demo.ttf` 转成 WOFF，或读取 `demo.otf` 的字体家族、字重和字形数量。"
+- "把 `refs.nbib`、`refs.enw` 或 `refs.mods` 转成 BibTeX / CSL JSON，把 `aln.paf`、`graph.gfa` 或 `seq.embl` 导成 JSON/FASTA。"
+- "把 `data.nq` 或 `data.ttl` 转成 N-Triples，把 `list.asx`、`list.wpl` 转成 M3U，把 `sub.scc` 转成 SRT/VTT。"
 - "把 `photo.png` 转成 AVIF / TGA / PPM，把 `song.wav` 转成 AC3 或 M4B。"
 
 Do not ask the user to remember command syntax or format aliases. Translate the

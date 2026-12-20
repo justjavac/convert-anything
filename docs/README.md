@@ -13,12 +13,12 @@
 
 <p align="center"><b>Any format → any format. A format-conversion Skill for AI Agents.</b></p>
 
-<p align="center">Recognizes <b>1,367 formats, extensions and container names</b> across text, images, audio, video and archives, and routes them into 266 canonical output formats via 176 converters. Runs locally; nothing is uploaded.</p>
+<p align="center">Recognizes <b>1,409 formats, extensions and container names</b> across text, images, audio, video and archives, and routes them into 286 canonical output formats via 188 converters. Runs locally; nothing is uploaded.</p>
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/format-conversion-cover-dark.svg">
-    <img src="assets/format-conversion-cover-light.svg" alt="Any input to any output: 1,367 recognized formats flow into one local convert-anything Skill and emerge as 266 verified output formats; install with npx skills add justjavac/convert-anything">
+    <img src="assets/format-conversion-cover-light.svg" alt="Any input to any output: 1,409 recognized formats flow into one local convert-anything Skill and emerge as 286 verified output formats; install with npx skills add justjavac/convert-anything">
   </picture>
 </p>
 
@@ -41,7 +41,7 @@ No command syntax, parameters or format aliases to memorize. The Agent detects t
 ## What it does
 
 - **Any-to-any conversion**: text/data, images, audio, video and archives, automatically chaining intermediate formats when needed.
-- **Recognition scope**: 1,367 recognizable input format names (extensions, codec names, container formats and aliases, including ffmpeg demuxer names); the router keeps 266 canonical output formats executed by 176 converters, with 5,027 direct conversion pairs and 68,677 of 70,490 ordered format pairs (97.4%) routable through multi-step chains.
+- **Recognition scope**: 1,409 recognizable input format names (extensions, codec names, container formats and aliases, including ffmpeg demuxer names); the router keeps 286 canonical output formats executed by 188 converters, with 5,387 direct conversion pairs and 79,557 of 81,510 ordered format pairs (97.6%) routable through multi-step chains.
 - **Cross-domain bridges**: text → image / SVG / PDF (selectable Latin text); PDF → image; image → ASCII / optional OCR; video → audio / frame / GIF; audio → waveform; directory ↔ archive.
 - **Documents and text**: extract real text from PDF (pypdf), DOCX/XLSX/PPTX (including macro-enabled and template variants), ODF (ODT/ODS/ODP), EPUB, RTF, Jupyter notebooks and FB2; export worksheets to CSV/TSV; convert SRT ↔ WebVTT, ASS/SSA, SBV and LRC.
 - **Application formats**: export SQLite tables, iCalendar events, vCard contacts, GPX tracks and eml/mbox mailboxes to JSON/CSV; convert Apple plist and Java properties; TTML/SubViewer/SAMI subtitles.
@@ -54,6 +54,7 @@ No command syntax, parameters or format aliases to memorize. The Agent detects t
 - **Apps, networks and science**: convert Dockerfiles, pkg-config files, X resources, WireGuard configs and robots.txt; parse Apache/Nginx error logs, W3C extended logs, NetFlow v5 exports and nmap XML scans; convert NumPy `.npy` arrays, WIG tracks, PHYLIP alignments, CML molecules, GEDCOM genealogies, gettext PO catalogs, SPDX documents, RDoc markup, S-expressions, bencode data and JWT tokens.
 - **Developer configs, security and science**: convert HCL/Terraform, nginx, Apache httpd, git config, Makefile, Debian control, netrc, resolv.conf and sysctl configs; parse OpenSSH public keys and known_hosts entries; convert QRadar LEEF, Zeek TSV and Snort/Suricata alerts; align NEXUS and mmCIF structures, SMILES molecules, EDN, GML graphs and RDF N-Triples.
 - **Office documents and spreadsheets**: handle macro templates and slideshows (DOTM, XLTM, XLAM, POTM, PPSX, PPSM), flat OpenDocument XML (FODT, FODS, FODP), Word 2003 WordprocessingML and Excel 2003 SpreadsheetML; extract text from XPS, OFD, Visio VSDX and Outlook MSG; round-trip SYLK, DIF, dBASE DBF and Gnumeric spreadsheets; convert draw.io diagrams to and from JSON.
+- **E-books, fonts and references**: extract text and metadata from MOBI/AZW3 e-books, Apple Mail EMLX messages and AbiWord ABW documents; repackage TTF/OTF fonts as WOFF and read font metadata; exchange CSL JSON, MEDLINE/NBIB, EndNote and MODS citations; convert PAF/GFA/EMBL bio records, N-Quads/Turtle RDF, ASX/WPL playlists and MPL2/SCC (CEA-608) subtitles.
 - **Cross-platform by design**: Windows, macOS and Linux; resolves ffmpeg/Tesseract outside `PATH`, discovers system fonts (including CJK), and forces UTF-8 I/O.
 - **Clear failures**: distinguishes unsupported formats, missing dependencies and encoding failures, with next-step advice.
 
@@ -132,27 +133,28 @@ and subprocess call is platform-aware.
 | Audio | `mp3` `wav` `flac` `aac` `m4a` `m4b` `ogg` `opus` `wma` `aiff` `ac3` `eac3` `caf` `amr` `wv` `mka` `tta` |
 | Video | `mp4` `mkv` `webm` `avi` `mov` `flv` `wmv` `m4v` `ts` `m2ts` `ogv` `3gp` `vob` `asf` `f4v` |
 | Archive | `zip` `tar` `tar.gz` `tar.bz2` `tar.xz` `7z` `gz` `bz2` `xz` `zst` `br`, directories |
-| Document | `docx` `docm` `dotx` `dotm` `xlsx` `xlsm` `xltx` `xltm` `xlam` `pptx` `pptm` `potx` `potm` `ppsx` `ppsm` `odt` `ods` `odp` `fodt` `fods` `fodp` `wordml` `spreadsheetml` `xps` `ofd` `sylk` `dif` `dbf` `gnumeric` `vsdx` `drawio` `msg` `epub` `rtf` `ipynb` `fb2` `sqlite` `eml` `mbox` `ics` `vcf` |
-| Subtitle | `srt` `vtt` `ass` `ssa` `sbv` `lrc` `ttml` `sub` `smi` |
+| Document | `docx` `docm` `dotx` `dotm` `xlsx` `xlsm` `xltx` `xltm` `xlam` `pptx` `pptm` `potx` `potm` `ppsx` `ppsm` `odt` `ods` `odp` `fodt` `fods` `fodp` `wordml` `spreadsheetml` `xps` `ofd` `sylk` `dif` `dbf` `gnumeric` `vsdx` `drawio` `msg` `epub` `rtf` `ipynb` `fb2` `sqlite` `eml` `mbox` `ics` `vcf` `mobi` `azw3` `emlx` `abw` |
+| Subtitle | `srt` `vtt` `ass` `ssa` `sbv` `lrc` `ttml` `sub` `smi` `scc` `mpl2` |
 | Geospatial | `gpx` `kml` `geojson` `wkt` `osm` `tcx` `nmea` |
 | Structured | `rss` `atom` `sitemap` `opml` `har` `junit` `dot` `dotenv` `mermaid` `qif` `ofx` `patch` `mt940` `po` `spdx` `gedcom` `debcontrol` |
-| Bio / sequence | `fasta` `fastq` `bed` `gff` `gtf` `genbank` `pdb` `sam` `newick` `clustal` `stockholm` `phylip` `wig` `nexus` `mmcif` |
+| Bio / sequence | `fasta` `fastq` `bed` `gff` `gtf` `genbank` `pdb` `sam` `newick` `clustal` `stockholm` `phylip` `wig` `nexus` `mmcif` `paf` `gfa` `embl` |
 | Finance | `qif` `ofx` `mt940` `ledger` `camt` `beancount` `fix` |
 | Markup / diagram | `rst` `org` `adoc` `mediawiki` `tex` `bbcode` `man` `textile` `creole` `pod` `rdoc` |
 | Operations | `syslog` `accesslog` `hosts` `errorlog` `w3clog` `netflow` `nmap` `zeek` `snort` |
 | Machine learning | `arff` `libsvm` `npy` |
 | 3D mesh | `obj` `stl` `ply` `off` `gcode` |
-| Citation | `bib` `ris` |
-| Serialization | `cbor` `msgpack` `bson` `pbtxt` `sexp` `bencode` `edn` `gml` `ntriples` |
+| Citation | `bib` `ris` `csljson` `nbib` `endnote` `mods` |
+| Serialization | `cbor` `msgpack` `bson` `pbtxt` `sexp` `bencode` `edn` `gml` `ntriples` `nquads` `turtle` |
 | Config | `crontab` `fstab` `ldif` `desktop` `systemd` `sshconfig` `dns` `reg` `xresources` `dockerfile` `pkgconfig` `wireguard` `robots` `hcl` `nginx` `apacheconf` `gitconfig` `makefile` `netrc` `resolv` `sysctl` |
 | Telemetry | `prometheus` `pcap` `logfmt` `influx` `statsd` `graphite` `cef` `ltsv` `pcapng` `leef` |
 | Chemistry | `sdf` `xyz` `mol2` `cml` `smiles` |
 | Games | `pgn` `sgf` |
 | Web archive | `mhtml` `warc` |
 | Crypto | `pem` `der` `jwt` `sshpubkey` `knownhosts` |
-| Playlist | `m3u` `pls` `xspf` `cue` |
+| Playlist | `m3u` `pls` `xspf` `cue` `asx` `wpl` |
+| Font | `ttf` `otf` `woff` |
 
-1,367 input names (canonical formats plus aliases such as `jpeg`, `tif`, `mk3d`,
+1,409 input names (canonical formats plus aliases such as `jpeg`, `tif`, `mk3d`,
 `apng`, `flac`, `docx`, `bashrc`, `h265`, `matroska`) normalize to these canonical
 formats before routing. This accepts a wide range of real format names without
 expanding the routing graph uncontrollably. A canonical name always wins over an
@@ -231,7 +233,7 @@ code, sync the bundled copy. See [AGENTS.md](AGENTS.md) for conventions.
 python -m unittest discover -s tests -v
 ```
 
-160 end-to-end tests cover text/data conversion, Markdown/HTML, text
+171 end-to-end tests cover text/data conversion, Markdown/HTML, text
 rendering, image conversion and ASCII output, modern image formats (AVIF, JPEG
 2000, QOI, PCX, SGI, DDS, ICNS, HEIC), audio/video conversion (when ffmpeg is
 available), document/PDF text extraction, worksheet → CSV export, PDF page
@@ -241,7 +243,7 @@ and xz), SVG rasterization, routing guards, custom converters, font discovery
 and the CLI.
 
 - Cross-domain conversions use intermediate formats and may be lossy (for example `video → ASCII` keeps only luminance structure).
-- 1,367 is the number of unique recognizable input format names (canonical formats, extensions, codec names, container names and aliases); actual decoding depends on Pillow / ffmpeg / optional dependencies. `formats` marks formats whose dependency is missing with `*`.
+- 1,409 is the number of unique recognizable input format names (canonical formats, extensions, codec names, container names and aliases); actual decoding depends on Pillow / ffmpeg / optional dependencies. `formats` marks formats whose dependency is missing with `*`.
 - SVG rasterization uses resvg-py (or CairoSVG); OCR requires Tesseract; PDF page rendering uses pypdfium2 and PDF text uses pypdf.
 - Text → PDF writes selectable Latin-1 text with the built-in Helvetica font; text outside that encoding (CJK, emoji) is rendered as lossless page images and reported in the conversion notes.
 - 7z support uses py7zr; HEIC/HEIF uses pillow-heif; Office/ODF/EPUB/RTF/notebook/FB2 text extraction uses the standard library and does not preserve visual layout.

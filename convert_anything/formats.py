@@ -12,8 +12,8 @@ from pathlib import Path
 from .alias_data import EXTENSION_ALIASES
 
 # Canonical names are lowercase, without a leading dot.
-# EXTENSION_ALIASES holds 1,361 alias tokens; together with canonical names the
-# engine recognizes 1,367 input format names (real-world extensions, codec names,
+# EXTENSION_ALIASES holds 1,403 alias tokens; together with canonical names the
+# engine recognizes 1,409 input format names (real-world extensions, codec names,
 # MIME-ish tokens and ffmpeg container names). The small core map overrides any
 # collision so the canonical routing vocabulary stays authoritative.
 _CORE_ALIASES: dict[str, str] = {
@@ -55,29 +55,31 @@ GROUPS: dict[str, set[str]] = {
         "pptx", "pptm", "potx", "potm", "ppsx", "ppsm", "odt", "ods", "odp",
         "fodt", "fods", "fodp", "wordml", "spreadsheetml", "xps", "ofd",
         "sylk", "dif", "dbf", "gnumeric", "vsdx", "drawio", "msg",
+        "mobi", "azw3", "emlx", "abw",
         "epub", "rtf", "ipynb", "fb2", "sqlite", "eml", "mbox", "ics", "vcf",
     },
-    "subtitle": {"srt", "vtt", "ass", "ssa", "sbv", "lrc", "ttml", "sub", "smi"},
+    "subtitle": {"srt", "vtt", "ass", "ssa", "sbv", "lrc", "ttml", "sub", "smi", "scc", "mpl2"},
     "structured": {
         "rss", "atom", "sitemap", "opml", "har", "junit", "dot", "dotenv",
         "mermaid", "qif", "ofx", "patch", "mt940", "ledger", "camt",
         "beancount", "fix", "po", "spdx", "gedcom", "debcontrol",
     },
-    "bio": {"fasta", "fastq", "bed", "gff", "gtf", "genbank", "pdb", "sam", "newick", "clustal", "stockholm", "phylip", "wig", "nexus", "mmcif"},
+    "bio": {"fasta", "fastq", "bed", "gff", "gtf", "genbank", "pdb", "sam", "newick", "clustal", "stockholm", "phylip", "wig", "nexus", "mmcif", "paf", "gfa", "embl"},
     "markup": {"rst", "org", "adoc", "mediawiki", "tex", "bbcode", "man", "textile", "creole", "pod", "rdoc"},
     "ops": {"syslog", "accesslog", "hosts", "errorlog", "w3clog", "netflow", "nmap", "zeek", "snort"},
     "ml": {"arff", "libsvm", "npy"},
     "mesh": {"obj", "stl", "ply", "off", "gcode"},
     "geospatial": {"gpx", "kml", "geojson", "wkt", "osm", "tcx", "nmea"},
-    "citation": {"bib", "ris"},
-    "serialization": {"cbor", "msgpack", "bson", "pbtxt", "sexp", "bencode", "edn", "gml", "ntriples"},
+    "citation": {"bib", "ris", "csljson", "nbib", "endnote", "mods"},
+    "serialization": {"cbor", "msgpack", "bson", "pbtxt", "sexp", "bencode", "edn", "gml", "ntriples", "nquads", "turtle"},
     "config": {"crontab", "fstab", "ldif", "desktop", "systemd", "sshconfig", "dns", "reg", "xresources", "dockerfile", "pkgconfig", "wireguard", "robots", "hcl", "nginx", "apacheconf", "gitconfig", "makefile", "netrc", "resolv", "sysctl"},
     "telemetry": {"prometheus", "pcap", "logfmt", "influx", "statsd", "graphite", "cef", "ltsv", "pcapng", "leef"},
     "chemistry": {"sdf", "xyz", "mol2", "cml", "smiles"},
     "games": {"pgn", "sgf"},
     "webarchive": {"mhtml", "warc"},
     "crypto": {"pem", "der", "jwt", "sshpubkey", "knownhosts"},
-    "playlist": {"m3u", "pls", "xspf", "cue"},
+    "playlist": {"m3u", "pls", "xspf", "cue", "asx", "wpl"},
+    "font": {"ttf", "otf", "woff"},
 }
 
 ALL_FORMATS: frozenset[str] = frozenset(
@@ -98,29 +100,34 @@ ENGINE_BY_GROUP: dict[str, str] = {
     "document": (
         "Python standard library (OOXML / ODF / flat ODF / WordprocessingML / "
         "SpreadsheetML / XPS / OFD / SYLK / DIF / DBF / Gnumeric / Visio / "
-        "draw.io / Outlook MSG / EPUB / RTF / notebook / sqlite3 / email / mailbox)"
+        "draw.io / Outlook MSG / MOBI / AZW3 / EMLX / AbiWord / EPUB / RTF / "
+        "notebook / sqlite3 / email / mailbox)"
     ),
-    "subtitle": "Python standard library",
+    "subtitle": "Python standard library (subtitle, MPL2 and SCC/CEA-608 codecs)",
     "geospatial": "Python standard library (xml.etree / json)",
     "structured": "Python standard library (xml.etree / json / config, control-file and localization parsers)",
-    "bio": "Python standard library (sequence, feature, alignment, PHYLIP, WIG, NEXUS and mmCIF parsers)",
+    "bio": "Python standard library (sequence, feature, alignment, PAF, GFA, EMBL, PHYLIP, WIG, NEXUS and mmCIF parsers)",
     "markup": "Python standard library (lightweight markup, roff, RDoc and POD parsers)",
     "ops": "Python standard library (log, host, W3C, NetFlow, Nmap, Zeek and Snort parsers)",
     "ml": "Python standard library (dataset and NumPy array parsers)",
     "mesh": "Python standard library (plain-text 3D mesh and G-code parsers)",
-    "citation": "Python standard library (BibTeX and RIS parsers)",
-    "serialization": "Python standard library (CBOR, MessagePack, BSON, pbtxt, S-expression, bencode, EDN, GML and N-Triples codecs)",
+    "citation": "Python standard library (BibTeX, RIS, CSL JSON, MEDLINE, EndNote and MODS parsers)",
+    "serialization": "Python standard library (CBOR, MessagePack, BSON, pbtxt, S-expression, bencode, EDN, GML, N-Triples, N-Quads and Turtle codecs)",
     "config": "Python standard library (configuration, registry, Xresources, Dockerfile, pkg-config, WireGuard, robots, HCL, nginx, Apache, gitconfig, Makefile, netrc, resolv.conf, sysctl and DNS zone parsers)",
     "telemetry": "Python standard library (Prometheus, StatsD, Graphite, logfmt, LTSV, CEF, LEEF, InfluxDB and PCAP/PCAPNG parsers)",
     "chemistry": "Python standard library (MDL V2000, XYZ, MOL2, CML and SMILES structure parsers)",
     "games": "Python standard library (chess PGN and Go SGF parsers)",
     "webarchive": "Python standard library (MIME and WARC archive parsers)",
     "crypto": "Python standard library (PEM, DER, JWT, OpenSSH public key and known_hosts codecs)",
-    "playlist": "Python standard library (playlist and cue-sheet parsers)",
+    "playlist": "Python standard library (playlist, ASX, WPL and cue-sheet parsers)",
+    "font": "Python standard library (SFNT/TrueType, OpenType and WOFF table readers/writers)",
 }
 
 _MAGIC: list[tuple[bytes, str]] = [
     (b"\x89PNG\r\n\x1a\n", "png"),
+    (b"\x00\x01\x00\x00", "ttf"),
+    (b"OTTO", "otf"),
+    (b"wOFF", "woff"),
     (b"\x93NUMPY", "npy"),
     (b"\xff\xd8\xff", "jpg"),
     (b"GIF87a", "gif"),
@@ -345,6 +352,8 @@ def sniff(path: str | Path) -> str | None:
                 return "gz"
             if b"<gnumeric" in probe or b"gnumeric.org" in probe:
                 return "gnumeric"
+            if b"<abiword" in probe:
+                return "abw"
             return "gz"
         if candidate == "wav":
             form = head[8:12]
@@ -356,6 +365,9 @@ def sniff(path: str | Path) -> str | None:
                 return "webp"
             return None
         return candidate
+    # Mobipocket/Kindle books: PalmDB type+creator "BOOKMOBI" at offset 60.
+    if len(head) >= 68 and head[60:68] == b"BOOKMOBI":
+        return "mobi"
     # OLE compound files: identify Outlook MSG by its property streams.
     if head.startswith(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"):
         return _sniff_cfb(path)
@@ -450,6 +462,14 @@ def sniff(path: str | Path) -> str | None:
     xml_head = head[:400].upper()
     upper_xml = head[:800].upper()
     wide_xml = head[:4000].upper()
+    if b"<ABIWORD" in upper_xml:
+        return "abw"
+    if b"<MODSCOLLECTION" in upper_xml or (b"<MODS" in upper_xml and b"LOC.GOV/MODS" in wide_xml):
+        return "mods"
+    if b"<ASX" in upper_xml:
+        return "asx"
+    if b"<WPL" in upper_xml and (b"<SEQ" in wide_xml or b"<MEDIA" in wide_xml):
+        return "wpl"
     if b"<W:WORDDOCUMENT" in upper_xml or b"SCHEMAS.MICROSOFT.COM/OFFICE/WORD/2003/WORDML" in wide_xml:
         return "wordml"
     if b"<WORKBOOK" in upper_xml and b"SCHEMAS-MICROSOFT-COM:OFFICE:SPREADSHEET" in wide_xml:
@@ -497,6 +517,13 @@ def sniff(path: str | Path) -> str | None:
     )
     if b'"TYPE"' in json_head and any(token in json_head for token in geo_tokens):
         return "geojson"
+    if (
+        b'"TITLE"' in json_head
+        and (b'"AUTHOR"' in json_head or b'"ISSUED"' in json_head)
+        and (b'"TYPE"' in json_head or b'"ID"' in json_head)
+        and b'"FEATURECOLLECTION"' not in json_head
+    ):
+        return "csljson"
     # OGC Well-Known Text geometry. Both "POINT(1 2)" and "POINT (1 2)" occur
     # in the wild, so compare a whitespace-free prefix.
     compact_head = text_head.replace(b" ", b"")
@@ -530,12 +557,18 @@ def sniff(path: str | Path) -> str | None:
         lines = head.split(b"\n")
         if len(lines) >= 3 and lines[2].strip().startswith(b"+"):
             return "fastq"
+    if re.search(rb"(?m)^PMID- \d+", head):
+        return "nbib"
+    if head.lstrip().startswith(b"%0 "):
+        return "endnote"
     if re.match(rb"^@[A-Z][A-Z0-9_-]*\s*[{(]", text_head):
         return "bib"
     if text_head.startswith(b"TY  - "):
         return "ris"
     if text_head.startswith(b"##GFF-VERSION") or text_head.startswith(b"##FASTA"):
         return "gff"
+    if re.match(rb"^ID\s+\S+;\s+SV\s+\d+", head):
+        return "embl"
     if text_head.startswith(b"LOCUS"):
         return "genbank"
     if re.search(rb"^(?:ATOM  |HETATM)", head, re.MULTILINE):
@@ -544,6 +577,26 @@ def sniff(path: str | Path) -> str | None:
         rb"(?m)^_(?:atom_site|entry|struct|cell|entity)\.\S+", head
     ):
         return "mmcif"
+    for paf_line in head.split(b"\n")[:3]:
+        paf_cols = paf_line.split(b"\t")
+        if (
+            len(paf_cols) >= 12
+            and paf_cols[1].strip().isdigit()
+            and paf_cols[2].strip().isdigit()
+            and paf_cols[3].strip().isdigit()
+            and paf_cols[4].strip() in {b"+", b"-"}
+            and paf_cols[6].strip().isdigit()
+            and paf_cols[7].strip().isdigit()
+            and paf_cols[8].strip().isdigit()
+        ):
+            return "paf"
+    gfa_lines = [line for line in head.split(b"\n")[:5] if line.strip()]
+    if gfa_lines and all(
+        line.split(b"\t")[0] in {b"H", b"S", b"L", b"P", b"C", b"#"} for line in gfa_lines
+    ) and any(
+        len(line.split(b"\t")) >= 3 for line in gfa_lines if line.split(b"\t")[0] in {b"S", b"L", b"P"}
+    ):
+        return "gfa"
     if first_line.startswith((b"@HD", b"@SQ", b"@RG", b"@PG", b"@CO")):
         return "sam"
     for sam_line in head.split(b"\n")[:3]:
@@ -582,6 +635,11 @@ def sniff(path: str | Path) -> str | None:
     # Machine-learning datasets.
     if b"@RELATION" in head[:400].upper() and b"@DATA" in head[:400].upper():
         return "arff"
+    # Scenarist closed captions and MPL2 subtitles.
+    if text_head.startswith(b"SCENARIST_SCC"):
+        return "scc"
+    if re.match(rb"^\[\d+\]\[\d+\]", head.lstrip()):
+        return "mpl2"
     # Unified diffs.
     if text_head.startswith((b"--- ", b"DIFF --GIT ")) and b"@@" in head[:400]:
         return "patch"
@@ -717,6 +775,11 @@ def sniff(path: str | Path) -> str | None:
     # WARC and MHTML web archives.
     if head.startswith(b"WARC/1."):
         return "warc"
+    if (
+        re.match(rb"^\d{1,9}\r?\n[A-Za-z-]+: ", head)
+        and re.search(rb"(?im)^(?:From|Subject|Message-Id):", head)
+    ):
+        return "emlx"
     upper_head_mime = head[:800].upper()
     if upper_head_mime.startswith(b"MIME-VERSION:") and (
         b"MULTIPART/" in upper_head_mime or b"CONTENT-LOCATION:" in upper_head_mime
@@ -989,6 +1052,21 @@ def sniff(path: str | Path) -> str | None:
         )
     ):
         return "smiles"
+    if re.match(rb"(?im)^\s*(?:@prefix|prefix)\s+[A-Za-z0-9_.-]*:\s*<[^>\s]+>", head):
+        return "turtle"
+    nq_lines = [
+        line.strip()
+        for line in head.split(b"\n")
+        if line.strip() and not line.strip().startswith(b"#")
+    ][:5]
+    if nq_lines and all(
+        re.match(
+            rb"^(?:<[^>\s]+>|_:[A-Za-z0-9_.-]+)\s+<[^>\s]+>\s+.+\s+(?:<[^>\s]+>|_:[A-Za-z0-9_.-]+)\s+\.\s*$",
+            line,
+        )
+        for line in nq_lines
+    ):
+        return "nquads"
     nt_lines = [
         line.strip()
         for line in head.split(b"\n")

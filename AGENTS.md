@@ -9,9 +9,9 @@
 - 用户以自然语言提出转换请求；Agent 加载 `skills/convert-anything/SKILL.md`
   后完成探测、规划、执行与验证。CLI 与 Python API 只是 skill 调用的执行层。
 - 目标：文本 / 数据、图片、音频、视频、归档格式之间尽可能互相转换。
-- 口径：**1367 种可识别输入格式名**（去重后的扩展名、编码器名、ffmpeg 容器名与别名），
-  归一化为 **266 种规范输出格式**、由 **176 个转换器**执行；直接转换 **5027 对**，
-  经多步路由可达 **68,677 / 70,490 对（97.4%）**。不要混为一谈。
+- 口径：**1409 种可识别输入格式名**（去重后的扩展名、编码器名、ffmpeg 容器名与别名），
+  归一化为 **286 种规范输出格式**、由 **188 个转换器**执行；直接转换 **5387 对**，
+  经多步路由可达 **79,557 / 81,510 对（97.6%）**。不要混为一谈。
 - 方法：小转换器 + 代价图路由。没有单一"万能编码器"，而是把每个可实现的
   单向能力注册为 `Converter`，由路由器串联多步链条。
 - 边界：不联网、不上传文件、不嵌入模型；能力来自本机 Python、Pillow 与 ffmpeg。
@@ -32,7 +32,7 @@ convert_anything/
   cli.py               # argparse CLI（UTF-8 stdio）
   core.py              # 路由、转换、probe、doctor、batch
   formats.py           # 格式别名合并、分组、魔数嗅探
-  alias_data.py        # 1361 个输入别名 token（共 1367 个可识别输入名）
+  alias_data.py        # 1403 个输入别名 token（共 1409 个可识别输入名）
   deps.py              # 可选依赖发现（跨平台二进制解析）与安装提示
   fonts.py             # 跨平台字体发现与 CJK 判定
   pdfwrite.py          # 最小 PDF 写入器（可选文本页 + Flate 图像页）
@@ -43,19 +43,19 @@ convert_anything/
     ffmpeg_media.py    # 音频、视频、抽帧、波形
     archive.py         # zip/tar 系列（含 tar.bz2/tar.xz）、7z、gz、bz2、xz
     document.py        # PDF/DOCX/XLSX/PPTX（含宏模板与放映变体）/ODF/EPUB/RTF/ipynb/FB2 文本抽取、表格导出、PDF 渲染
-    subtitle.py        # SRT/VTT/ASS/SSA/SBV/LRC 互转
+    subtitle.py        # SRT/VTT/ASS/SSA/SBV/LRC/MPL2/SCC(CEA-608) 互转
     special.py         # 文本→图片/PDF、图片→ASCII、SVG、OCR
     scenario.py        # plist/properties/sqlite/eml/mbox/ics/vcf 等应用数据
     geoweb.py          # KML/GeoJSON/WKT/OSM、RSS/Atom/sitemap/OPML、HAR/JUnit/DOT/dotenv、TCX/NMEA
-    bio.py             # FASTA/FASTQ/BED/GFF/GTF/GenBank、PDB、SAM、Newick、Clustal、Stockholm
+    bio.py             # FASTA/FASTQ/BED/GFF/GTF/GenBank、PDB、SAM、Newick、Clustal、Stockholm、PAF/GFA/EMBL
     finance.py         # QIF/OFX/MT940/Ledger/CAMT/Beancount 交易与账单、FIX 协议消息
     markup.py          # RST/Org/AsciiDoc/MediaWiki/LaTeX/BBCode/Textile/Creole、Mermaid↔DOT、roff man、POD
     ops.py             # syslog、访问日志、hosts
     mlformats.py       # ARFF、LIBSVM
     mesh3d.py          # OBJ/STL/PLY/OFF 网格、G-code 刀路
     vcs.py             # unified diff 补丁
-    citation.py        # BibTeX、RIS 文献格式
-    serialization.py   # CBOR、MessagePack、BSON、JSONC、pbtxt 编解码
+    citation.py        # BibTeX、RIS、CSL JSON、MEDLINE/NBIB、EndNote、MODS 文献格式
+    serialization.py   # CBOR、MessagePack、BSON、JSONC、pbtxt、N-Quads、Turtle 编解码
     sysconf.py         # crontab、fstab、LDIF、.desktop、systemd、SSH 配置、DNS 区域、Windows 注册表
     devconfig.py       # HCL、nginx、Apache httpd、gitconfig、Makefile、Debian control、netrc、resolv.conf、sysctl
     office.py          # 扁平 ODF、WordprocessingML、SpreadsheetML、XPS、OFD、SYLK、DIF、DBF、Gnumeric、Visio、draw.io、Outlook MSG
@@ -64,7 +64,9 @@ convert_anything/
     games.py           # 国际象棋 PGN、围棋 SGF 棋谱
     webarchive.py      # MHTML、WARC 网页归档
     crypto.py          # PEM、DER 证书与密钥容器
-    playlist.py        # M3U、PLS、XSPF 播放列表与 CUE 光盘镜像表
+    playlist.py        # M3U、PLS、XSPF、ASX、WPL 播放列表与 CUE 光盘镜像表
+    ebook.py           # MOBI/AZW3 电子书、Apple Mail EMLX、AbiWord ABW 文本抽取
+    font.py            # TTF/OTF 与 WOFF 重新打包、字体元数据读取
 skills/convert-anything/  # agent skill（见该目录的 SKILL.md）
 tests/                    # unittest 端到端测试
 docs/assets/              # README 使用的 SVG（由 Archify 生成）

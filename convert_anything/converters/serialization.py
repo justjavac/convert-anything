@@ -2330,5 +2330,439 @@ class NtriplesConverter(Converter):
             _ser_write(target, _ser_delimited(rows, "\t" if dst == "tsv" else ","))
 
 
-for _converter in (EdnConverter(), GmlConverter(), NtriplesConverter()):
+# -- N-Quads -------------------------------------------------------------
+
+def _parse_nquads(text: str) -> list[dict[str, object]]:
+    rows: list[dict[str, object]] = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        subject, rest = _nt_parse_term(line, allow_literal=False)
+        rest = rest.lstrip()
+        predicate, rest = _nt_parse_term(rest, allow_literal=False)
+        if predicate["kind"] != "iri":
+            raise ConversionFailed("N-Quads predicate must be an IRI")
+        rest = rest.lstrip()
+        obj, rest = _nt_parse_term(rest, allow_literal=True)
+        rest = rest.lstrip()
+        graph = {"kind": "", "value": "", "language": "", "datatype": ""}
+        if not rest.startswith("."):
+            graph, rest = _nt_parse_term(rest, allow_literal=False)
+            rest = rest.lstrip()
+        if rest.strip() != ".":
+            raise ConversionFailed(f"N-Quads statement must end with '.': {line[:60]!r}")
+        row = _ntriples_row(subject, predicate, obj)
+        row["graph"] = graph["value"]
+        row["graph_type"] = graph["kind"]
+        rows.append(row)
+        if len(rows) > 200_000:
+            raise ConversionFailed("N-Quads statement limit exceeded")
+    if not rows:
+        raise ConversionFailed("no N-Quads statements found")
+    return rows
+
+
+def _nquads_rows(value: object) -> list[dict[str, object]]:
+    raw_rows = _ser_as_rows(value)
+    rows: list[dict[str, object]] = []
+    for item in raw_rows:
+        if not isinstance(item, dict):
+            raise ConversionFailed("N-Quads statement must be an object")
+        normalized = _ntriples_rows([item])[0]
+        graph = _ser_stringify(item.get("graph", "")).strip()
+        graph_type = _ser_stringify(
+            item.get("graph_type", "iri" if graph else "")
+        ).strip()
+        if graph:
+            if graph_type not in {"iri", "bnode"}:
+                raise ConversionFailed(f"invalid N-Quads graph type: {graph_type!r}")
+            if graph_type == "bnode" and not graph.startswith("_:"):
+                graph = "_:" + graph
+            if graph_type == "iri" and (
+                graph.startswith("<") or any(char.isspace() for char in graph)
+            ):
+                raise ConversionFailed(f"invalid N-Quads graph IRI: {graph!r}")
+        else:
+            graph_type = ""
+        normalized["graph"] = graph
+        normalized["graph_type"] = graph_type
+        rows.append(normalized)
+    if not rows:
+        raise ConversionFailed("no N-Quads statements to write")
+    return rows
+
+
+def _write_nquads(rows: list[dict[str, object]]) -> str:
+    lines: list[str] = []
+    for row in rows:
+        subject = (
+            f"<{row['subject']}>"
+            if row["subject_type"] == "iri"
+            else str(row["subject"])
+        )
+        predicate = f"<{row['predicate']}>"
+        if row["object_type"] == "iri":
+            obj = f"<{row['object']}>"
+        elif row["object_type"] == "bnode":
+            obj = str(row["object"])
+        else:
+            obj = f'"{_nt_escape(str(row["object"]))}"'
+            if row.get("language"):
+                obj += f"@{row['language']}"
+            elif row.get("datatype"):
+                obj += f"^^<{row['datatype']}>"
+        graph = str(row.get("graph", "") or "")
+        graph_type = str(row.get("graph_type", "") or ("iri" if graph else ""))
+        tail_text = ""
+        if graph:
+            tail_text = f" <{graph}>" if graph_type == "iri" else f" {graph}"
+        lines.append(f"{subject} {predicate} {obj}{tail_text} .")
+    if not lines:
+        raise ConversionFailed("no N-Quads statements to write")
+    return "\n".join(lines) + "\n"
+
+
+class NquadsConverter(Converter):
+    name = "nquads-convert"
+    sources = frozenset({"nquads", "ntriples", "json", "csv", "tsv"})
+    targets = frozenset({"nquads", "ntriples", "json", "csv", "tsv"})
+    cost = 3
+    note = "Convert RDF N-Quads statements to/from N-Triples, JSON, CSV and TSV"
+    pairs = frozenset(
+        (source, target)
+        for source in ("nquads", "ntriples", "json", "csv", "tsv")
+        for target in ("nquads", "ntriples", "json", "csv", "tsv")
+        if source != target and (source == "nquads" or target == "nquads")
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "nquads":
+            rows = _parse_nquads(_ser_read(source))
+        elif src == "ntriples":
+            rows = _parse_ntriples(_ser_read(source))
+            for row in rows:
+                row["graph"] = ""
+                row["graph_type"] = ""
+        elif src == "json":
+            try:
+                rows = _nquads_rows(json.loads(_ser_read(source)))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            rows = _nquads_rows(
+                _ser_rows_from_delimited(_ser_read(source), "\t" if src == "tsv" else ",")
+            )
+        if dst == "nquads":
+            _ser_write(target, _write_nquads(rows))
+        elif dst == "ntriples":
+            _ser_write(target, _write_ntriples(rows))
+        elif dst == "json":
+            _ser_write(target, json.dumps(rows, ensure_ascii=False, indent=2) + "\n")
+        else:
+            _ser_write(target, _ser_delimited(rows, "\t" if dst == "tsv" else ","))
+
+
+# -- Turtle (RDF) --------------------------------------------------------
+
+_RDF_TYPE = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type"
+_XSD = "http://www.w3.org/2001/XMLSchema#"
+
+_TURTLE_TOKEN = re.compile(
+    r"(?P<ws>\s+)"
+    r"|(?P<comment>\#[^\n]*)"
+    r"|(?P<iri><(?:[^<>\\]|\\.)*>)"
+    r"|(?P<long_double>\x22\x22\x22(?:\\.|(?!\x22\x22\x22).)*\x22\x22\x22)"
+    r"|(?P<long_single>\x27\x27\x27(?:\\.|(?!\x27\x27\x27).)*\x27\x27\x27)"
+    r'|(?P<string>"(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)*\')'
+    r"|(?P<directive>@(?:prefix|base)\b)"
+    r"|(?P<lang>@[A-Za-z]+(?:-[A-Za-z0-9]+)*)"
+    r"|(?P<datatype>\^\^)"
+    r"|(?P<number>[+-]?(?:\d+\.\d+|\.\d+|\d+)(?:[eE][+-]?\d+)?)"
+    r"|(?P<bnode>_:[A-Za-z0-9_.-]+)"
+    r"|(?P<pname>(?:[A-Za-z][A-Za-z0-9_-]*)?:[A-Za-z0-9_%:-]*(?:\.[A-Za-z0-9_%:-]+)*)"
+    r"|(?P<word>[A-Za-z][A-Za-z0-9_-]*)"
+    r"|(?P<punct>[.;,\[\]\(\)])",
+    re.DOTALL,
+)
+
+
+def _turtle_tokens(text: str) -> list[tuple[str, str]]:
+    tokens: list[tuple[str, str]] = []
+    position = 0
+    while position < len(text):
+        match = _TURTLE_TOKEN.match(text, position)
+        if not match:
+            raise ConversionFailed(
+                f"invalid Turtle syntax near: {text[position:position + 40]!r}"
+            )
+        position = match.end()
+        kind = match.lastgroup or ""
+        if kind in {"ws", "comment"}:
+            continue
+        tokens.append((kind, match.group()))
+    return tokens
+
+
+def _turtle_unescape(text: str) -> str:
+    def replace(match: re.Match[str]) -> str:
+        token = match.group(1)
+        mapping = {
+            "t": "\t", "b": "\b", "n": "\n", "r": "\r", "f": "\f",
+            '"': '"', "'": "'", "\\": "\\",
+        }
+        if token in mapping:
+            return mapping[token]
+        if token.startswith("u") and len(token) == 5:
+            return chr(int(token[1:], 16))
+        if token.startswith("U") and len(token) == 9:
+            return chr(int(token[1:], 16))
+        raise ConversionFailed(f"invalid Turtle escape: \\{token}")
+
+    return re.sub(r"\\(u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}|.)", replace, text)
+
+
+class _TurtleParser:
+    def __init__(self, text: str) -> None:
+        self.tokens = _turtle_tokens(text)
+        self.index = 0
+        self.prefixes: dict[str, str] = {}
+        self.base = ""
+        self.bnode_counter = 0
+        self.triples: list[dict[str, object]] = []
+
+    def peek(self) -> tuple[str, str]:
+        if self.index < len(self.tokens):
+            return self.tokens[self.index]
+        return "", ""
+
+    def take(self) -> tuple[str, str]:
+        token = self.peek()
+        self.index += 1
+        return token
+
+    def expect_punct(self, value: str) -> None:
+        kind, token = self.take()
+        if kind != "punct" or token != value:
+            raise ConversionFailed(f"expected Turtle '{value}', got {token!r}")
+
+    def _resolve_iri(self, iri: str) -> str:
+        if iri.startswith("#") and self.base:
+            return self.base + iri
+        if re.match(r"[A-Za-z][A-Za-z0-9+.-]*:", iri):
+            return iri
+        if self.base:
+            return self.base + iri
+        return iri
+
+    def _expand_pname(self, token: str) -> str:
+        prefix, _, local = token.partition(":")
+        if prefix not in self.prefixes:
+            raise ConversionFailed(f"unknown Turtle prefix: {prefix!r}")
+        return self.prefixes[prefix] + _turtle_unescape(local)
+
+    def _new_bnode(self) -> str:
+        self.bnode_counter += 1
+        return f"_:b{self.bnode_counter}"
+
+    def _parse_prefix_directive(self) -> None:
+        _kind, _value = self.take()
+        kind, token = self.take()
+        if kind != "pname" or not token.endswith(":"):
+            raise ConversionFailed(f"invalid Turtle prefix declaration: {token!r}")
+        prefix = token[:-1]
+        kind, iri_token = self.take()
+        if kind != "iri":
+            raise ConversionFailed("Turtle prefix declaration requires an IRI")
+        self.prefixes[prefix] = self._resolve_iri(_turtle_unescape(iri_token[1:-1]))
+        if self.peek() == ("punct", "."):
+            self.take()
+
+    def _parse_base_directive(self) -> None:
+        _kind, _value = self.take()
+        kind, iri_token = self.take()
+        if kind != "iri":
+            raise ConversionFailed("Turtle base declaration requires an IRI")
+        self.base = self._resolve_iri(_turtle_unescape(iri_token[1:-1]))
+        if self.peek() == ("punct", "."):
+            self.take()
+
+    def _parse_term(self, allow_literal: bool) -> dict[str, str]:
+        kind, value = self.take()
+        if kind == "iri":
+            return {
+                "kind": "iri",
+                "value": self._resolve_iri(_turtle_unescape(value[1:-1])),
+                "language": "",
+                "datatype": "",
+            }
+        if kind == "pname":
+            return {
+                "kind": "iri", "value": self._expand_pname(value),
+                "language": "", "datatype": "",
+            }
+        if kind == "bnode":
+            return {
+                "kind": "bnode", "value": value, "language": "", "datatype": "",
+            }
+        if kind == "word" and value == "a":
+            return {
+                "kind": "iri", "value": _RDF_TYPE, "language": "", "datatype": "",
+            }
+        if kind == "punct" and value == "[":
+            name = self._new_bnode()
+            node = {"kind": "bnode", "value": name, "language": "", "datatype": ""}
+            if self.peek() == ("punct", "]"):
+                self.take()
+                return node
+            self._parse_predicate_object_list(node, end="]")
+            self.expect_punct("]")
+            return node
+        if kind in {"string", "long_double", "long_single"}:
+            if not allow_literal:
+                raise ConversionFailed("Turtle literal is not allowed here")
+            raw = value[1:-1] if kind == "string" else value[3:-3]
+            literal = _turtle_unescape(raw)
+            language = ""
+            datatype = ""
+            if self.peek()[0] == "lang":
+                _kind, tag = self.take()
+                language = tag[1:]
+            elif self.peek() == ("datatype", "^^"):
+                self.take()
+                dkind, dvalue = self.take()
+                if dkind == "iri":
+                    datatype = self._resolve_iri(_turtle_unescape(dvalue[1:-1]))
+                elif dkind == "pname":
+                    datatype = self._expand_pname(dvalue)
+                else:
+                    raise ConversionFailed("invalid Turtle datatype")
+            return {
+                "kind": "literal", "value": literal,
+                "language": language, "datatype": datatype,
+            }
+        if kind == "number":
+            if not allow_literal:
+                raise ConversionFailed("Turtle literal is not allowed here")
+            if "e" in value.lower():
+                datatype = _XSD + "double"
+            elif "." in value:
+                datatype = _XSD + "decimal"
+            else:
+                datatype = _XSD + "integer"
+            return {
+                "kind": "literal", "value": value,
+                "language": "", "datatype": datatype,
+            }
+        if kind == "word" and value in {"true", "false"}:
+            if not allow_literal:
+                raise ConversionFailed("Turtle literal is not allowed here")
+            return {
+                "kind": "literal", "value": value,
+                "language": "", "datatype": _XSD + "boolean",
+            }
+        raise ConversionFailed(f"unexpected Turtle token: {value!r}")
+
+    def _parse_predicate_object_list(self, subject: dict[str, str], end: str) -> None:
+        while True:
+            kind, value = self.peek()
+            if not kind:
+                raise ConversionFailed("unterminated Turtle statement")
+            if kind == "punct" and value == end:
+                return
+            predicate = self._parse_term(allow_literal=False)
+            if predicate["kind"] != "iri":
+                raise ConversionFailed("Turtle predicate must be an IRI")
+            while True:
+                obj = self._parse_term(allow_literal=True)
+                self.triples.append(_ntriples_row(subject, predicate, obj))
+                if len(self.triples) > 200_000:
+                    raise ConversionFailed("Turtle statement limit exceeded")
+                if self.peek() == ("punct", ","):
+                    self.take()
+                    continue
+                break
+            kind, value = self.peek()
+            if kind == "punct" and value == ";":
+                self.take()
+                if self.peek() == ("punct", end) or self.peek()[1] in {".", "]"}:
+                    return
+                continue
+            if kind == "punct" and value == end:
+                return
+            if kind == "punct" and value == ".":
+                return
+            if not kind:
+                raise ConversionFailed("unterminated Turtle statement")
+            raise ConversionFailed(f"unexpected Turtle token after object: {value!r}")
+
+    def parse(self) -> list[dict[str, object]]:
+        while self.index < len(self.tokens):
+            kind, value = self.peek()
+            if kind == "directive" or (
+                kind == "word" and value.lower() in {"prefix", "base"}
+            ):
+                keyword = value.lower().lstrip("@")
+                if keyword == "prefix":
+                    self._parse_prefix_directive()
+                else:
+                    self._parse_base_directive()
+                continue
+            subject = self._parse_term(allow_literal=False)
+            if subject["kind"] not in {"iri", "bnode"}:
+                raise ConversionFailed("Turtle subject must be an IRI or blank node")
+            self._parse_predicate_object_list(subject, end=".")
+            self.expect_punct(".")
+        if not self.triples:
+            raise ConversionFailed("no Turtle statements found")
+        return self.triples
+
+
+def _parse_turtle(text: str) -> list[dict[str, object]]:
+    return _TurtleParser(text).parse()
+
+
+class TurtleConverter(Converter):
+    name = "turtle-convert"
+    sources = frozenset({"turtle", "ntriples", "json", "csv", "tsv"})
+    targets = frozenset({"turtle", "ntriples", "json", "csv", "tsv"})
+    cost = 3
+    note = "Convert RDF Turtle graphs to/from N-Triples, JSON, CSV and TSV"
+    pairs = frozenset(
+        (source, target)
+        for source in ("turtle", "ntriples", "json", "csv", "tsv")
+        for target in ("turtle", "ntriples", "json", "csv", "tsv")
+        if source != target and (source == "turtle" or target == "turtle")
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "turtle":
+            rows = _parse_turtle(_ser_read(source))
+        elif src == "ntriples":
+            rows = _parse_ntriples(_ser_read(source))
+        elif src == "json":
+            try:
+                rows = _ntriples_rows(json.loads(_ser_read(source)))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            rows = _ntriples_rows(
+                _ser_rows_from_delimited(_ser_read(source), "\t" if src == "tsv" else ",")
+            )
+        if dst == "turtle":
+            # N-Triples is a subset of Turtle, so the canonical writer is valid.
+            _ser_write(target, _write_ntriples(rows))
+        elif dst == "ntriples":
+            _ser_write(target, _write_ntriples(rows))
+        elif dst == "json":
+            _ser_write(target, json.dumps(rows, ensure_ascii=False, indent=2) + "\n")
+        else:
+            _ser_write(target, _ser_delimited(rows, "\t" if dst == "tsv" else ","))
+
+
+for _converter in (
+    EdnConverter(), GmlConverter(), NtriplesConverter(), NquadsConverter(), TurtleConverter(),
+):
     register(_converter)

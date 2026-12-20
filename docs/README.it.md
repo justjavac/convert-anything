@@ -13,12 +13,12 @@
 
 <p align="center"><b>Qualsiasi formato → qualsiasi formato. Uno Skill di conversione formati per Agent IA.</b></p>
 
-<p align="center">Riconosce <b>1.367 formati, estensioni e nomi di contenitori</b> per testo, immagini, audio, video e archivi, e li instrada verso 266 formati di output canonici con 176 convertitori. Funziona in locale; nessun file viene caricato.</p>
+<p align="center">Riconosce <b>1.409 formati, estensioni e nomi di contenitori</b> per testo, immagini, audio, video e archivi, e li instrada verso 286 formati di output canonici con 188 convertitori. Funziona in locale; nessun file viene caricato.</p>
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/format-conversion-cover.it.dark.svg">
-    <img src="assets/format-conversion-cover.it.light.svg" alt="Da qualsiasi input a qualsiasi output: 1.367 formati riconosciuti confluiscono in uno Skill locale convert-anything e diventano 266 formati verificati; installa con npx skills add justjavac/convert-anything">
+    <img src="assets/format-conversion-cover.it.light.svg" alt="Da qualsiasi input a qualsiasi output: 1.409 formati riconosciuti confluiscono in uno Skill locale convert-anything e diventano 286 formati verificati; installa con npx skills add justjavac/convert-anything">
   </picture>
 </p>
 
@@ -41,7 +41,7 @@ Nessuna sintassi di comandi, parametri o alias di formati da ricordare. L'Agent 
 ## Cosa fa
 
 - **Conversione da qualsiasi formato a qualsiasi formato**: testo/dati, immagini, audio, video e archivi, con concatenazione automatica di formati intermedi quando serve.
-- **Ambito di riconoscimento**: 1.367 nomi di formato di input riconoscibili (estensioni reali, nomi di codec, formati contenitore e alias, inclusi i demuxer ffmpeg); il router mantiene 266 formati di output canonici eseguiti da 176 convertitori, con 5.027 coppie di conversione diretta. Delle 70.490 coppie ordinate di formati, 68.677 (97,4%) sono raggiungibili tramite routing multi-step.
+- **Ambito di riconoscimento**: 1.409 nomi di formato di input riconoscibili (estensioni reali, nomi di codec, formati contenitore e alias, inclusi i demuxer ffmpeg); il router mantiene 286 formati di output canonici eseguiti da 188 convertitori, con 5.387 coppie di conversione diretta. Delle 81.510 coppie ordinate di formati, 79.557 (97,6%) sono raggiungibili tramite routing multi-step.
 - **Ponti tra domini**: testo → immagine / SVG / PDF (testo latino selezionabile); PDF → immagine; immagine → ASCII / OCR opzionale; video → audio / fotogramma / GIF; audio → forma d'onda; directory ↔ archivio.
 - **Documenti e testo**: estrazione del testo reale dai PDF con pypdf, da DOCX/XLSX/PPTX (incluse varianti macro e modelli), ODF (ODT/ODS/ODP), EPUB, RTF, notebook Jupyter e FB2; esportazione dei fogli di calcolo in CSV/TSV; conversione SRT ↔ WebVTT, ASS/SSA, SBV e LRC.
 - **Formati applicativi**: esportazione di tabelle SQLite, eventi iCalendar, contatti vCard, tracce GPX e cassette eml/mbox in JSON/CSV; conversione di plist Apple e file properties Java; sottotitoli TTML/SubViewer/SAMI.
@@ -54,6 +54,7 @@ Nessuna sintassi di comandi, parametri o alias di formati da ricordare. L'Agent 
 - **App, reti e scienza**: converti Dockerfile, file pkg-config, X resources, configurazioni WireGuard e robots.txt; analizza log di errore Apache/Nginx, log estesi W3C, esportazioni NetFlow v5 e scansioni XML nmap; converti array NumPy `.npy`, tracce WIG, allineamenti PHYLIP, molecole CML, genealogie GEDCOM, cataloghi gettext PO, documenti SPDX, markup RDoc, S-espressioni, dati bencode e token JWT.
 - **Configurazioni per sviluppatori, sicurezza e scienza**: converti configurazioni HCL/Terraform, nginx, Apache httpd, git, Makefile, Debian control, netrc, resolv.conf e sysctl; analizza chiavi pubbliche OpenSSH e voci known_hosts; converti avvisi QRadar LEEF, log TSV Zeek e alert Snort/Suricata; gestisci strutture NEXUS e mmCIF, molecole SMILES, EDN, grafi GML e RDF N-Triples.
 - **Documenti e fogli di calcolo per ufficio**: gestisci modelli con macro e presentazioni (DOTM, XLTM, XLAM, POTM, PPSX, PPSM), XML OpenDocument flat (FODT, FODS, FODP), WordprocessingML 2003 e SpreadsheetML 2003; estrai testo da XPS, OFD, Visio VSDX e Outlook MSG; converti in round-trip fogli SYLK, DIF, dBASE DBF e Gnumeric; converti diagrammi draw.io da e verso JSON.
+- **E-book, caratteri e riferimenti**: estrai testo e metadati da e-book MOBI/AZW3, messaggi Apple Mail EMLX e documenti AbiWord ABW; riconfeziona caratteri TTF/OTF come WOFF e leggi i metadati del carattere; scambia citazioni CSL JSON, MEDLINE/NBIB, EndNote e MODS; converti record bio PAF/GFA/EMBL, RDF N-Quads/Turtle, playlist ASX/WPL e sottotitoli MPL2/SCC (CEA-608).
 - **Multipiattaforma**: Windows, macOS e Linux; ffmpeg e Tesseract vengono cercati anche fuori dal PATH, i font di sistema (CJK inclusi) sono analizzati e l'I/O è forzato in UTF-8.
 - **Errori chiari**: distingue formati non supportati, dipendenze mancanti e errori di codifica, con indicazioni sul da fare.
 
@@ -119,27 +120,28 @@ formati o ricette specifici.
 | Audio | `mp3` `wav` `flac` `aac` `m4a` `m4b` `ogg` `opus` `wma` `aiff` `ac3` `eac3` `caf` `amr` `wv` `mka` `tta` |
 | Video | `mp4` `mkv` `webm` `avi` `mov` `flv` `wmv` `m4v` `ts` `m2ts` `ogv` `3gp` `vob` `asf` `f4v` |
 | Archivio | `zip` `tar` `tar.gz` `tar.bz2` `tar.xz` `7z` `gz` `bz2` `xz` `zst` `br`, directory |
-| Documento | `docx` `docm` `dotx` `dotm` `xlsx` `xlsm` `xltx` `xltm` `xlam` `pptx` `pptm` `potx` `potm` `ppsx` `ppsm` `odt` `ods` `odp` `fodt` `fods` `fodp` `wordml` `spreadsheetml` `xps` `ofd` `sylk` `dif` `dbf` `gnumeric` `vsdx` `drawio` `msg` `epub` `rtf` `ipynb` `fb2` `sqlite` `eml` `mbox` `ics` `vcf` |
-| Sottotitolo | `srt` `vtt` `ass` `ssa` `sbv` `lrc` `ttml` `sub` `smi` |
+| Documento | `docx` `docm` `dotx` `dotm` `xlsx` `xlsm` `xltx` `xltm` `xlam` `pptx` `pptm` `potx` `potm` `ppsx` `ppsm` `odt` `ods` `odp` `fodt` `fods` `fodp` `wordml` `spreadsheetml` `xps` `ofd` `sylk` `dif` `dbf` `gnumeric` `vsdx` `drawio` `msg` `epub` `rtf` `ipynb` `fb2` `sqlite` `eml` `mbox` `ics` `vcf` `mobi` `azw3` `emlx` `abw` |
+| Sottotitolo | `srt` `vtt` `ass` `ssa` `sbv` `lrc` `ttml` `sub` `smi` `scc` `mpl2` |
 | Geospaziale | `gpx` `kml` `geojson` `wkt` `osm` `tcx` `nmea` |
 | Dati strutturati | `rss` `atom` `sitemap` `opml` `har` `junit` `dot` `dotenv` `mermaid` `qif` `ofx` `patch` `mt940` `po` `spdx` `gedcom` `debcontrol` |
-| Bio / sequenze | `fasta` `fastq` `bed` `gff` `gtf` `genbank` `pdb` `sam` `newick` `clustal` `stockholm` `phylip` `wig` `nexus` `mmcif` |
+| Bio / sequenze | `fasta` `fastq` `bed` `gff` `gtf` `genbank` `pdb` `sam` `newick` `clustal` `stockholm` `phylip` `wig` `nexus` `mmcif` `paf` `gfa` `embl` |
 | Finanza | `qif` `ofx` `mt940` `ledger` `camt` `beancount` `fix` |
 | Markup / diagrammi | `rst` `org` `adoc` `mediawiki` `tex` `bbcode` `man` `textile` `creole` `pod` `rdoc` |
 | Operazioni | `syslog` `accesslog` `hosts` `errorlog` `w3clog` `netflow` `nmap` `zeek` `snort` |
 | Apprendimento | `arff` `libsvm` `npy` |
 | Mesh 3D | `obj` `stl` `ply` `off` `gcode` |
-| Citazioni | `bib` `ris` |
-| Serializzazione | `cbor` `msgpack` `bson` `pbtxt` `sexp` `bencode` `edn` `gml` `ntriples` |
+| Citazioni | `bib` `ris` `csljson` `nbib` `endnote` `mods` |
+| Serializzazione | `cbor` `msgpack` `bson` `pbtxt` `sexp` `bencode` `edn` `gml` `ntriples` `nquads` `turtle` |
 | Configurazione | `crontab` `fstab` `ldif` `desktop` `systemd` `sshconfig` `dns` `reg` `xresources` `dockerfile` `pkgconfig` `wireguard` `robots` `hcl` `nginx` `apacheconf` `gitconfig` `makefile` `netrc` `resolv` `sysctl` |
 | Telemetria | `prometheus` `pcap` `logfmt` `influx` `statsd` `graphite` `cef` `ltsv` `pcapng` `leef` |
 | Chimica | `sdf` `xyz` `mol2` `cml` `smiles` |
 | Giochi | `pgn` `sgf` |
 | Archivi web | `mhtml` `warc` |
 | Crittografia | `pem` `der` `jwt` `sshpubkey` `knownhosts` |
-| Playlist | `m3u` `pls` `xspf` `cue` |
+| Playlist | `m3u` `pls` `xspf` `cue` `asx` `wpl` |
+| Carattere | `ttf` `otf` `woff` |
 
-1.367 nomi di input (formati canonici e alias come `jpeg`, `tif`, `mk3d`, `apng`, `flac`, `docx`,
+1.409 nomi di input (formati canonici e alias come `jpeg`, `tif`, `mk3d`, `apng`, `flac`, `docx`,
 `bashrc`, `h265`, `matroska`) vengono normalizzati a questi formati canonici prima
 del routing. In questo modo si accettano molti nomi di formati reali senza far
 crescere incontrollatamente il grafo di routing. Un nome canonico ha sempre la
@@ -213,7 +215,7 @@ runtime sincronizza la copia inclusa. Vedi [AGENTS.md](../AGENTS.md).
 python -m unittest discover -s tests -v
 ```
 
-160 test end-to-end coprono testo/dati, Markdown/HTML, rendering del testo, immagini
+171 test end-to-end coprono testo/dati, Markdown/HTML, rendering del testo, immagini
 e ASCII, formati immagine moderni (AVIF, JPEG 2000, QOI, PCX, SGI, DDS, ICNS, HEIC),
 audio/video (se ffmpeg è disponibile), estrazione di testo da documenti e PDF, esportazione
 dei fogli in CSV, rendering delle pagine PDF, testo → PDF (latino selezionabile, CJK
@@ -222,7 +224,7 @@ singoli file (inclusi 7z, bz2, xz), rasterizzazione SVG, protezioni del routing,
 personalizzati, scoperta dei font e CLI.
 
 - Le conversioni tra domini usano formati intermedi e possono essere con perdita (es. `video → ASCII` conserva solo la struttura di luminanza).
-- 1.367 è il numero di nomi di formato di input riconoscibili univoci (formati canonici, estensioni, nomi di codec, contenitori e alias); la decodifica effettiva dipende da Pillow / ffmpeg / dipendenze opzionali.
+- 1.409 è il numero di nomi di formato di input riconoscibili univoci (formati canonici, estensioni, nomi di codec, contenitori e alias); la decodifica effettiva dipende da Pillow / ffmpeg / dipendenze opzionali.
 - La rasterizzazione SVG richiede resvg-py o CairoSVG, l'OCR Tesseract; il rendering delle pagine PDF usa pypdfium2 e il testo PDF pypdf.
 - Testo → PDF scrive testo selezionabile con Helvetica integrato; i caratteri fuori da Latin-1 (CJK, emoji) vengono resi come immagini di pagina senza perdita e segnalati nel risultato.
 - Il 7z usa py7zr, HEIC/HEIF pillow-heif; Office/ODF/EPUB/RTF/Notebook/FB2 sono letti con la libreria standard, senza conservare il layout.

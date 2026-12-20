@@ -4762,5 +4762,470 @@ class OfficeFormatTests(unittest.TestCase):
                 self.assertTrue(find_route(source, target))
 
 
+class EbookFontCitationTests(unittest.TestCase):
+    """MOBI/AZW3, EMLX, AbiWord, fonts, citation, bio, RDF, playlist and subtitle additions."""
+
+    def setUp(self) -> None:
+        self.temp = tempfile.TemporaryDirectory(prefix="ca-round7-test-")
+        self.work = Path(self.temp.name)
+
+    def tearDown(self) -> None:
+        self.temp.cleanup()
+
+    def write(self, name: str, text: str | None = None, data: bytes | None = None) -> Path:
+        path = self.work / name
+        if data is not None:
+            path.write_bytes(data)
+        else:
+            path.write_text(text or "", encoding="utf-8")
+        return path
+
+    def load(self, path: Path) -> object:
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    def build_mobi(self, path: Path, html_text: str, compression: int = 1) -> None:
+        text_bytes = html_text.encode("utf-8")
+        mobi_length = 232
+        header = bytearray(16 + mobi_length)
+        struct.pack_into(">H", header, 0, compression)
+        struct.pack_into(">I", header, 4, len(text_bytes))
+        struct.pack_into(">H", header, 8, 1)
+        struct.pack_into(">H", header, 10, 4096)
+        header[16:20] = b"MOBI"
+        struct.pack_into(">I", header, 20, mobi_length)
+        struct.pack_into(">I", header, 28, 65001)
+        title = "Demo Book"
+        author = "Ada Lovelace"
+        exth_entries = b""
+        for record_type, payload in ((100, author), (503, title)):
+            encoded = payload.encode("utf-8")
+            exth_entries += struct.pack(">II", record_type, 8 + len(encoded)) + encoded
+        exth = b"EXTH" + struct.pack(">II", 12 + len(exth_entries), 2) + exth_entries
+        name_offset = len(header) + len(exth)
+        encoded_title = title.encode("utf-8")
+        struct.pack_into(">I", header, 84, name_offset)
+        struct.pack_into(">I", header, 88, len(encoded_title))
+        record0 = bytes(header) + exth + encoded_title
+        records = [record0, text_bytes]
+        palm = bytearray(78)
+        palm[:8] = b"testbook"
+        palm[60:68] = b"BOOKMOBI"
+        struct.pack_into(">H", palm, 76, len(records))
+        offset = 78 + 8 * len(records)
+        table = b""
+        for index, record in enumerate(records):
+            table += struct.pack(">II", offset, index)
+            offset += len(record)
+        path.write_bytes(bytes(palm) + table + b"".join(records))
+
+    def build_font(self, flavor: int) -> bytes:
+        entries = [
+            (1, "Demo Sans"),
+            (2, "Regular"),
+            (4, "Demo Sans Regular"),
+            (6, "DemoSans-Regular"),
+        ]
+        string_offset = 6 + len(entries) * 12
+        name_data = struct.pack(">HHH", 0, len(entries), string_offset)
+        payload = b""
+        for name_id, value in entries:
+            encoded = value.encode("utf-16-be")
+            name_data += struct.pack(
+                ">HHHHHH", 3, 1, 0x409, name_id, len(encoded), len(payload)
+            )
+            payload += encoded
+        name_table = name_data + payload
+        head_table = bytearray(54)
+        struct.pack_into(">H", head_table, 18, 1000)
+        maxp_table = struct.pack(">IH", 0x00005000, 42) + b"\x00\x00\x00\x00"
+        os2_table = struct.pack(">HHHH", 0, 500, 400, 5)
+        tables = [
+            (b"OS/2", os2_table),
+            (b"head", bytes(head_table)),
+            (b"maxp", maxp_table),
+            (b"name", name_table),
+        ]
+        count = len(tables)
+        offset = 12 + 16 * count
+        directory = b""
+        blobs = b""
+        for tag, raw in tables:
+            padded = raw + b"\x00" * (-len(raw) % 4)
+            directory += tag + struct.pack(">III", 0, offset, len(raw))
+            blobs += padded
+            offset += len(padded)
+        header = struct.pack(">IHHHH", flavor, count, 0, 0, 0)
+        return header + directory + blobs
+
+    def test_mobi_and_azw3_extraction(self) -> None:
+        mobi = self.work / "book.mobi"
+        self.build_mobi(mobi, "<html><body><h1>Mobi</h1><p>Hello MOBI world.</p></body></html>")
+        azw3 = self.work / "book.azw3"
+        self.build_mobi(azw3, "<p>AZW3 content here.</p>")
+        self.assertEqual(sniff(mobi), "mobi")
+        self.assertEqual(sniff(azw3), "mobi")
+        self.assertEqual(detect(mobi), "mobi")
+        document = self.load(convert(mobi, self.work / "book.json").target)
+        self.assertEqual(document["type"], "mobi")
+        self.assertEqual(document["title"], "Demo Book")
+        self.assertEqual(document["authors"], ["Ada Lovelace"])
+        self.assertIn("Hello MOBI world.", document["text"])
+        markdown = convert(mobi, self.work / "book.md").target.read_text(encoding="utf-8")
+        self.assertIn("# Demo Book", markdown)
+        self.assertIn("*By Ada Lovelace*", markdown)
+        text = convert(azw3, self.work / "book.txt").target.read_text(encoding="utf-8")
+        self.assertIn("AZW3 content here.", text)
+        self.assertEqual(self.load(convert(azw3, self.work / "azw3.json").target)["type"], "azw3")
+
+    def test_emlx_message_extraction(self) -> None:
+        message = (
+            b"From: Ada <ada@example.com>\r\nTo: Lin <lin@example.com>\r\n"
+            b"Subject: Quarterly report\r\nDate: Sun, 20 Dec 2026 10:00:00 +0800\r\n"
+            b"MIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n"
+            b"Hello from Apple Mail.\r\n"
+        )
+        raw = str(len(message)).encode() + b"\n" + message + b"<plist version=\"1.0\"><dict/></plist>"
+        emlx = self.write("mail.emlx", data=raw)
+        self.assertEqual(sniff(emlx), "emlx")
+        self.assertEqual(detect(emlx), "emlx")
+        document = self.load(convert(emlx, self.work / "mail.json").target)
+        self.assertEqual(document["subject"], "Quarterly report")
+        self.assertEqual(document["from"], "Ada <ada@example.com>")
+        self.assertIn("Hello from Apple Mail.", document["body"])
+        markdown = convert(emlx, self.work / "mail.md").target.read_text(encoding="utf-8")
+        self.assertIn("# Quarterly report", markdown)
+        self.assertIn("- **From:** Ada <ada@example.com>", markdown)
+        text = convert(emlx, self.work / "mail.txt").target.read_text(encoding="utf-8")
+        self.assertIn("Subject: Quarterly report", text)
+
+    def test_abw_plain_and_gzip(self) -> None:
+        import gzip
+
+        xml = (
+            '<?xml version="1.0"?><abiword><section>'
+            "<p>First paragraph.</p><p>Second paragraph.</p>"
+            "</section></abiword>"
+        )
+        plain = self.write("doc.abw", text=xml)
+        compressed = self.write("doc2.abw", data=gzip.compress(xml.encode("utf-8")))
+        self.assertEqual(sniff(plain), "abw")
+        self.assertEqual(sniff(compressed), "abw")
+        document = self.load(convert(plain, self.work / "doc.json").target)
+        self.assertEqual(document["type"], "abw")
+        self.assertEqual(document["paragraphs"], ["First paragraph.", "Second paragraph."])
+        text = convert(compressed, self.work / "doc.txt").target.read_text(encoding="utf-8")
+        self.assertEqual(text.strip(), "First paragraph.\n\nSecond paragraph.")
+        md = convert(compressed, self.work / "doc.md").target.read_text(encoding="utf-8")
+        self.assertIn("First paragraph.", md)
+
+    def test_font_metadata_and_woff_roundtrip(self) -> None:
+        ttf = self.write("demo.ttf", data=self.build_font(0x00010000))
+        otf = self.write("demo.otf", data=self.build_font(0x4F54544F))
+        self.assertEqual(sniff(ttf), "ttf")
+        self.assertEqual(sniff(otf), "otf")
+        meta = self.load(convert(ttf, self.work / "font.json").target)
+        self.assertEqual(meta["format"], "ttf")
+        self.assertEqual(meta["outline"], "truetype")
+        self.assertEqual(meta["family"], "Demo Sans")
+        self.assertEqual(meta["subfamily"], "Regular")
+        self.assertEqual(meta["full_name"], "Demo Sans Regular")
+        self.assertEqual(meta["postscript_name"], "DemoSans-Regular")
+        self.assertEqual(meta["units_per_em"], 1000)
+        self.assertEqual(meta["num_glyphs"], 42)
+        self.assertEqual(meta["weight_class"], 400)
+        self.assertEqual(meta["width_class"], 5)
+        self.assertIn("name", meta["tables"])
+        md = convert(ttf, self.work / "font.md").target.read_text(encoding="utf-8")
+        self.assertIn("# Demo Sans", md)
+        self.assertIn("- **Family:** Demo Sans", md)
+        txt = convert(ttf, self.work / "font.txt").target.read_text(encoding="utf-8")
+        self.assertIn("Family: Demo Sans", txt)
+
+        woff = convert(ttf, self.work / "demo.woff").target
+        self.assertEqual(sniff(woff), "woff")
+        meta_woff = self.load(convert(woff, self.work / "font2.json").target)
+        self.assertEqual(meta_woff["format"], "woff")
+        self.assertEqual(meta_woff["family"], "Demo Sans")
+        back = convert(woff, self.work / "back.ttf").target
+        self.assertEqual(back.read_bytes()[:4], b"\x00\x01\x00\x00")
+        self.assertEqual(self.load(convert(back, self.work / "font3.json").target)["family"], "Demo Sans")
+
+        woff_otf = convert(otf, self.work / "demo2.woff").target
+        self.assertEqual(sniff(woff_otf), "woff")
+        self.assertEqual(self.load(convert(woff_otf, self.work / "font4.json").target)["outline"], "opentype-cff")
+        back_otf = convert(woff_otf, self.work / "back.otf").target
+        self.assertEqual(back_otf.read_bytes()[:4], b"OTTO")
+        with self.assertRaises(ConversionFailed):
+            convert(woff_otf, self.work / "wrong.ttf")
+
+    def test_citation_formats_roundtrip(self) -> None:
+        csl = self.write(
+            "refs.csljson",
+            text=json.dumps(
+                [
+                    {
+                        "id": "smith2020",
+                        "type": "article-journal",
+                        "title": "Deep Conversion",
+                        "author": [{"given": "Ada", "family": "Smith"}],
+                        "issued": {"date-parts": [[2020]]},
+                        "container-title": "Journal of Formats",
+                        "volume": "12",
+                        "issue": "3",
+                        "page": "45-67",
+                        "DOI": "10.1000/jf.2020",
+                    }
+                ]
+            ),
+        )
+        nbib = self.write(
+            "refs.nbib",
+            text=(
+                "PMID- 12345678\nTI  - Deep Conversion.\nAU  - Smith A\nAU  - Lin B\n"
+                "JT  - Journal of Formats\nDP  - 2020\nVI  - 12\nIP  - 3\nPG  - 45-67\n"
+                "LID - 10.1000/jf.2020 [doi]\nER  - \n"
+            ),
+        )
+        endnote = self.write(
+            "refs.enw",
+            text=(
+                "%0 Journal Article\n%A Smith, Ada\n%T Deep Conversion\n%J Journal of Formats\n"
+                "%D 2020\n%V 12\n%N 3\n%P 45-67\n%R 10.1000/jf.2020\n"
+            ),
+        )
+        mods = self.write(
+            "refs.mods",
+            text=(
+                '<?xml version="1.0"?>\n'
+                '<modsCollection xmlns="http://www.loc.gov/mods/v3">\n<mods>\n'
+                "<titleInfo><title>Deep Conversion</title></titleInfo>\n"
+                '<name type="personal"><namePart type="given">Ada</namePart>'
+                '<namePart type="family">Smith</namePart></name>\n'
+                "<genre>article</genre>\n"
+                "<originInfo><dateIssued>2020</dateIssued><publisher>Format Press</publisher></originInfo>\n"
+                '<identifier type="doi">10.1000/jf.2020</identifier>\n'
+                "<recordIdentifier>smith2020</recordIdentifier>\n"
+                '<relatedItem type="host"><titleInfo><title>Journal of Formats</title></titleInfo>'
+                '<part><detail type="volume"><number>12</number></detail>'
+                '<detail type="issue"><number>3</number></detail>'
+                '<extent unit="pages">45-67</extent></part></relatedItem>\n'
+                "<abstract>An abstract.</abstract>\n</mods>\n</modsCollection>\n"
+            ),
+        )
+        for fmt, path in (
+            ("csljson", csl),
+            ("nbib", nbib),
+            ("endnote", endnote),
+            ("mods", mods),
+        ):
+            with self.subTest(fmt=fmt):
+                self.assertEqual(sniff(path), fmt)
+                self.assertEqual(detect(path), fmt)
+                bib = convert(path, self.work / f"{fmt}.bib").target.read_text(encoding="utf-8")
+                self.assertIn("Deep Conversion", bib)
+                self.assertIn("Smith", bib)
+                item = self.load(convert(path, self.work / f"{fmt}.csljson").target)[0]
+                self.assertIn("Deep Conversion", item["title"])
+                self.assertEqual(item["DOI"], "10.1000/jf.2020")
+                self.assertEqual(item["author"][0]["family"], "Smith")
+                ris = convert(path, self.work / f"{fmt}.ris").target.read_text(encoding="utf-8")
+                self.assertIn("TY  - ", ris)
+                rows = self.load(convert(path, self.work / f"{fmt}.json").target)
+                self.assertIsInstance(rows, list)
+        # Round-trip between the new formats through BibTeX.
+        endnote_from_nbib = convert(nbib, self.work / "roundtrip.enw").target.read_text(encoding="utf-8")
+        self.assertIn("%0 ", endnote_from_nbib)
+        self.assertIn("%T Deep Conversion", endnote_from_nbib)
+        mods_from_csl = convert(csl, self.work / "roundtrip.mods").target.read_text(encoding="utf-8")
+        self.assertIn("<modsCollection", mods_from_csl)
+        self.assertIn("Deep Conversion", mods_from_csl)
+
+    def test_bio_alignment_graph_embl(self) -> None:
+        paf = self.write(
+            "aln.paf",
+            text="q1\t100\t10\t90\t+\tchr1\t1000\t100\t180\t80\t80\t60\ttp:A:P\n",
+        )
+        gfa = self.write(
+            "graph.gfa",
+            text=(
+                "H\tVN:Z:1.0\nS\tseq1\tACGTACGT\nS\tseq2\tTTTT\n"
+                "L\tseq1\t+\tseq2\t+\t0M\nP\tpath1\tseq1+,seq2+\t*\t*\n"
+            ),
+        )
+        embl = self.write(
+            "seq.embl",
+            text=(
+                "ID   X12345; SV 1; linear; genomic DNA; STD; UNC; 12 BP.\n"
+                "AC   X12345;\nDE   Demo sequence.\nOS   Homo sapiens (human).\n"
+                "SQ   Sequence 12 BP;\n     acgtacgtac gt                                 12\n//\n"
+            ),
+        )
+        self.assertEqual(sniff(paf), "paf")
+        self.assertEqual(sniff(gfa), "gfa")
+        self.assertEqual(sniff(embl), "embl")
+        rows = self.load(convert(paf, self.work / "aln.json").target)
+        self.assertEqual(rows[0]["query"], "q1")
+        self.assertEqual(rows[0]["target"], "chr1")
+        self.assertEqual(rows[0]["mapq"], 60)
+        self.assertEqual(rows[0]["tags"], ["tp:A:P"])
+        paf_back = convert(paf, self.work / "aln.tsv").target
+        self.assertIn("q1", paf_back.read_text(encoding="utf-8"))
+        self.assertEqual(len(convert(self.work / "aln.tsv", self.work / "aln2.paf").target.read_text(encoding="utf-8").splitlines()), 1)
+
+        graph = self.load(convert(gfa, self.work / "graph.json").target)
+        self.assertEqual([item["name"] for item in graph["segments"]], ["seq1", "seq2"])
+        self.assertEqual(graph["links"][0]["overlap"], "0M")
+        fasta = convert(gfa, self.work / "graph.fasta").target.read_text(encoding="utf-8")
+        self.assertIn(">seq1\nACGTACGT", fasta)
+        self.assertIn(">seq2\nTTTT", fasta)
+        gfa_back = convert(self.work / "graph.json", self.work / "back.gfa").target.read_text(encoding="utf-8")
+        self.assertIn("S\tseq1\tACGTACGT", gfa_back)
+
+        record = self.load(convert(embl, self.work / "seq.json").target)[0]
+        self.assertEqual(record["id"], "X12345")
+        self.assertEqual(record["sequence"], "ACGTACGTACGT")
+        embl_fasta = convert(embl, self.work / "seq.fasta").target
+        self.assertIn(">X12345", embl_fasta.read_text(encoding="utf-8"))
+        embl_back = convert(embl_fasta, self.work / "back.embl").target.read_text(encoding="utf-8")
+        self.assertTrue(embl_back.startswith("ID   X12345; SV 1;"))
+
+    def test_rdf_nquads_and_turtle(self) -> None:
+        nq = self.write(
+            "data.nq",
+            text='<http://example.org/a> <http://example.org/p> "x" <http://example.org/g> .\n',
+        )
+        ttl = self.write(
+            "data.ttl",
+            text=(
+                '@prefix ex: <http://example.org/> .\n'
+                "ex:alice ex:name \"Alice\" ; ex:age 30 .\n"
+            ),
+        )
+        self.assertEqual(sniff(nq), "nquads")
+        self.assertEqual(sniff(ttl), "turtle")
+        quad = self.load(convert(nq, self.work / "nq.json").target)[0]
+        self.assertEqual(quad["graph"], "http://example.org/g")
+        nt = convert(nq, self.work / "out.nt").target.read_text(encoding="utf-8")
+        self.assertEqual(
+            nt.strip(),
+            '<http://example.org/a> <http://example.org/p> "x" .',
+        )
+        triples = self.load(convert(ttl, self.work / "ttl.json").target)
+        self.assertEqual(len(triples), 2)
+        self.assertEqual(triples[0]["subject"], "http://example.org/alice")
+        self.assertEqual(triples[0]["predicate"], "http://example.org/name")
+        self.assertEqual(triples[0]["object"], "Alice")
+        self.assertEqual(triples[1]["object"], "30")
+        self.assertTrue(triples[1]["datatype"].endswith("#integer"))
+        nt_ttl = convert(ttl, self.work / "out2.nt").target.read_text(encoding="utf-8")
+        self.assertIn("<http://example.org/alice> <http://example.org/name> \"Alice\" .", nt_ttl)
+        turtle_back = convert(self.work / "out2.nt", self.work / "back.ttl").target.read_text(encoding="utf-8")
+        self.assertIn('"Alice"', turtle_back)
+        nquads_back = convert(self.work / "out2.nt", self.work / "back.nq").target.read_text(encoding="utf-8")
+        self.assertTrue(nquads_back.strip().endswith(" ."))
+        csv_text = convert(ttl, self.work / "ttl.csv").target.read_text(encoding="utf-8")
+        self.assertIn("http://example.org/alice", csv_text)
+
+    def test_playlist_asx_wpl(self) -> None:
+        asx = self.write(
+            "list.asx",
+            text=(
+                '<?xml version="1.0"?>\n<asx version="3.0"><title>Demo</title>\n'
+                '<entry><title>Track One</title><ref href="one.mp3"/>'
+                '<duration value="00:03:30.000"/></entry>\n</asx>\n'
+            ),
+        )
+        wpl = self.write(
+            "list.wpl",
+            text=(
+                '<?wpl version="1.0"?>\n<wpl version="1.0"><head><title>Demo</title></head>'
+                '<body><seq><media src="C:\\Music\\one.mp3" title="Track One" duration="210"/>'
+                "</seq></body></wpl>\n"
+            ),
+        )
+        self.assertEqual(sniff(asx), "asx")
+        self.assertEqual(sniff(wpl), "wpl")
+        entries = self.load(convert(asx, self.work / "asx.json").target)
+        self.assertEqual(entries[0]["title"], "Track One")
+        self.assertEqual(entries[0]["path"], "one.mp3")
+        self.assertEqual(entries[0]["duration"], 210)
+        entries_wpl = self.load(convert(wpl, self.work / "wpl.json").target)
+        self.assertEqual(entries_wpl[0]["title"], "Track One")
+        self.assertEqual(entries_wpl[0]["duration"], 210)
+        asx_out = convert(asx, self.work / "out.asx").target.read_text(encoding="utf-8")
+        self.assertIn("<asx", asx_out)
+        self.assertIn("00:03:30.000", asx_out)
+        wpl_out = convert(wpl, self.work / "out.wpl").target.read_text(encoding="utf-8")
+        self.assertIn("<wpl", wpl_out)
+        self.assertIn("one.mp3", wpl_out)
+        self.assertIn("Track One", convert(asx, self.work / "asx.csv").target.read_text(encoding="utf-8"))
+
+    def test_subtitle_mpl2_and_scc(self) -> None:
+        mpl2 = self.write("sub.mpl2", text="[10][25]Hello|World\n")
+        scc = self.write(
+            "sub.scc",
+            text=(
+                "Scenarist_SCC V1.0\n\n"
+                "00:00:01:00\t9420 9420 94ae 94ae c8c5 cccc cf80 942f 942f\n"
+                "00:00:03:00\t942c 942c\n"
+            ),
+        )
+        self.assertEqual(sniff(mpl2), "mpl2")
+        self.assertEqual(sniff(scc), "scc")
+        srt = convert(mpl2, self.work / "sub.srt").target.read_text(encoding="utf-8")
+        self.assertIn("00:00:01,000 --> 00:00:02,500", srt)
+        self.assertIn("Hello\nWorld", srt)
+        vtt = convert(scc, self.work / "sub.vtt").target.read_text(encoding="utf-8")
+        self.assertIn("00:00:01.000 --> 00:00:03.000", vtt)
+        self.assertIn("HELLO", vtt)
+        back_scc = convert(self.work / "sub.srt", self.work / "back.scc").target.read_text(encoding="utf-8")
+        self.assertTrue(back_scc.startswith("Scenarist_SCC V1.0"))
+        back_mpl2 = convert(self.work / "sub.srt", self.work / "back.mpl2").target.read_text(encoding="utf-8")
+        self.assertEqual(back_mpl2.strip(), "[10][25]Hello|World")
+
+    def test_new_format_aliases(self) -> None:
+        for alias, canonical in (
+            ("mobipocket", "mobi"), ("kindle", "mobi"), ("azw", "mobi"),
+            ("kf8", "azw3"), ("applemail", "emlx"), ("abiword", "abw"),
+            ("csl", "csljson"), ("medline", "nbib"), ("pubmed", "nbib"),
+            ("enw", "endnote"), ("endnoteenl", "endnote"), ("modsxml", "mods"),
+            ("truetype", "ttf"), ("sfnt", "ttf"), ("opentype", "otf"),
+            ("webfont", "woff"), ("pairwise", "paf"), ("gfa1", "gfa"),
+            ("emblflatfile", "embl"), ("nq", "nquads"), ("rdfnquads", "nquads"),
+            ("ttl", "turtle"), ("rdfturtle", "turtle"),
+            ("asxplaylist", "asx"), ("wplplaylist", "wpl"),
+            ("scenarist", "scc"), ("cea608", "scc"), ("mpl2subtitle", "mpl2"),
+        ):
+            with self.subTest(alias=alias):
+                self.assertEqual(normalize(alias), canonical)
+
+    def test_new_pairs_are_routable(self) -> None:
+        for source, target in (
+            ("mobi", "txt"), ("mobi", "md"), ("mobi", "json"),
+            ("azw3", "txt"), ("azw3", "md"), ("azw3", "json"),
+            ("emlx", "txt"), ("emlx", "md"), ("emlx", "json"),
+            ("abw", "txt"), ("abw", "md"), ("abw", "json"),
+            ("csljson", "bib"), ("csljson", "ris"), ("csljson", "json"),
+            ("nbib", "bib"), ("nbib", "ris"), ("nbib", "csljson"), ("nbib", "endnote"),
+            ("endnote", "bib"), ("endnote", "ris"), ("endnote", "mods"),
+            ("mods", "bib"), ("mods", "csljson"), ("mods", "json"),
+            ("ttf", "woff"), ("woff", "ttf"), ("otf", "woff"), ("woff", "otf"),
+            ("ttf", "txt"), ("ttf", "md"), ("ttf", "json"),
+            ("otf", "json"), ("woff", "json"), ("woff", "md"),
+            ("paf", "json"), ("paf", "csv"), ("paf", "tsv"), ("json", "paf"),
+            ("gfa", "fasta"), ("gfa", "json"), ("gfa", "csv"), ("json", "gfa"),
+            ("embl", "fasta"), ("embl", "json"), ("embl", "csv"), ("fasta", "embl"),
+            ("nquads", "ntriples"), ("nquads", "json"), ("ntriples", "nquads"),
+            ("turtle", "ntriples"), ("turtle", "json"), ("turtle", "csv"),
+            ("ntriples", "turtle"), ("json", "nquads"),
+            ("asx", "json"), ("asx", "csv"), ("asx", "m3u"), ("json", "asx"),
+            ("wpl", "json"), ("wpl", "csv"), ("wpl", "m3u"), ("json", "wpl"),
+            ("mpl2", "srt"), ("mpl2", "vtt"), ("srt", "mpl2"),
+            ("scc", "vtt"), ("scc", "srt"), ("srt", "scc"), ("vtt", "scc"),
+        ):
+            with self.subTest(source=source, target=target):
+                self.assertTrue(find_route(source, target))
+
+
 if __name__ == "__main__":
     unittest.main()

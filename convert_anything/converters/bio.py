@@ -1140,6 +1140,10 @@ def _emit(rows: list[dict[str, object]], dst: str, target: Path) -> None:
         _write_text(target, _write_gff(rows))
     elif dst == "genbank":
         _write_text(target, _write_genbank(rows))
+    elif dst == "paf":
+        _write_text(target, _write_paf(rows))
+    elif dst == "embl":
+        _write_text(target, _write_embl(rows))
     else:
         raise ConversionFailed(f"unsupported target format: {dst}")
 
@@ -2466,6 +2470,398 @@ class MmcifConverter(Converter):
             _write_text(target, _delimited(_mmcif_rows(doc), "\t" if dst == "tsv" else ","))
 
 
+# -- PAF (Pairwise mApping Format) ---------------------------------------
+
+_PAF_FIELDS = (
+    "query", "query_length", "query_start", "query_end", "strand",
+    "target", "target_length", "target_start", "target_end",
+    "matches", "block_length", "mapq",
+)
+_PAF_INT_FIELDS = frozenset(_PAF_FIELDS) - {"query", "strand", "target"}
+
+
+def _paf_row(values: list[str], line: str) -> dict[str, object]:
+    row: dict[str, object] = {}
+    for index, key in enumerate(_PAF_FIELDS):
+        raw = values[index].strip()
+        if key in _PAF_INT_FIELDS:
+            try:
+                row[key] = int(raw)
+            except ValueError as exc:
+                raise ConversionFailed(f"PAF {key} must be an integer: {raw!r}") from exc
+        else:
+            row[key] = raw
+    if not row["query"] or not row["target"]:
+        raise ConversionFailed(f"PAF record is missing a query or target name: {line[:60]!r}")
+    if row["strand"] not in {"+", "-"}:
+        raise ConversionFailed(f"PAF strand must be '+' or '-': {row['strand']!r}")
+    if len(values) > 12:
+        row["tags"] = [value for value in values[12:] if value]
+    return row
+
+
+def _parse_paf(text: str) -> list[dict[str, object]]:
+    rows: list[dict[str, object]] = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        values = line.split("\t")
+        if len(values) < 12:
+            raise ConversionFailed(f"PAF lines need at least 12 tab-separated columns: {line[:60]!r}")
+        rows.append(_paf_row(values, line))
+        if len(rows) > _MAX_RECORDS:
+            raise ConversionFailed("PAF record limit exceeded")
+    _require_records(rows)
+    return rows
+
+
+def _write_paf(rows: list[dict[str, object]]) -> str:
+    _require_records(rows)
+    lines: list[str] = []
+    for row in rows:
+        values: list[str] = []
+        for key in _PAF_FIELDS:
+            raw = row.get(key, "")
+            if key in _PAF_INT_FIELDS:
+                try:
+                    value = str(int(raw))  # type: ignore[arg-type]
+                except (TypeError, ValueError) as exc:
+                    raise ConversionFailed(f"PAF {key} must be an integer: {raw!r}") from exc
+            else:
+                value = _stringify(raw).strip()
+            if not value:
+                raise ConversionFailed(f"PAF record is missing {key}")
+            values.append(value)
+        if values[4] not in {"+", "-"}:
+            raise ConversionFailed(f"PAF strand must be '+' or '-': {values[4]!r}")
+        tags = row.get("tags", [])
+        if isinstance(tags, str):
+            tags = [part.strip() for part in tags.split(";") if part.strip()]
+        elif isinstance(tags, list):
+            tags = [_stringify(tag).strip() for tag in tags if _stringify(tag).strip()]
+        else:
+            tags = []
+        lines.append("\t".join(values + [str(tag) for tag in tags]))
+    return "\n".join(lines) + "\n"
+
+
+class PafConverter(Converter):
+    name = "paf-convert"
+    sources = frozenset({"paf", "json", "csv", "tsv"})
+    targets = frozenset({"paf", "json", "csv", "tsv"})
+    cost = 3
+    note = "Convert PAF pairwise alignment records to/from JSON, CSV and TSV"
+    pairs = frozenset(
+        (source, target)
+        for source in ("paf", "json", "csv", "tsv")
+        for target in ("paf", "json", "csv", "tsv")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "paf":
+            rows = _parse_paf(_read_text(source))
+        elif src == "json":
+            rows = _as_rows(json.loads(_read_text(source)))
+        else:
+            rows = _from_delimited(_read_text(source), "\t" if src == "tsv" else ",")
+        _emit(rows, dst, target)
+
+
+# -- GFA (Graphical Fragment Assembly) -----------------------------------
+
+def _gfa_tags(value: object) -> list[str]:
+    if isinstance(value, list):
+        return [_stringify(tag) for tag in value if _stringify(tag)]
+    if isinstance(value, str) and value.strip():
+        return [value.strip()]
+    return []
+
+
+def _parse_gfa(text: str) -> dict[str, object]:
+    document: dict[str, object] = {
+        "headers": [], "segments": [], "links": [], "paths": [], "comments": [],
+    }
+    for raw in text.splitlines():
+        line = raw.rstrip("\r\n")
+        if not line.strip():
+            continue
+        if line.startswith("#"):
+            document["comments"].append(line[1:].strip())  # type: ignore[union-attr]
+            continue
+        values = line.split("\t")
+        kind = values[0]
+        if kind == "H":
+            document["headers"].extend(values[1:])  # type: ignore[union-attr]
+        elif kind == "S":
+            if len(values) < 3 or not values[1]:
+                raise ConversionFailed(f"GFA segment line needs a name and sequence: {line[:60]!r}")
+            segment: dict[str, object] = {"name": values[1], "sequence": values[2]}
+            if len(values) > 3:
+                segment["tags"] = values[3:]
+            document["segments"].append(segment)  # type: ignore[union-attr]
+        elif kind == "L":
+            if len(values) < 6:
+                raise ConversionFailed(f"GFA link line needs six columns: {line[:60]!r}")
+            link: dict[str, object] = {
+                "from": values[1], "from_orient": values[2],
+                "to": values[3], "to_orient": values[4], "overlap": values[5],
+            }
+            if len(values) > 6:
+                link["tags"] = values[6:]
+            document["links"].append(link)  # type: ignore[union-attr]
+        elif kind == "P":
+            if len(values) < 4:
+                raise ConversionFailed(f"GFA path line needs four columns: {line[:60]!r}")
+            path_entry: dict[str, object] = {
+                "name": values[1], "segments": values[2], "overlaps": values[3],
+            }
+            if len(values) > 4:
+                path_entry["tags"] = values[4:]
+            document["paths"].append(path_entry)  # type: ignore[union-attr]
+        elif kind == "C":
+            document.setdefault("containments", []).append(values[1:])
+        else:
+            raise ConversionFailed(f"unsupported GFA line type: {kind!r}")
+        total = sum(
+            len(document[key])  # type: ignore[arg-type]
+            for key in ("segments", "links", "paths")
+        )
+        if total > _MAX_RECORDS:
+            raise ConversionFailed("GFA record limit exceeded")
+    if not any(document[key] for key in ("headers", "segments", "links", "paths")):
+        raise ConversionFailed("no GFA records found")
+    return document
+
+
+def _gfa_document(value: object) -> dict[str, object]:
+    if isinstance(value, list):
+        value = {"segments": value}
+    if not isinstance(value, dict):
+        raise ConversionFailed("GFA JSON must be an object or a list of segments")
+    document: dict[str, object] = {
+        "headers": list(value.get("headers", []) or []),
+        "segments": list(value.get("segments", []) or []),
+        "links": list(value.get("links", []) or []),
+        "paths": list(value.get("paths", []) or []),
+        "comments": list(value.get("comments", []) or []),
+    }
+    if not any(document[key] for key in ("headers", "segments", "links", "paths")):
+        raise ConversionFailed("GFA JSON needs segments, links, paths or headers")
+    return document
+
+
+def _write_gfa(document: dict[str, object]) -> str:
+    lines: list[str] = []
+    for comment in document.get("comments", []):  # type: ignore[union-attr]
+        lines.append(f"# {comment}")
+    headers = document.get("headers", [])
+    if headers:
+        if isinstance(headers, str):
+            headers = [headers]
+        flat: list[str] = []
+        for header in headers:  # type: ignore[union-attr]
+            if isinstance(header, list):
+                flat.extend(_stringify(item) for item in header)
+            else:
+                flat.append(_stringify(header))
+        if flat:
+            lines.append("H\t" + "\t".join(flat))
+    for segment in document.get("segments", []):  # type: ignore[union-attr]
+        if not isinstance(segment, dict):
+            raise ConversionFailed("GFA segment must be an object")
+        name = _stringify(segment.get("name", "")).strip()
+        sequence = _stringify(segment.get("sequence", "")).strip() or "*"
+        if not name:
+            raise ConversionFailed("GFA segment requires a name")
+        lines.append("\t".join(["S", name, sequence] + _gfa_tags(segment.get("tags", []))))
+    for link in document.get("links", []):  # type: ignore[union-attr]
+        if not isinstance(link, dict):
+            raise ConversionFailed("GFA link must be an object")
+        fields = [
+            _stringify(link.get(key, "")).strip()
+            for key in ("from", "from_orient", "to", "to_orient", "overlap")
+        ]
+        if not all(fields):
+            raise ConversionFailed("GFA link requires from, from_orient, to, to_orient and overlap")
+        lines.append("\t".join(["L"] + fields + _gfa_tags(link.get("tags", []))))
+    for path_entry in document.get("paths", []):  # type: ignore[union-attr]
+        if not isinstance(path_entry, dict):
+            raise ConversionFailed("GFA path must be an object")
+        fields = [
+            _stringify(path_entry.get(key, "")).strip()
+            for key in ("name", "segments", "overlaps")
+        ]
+        if not all(fields):
+            raise ConversionFailed("GFA path requires name, segments and overlaps")
+        lines.append("\t".join(["P"] + fields + _gfa_tags(path_entry.get("tags", []))))
+    if not lines:
+        raise ConversionFailed("no GFA records to write")
+    return "\n".join(lines) + "\n"
+
+
+class GfaConverter(Converter):
+    name = "gfa-convert"
+    sources = frozenset({"gfa", "json"})
+    targets = frozenset({"gfa", "json", "fasta", "csv", "tsv"})
+    cost = 3
+    note = "Convert GFA assembly graphs to/from JSON and FASTA segments"
+    pairs = frozenset(
+        {
+            ("gfa", "json"), ("json", "gfa"), ("gfa", "fasta"),
+            ("gfa", "csv"), ("gfa", "tsv"),
+        }
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "gfa":
+            document = _parse_gfa(_read_text(source))
+        else:
+            try:
+                document = _gfa_document(json.loads(_read_text(source)))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        if dst == "gfa":
+            _write_text(target, _write_gfa(document))
+        elif dst == "json":
+            _write_text(target, json.dumps(document, ensure_ascii=False, indent=2) + "\n")
+        elif dst == "fasta":
+            rows = [
+                {
+                    "id": segment.get("name", ""),
+                    "description": "",
+                    "sequence": segment.get("sequence", ""),
+                }
+                for segment in document["segments"]  # type: ignore[union-attr]
+                if isinstance(segment, dict)
+                and segment.get("sequence") not in (None, "", "*")
+            ]
+            if not rows:
+                raise ConversionFailed("GFA graph has no sequences to export")
+            _write_text(target, _write_fasta(rows))
+        else:
+            rows = [
+                {
+                    "name": segment.get("name", ""),
+                    "sequence": segment.get("sequence", ""),
+                    "length": 0 if segment.get("sequence") == "*" else len(_stringify(segment.get("sequence", ""))),
+                }
+                for segment in document["segments"]  # type: ignore[union-attr]
+                if isinstance(segment, dict)
+            ]
+            _require_records(rows)
+            _write_text(target, _delimited(rows, "\t" if dst == "tsv" else ","))
+
+
+# -- EMBL flat-file nucleotide records -----------------------------------
+
+def _parse_embl(text: str) -> list[dict[str, object]]:
+    records: list[dict[str, object]] = []
+    current: dict[str, object] | None = None
+    sequence: list[str] = []
+    in_sequence = False
+    for raw in text.splitlines():
+        line = raw.rstrip("\r\n")
+        if line.startswith("ID   "):
+            if current is not None:
+                raise ConversionFailed("EMBL record is missing its // terminator")
+            body = line[5:].strip()
+            accession = body.split(";", 1)[0].strip()
+            current = {"id": accession, "description": "", "organism": "", "sequence": ""}
+            sequence = []
+            in_sequence = False
+        elif current is None:
+            continue
+        elif line.startswith("DE   "):
+            value = line[5:].strip()
+            current["description"] = (str(current["description"]) + " " + value).strip()
+        elif line.startswith("OS   "):
+            value = line[5:].strip()
+            current["organism"] = (str(current["organism"]) + " " + value).strip()
+        elif line.startswith("SQ   "):
+            in_sequence = True
+        elif line.startswith("//"):
+            current["sequence"] = "".join(sequence).upper()
+            records.append(current)
+            current = None
+            sequence = []
+            in_sequence = False
+        elif in_sequence:
+            sequence.extend(token for token in line.split() if not token.isdigit())
+    if current is not None:
+        raise ConversionFailed("EMBL record is missing its // terminator")
+    if not records:
+        raise ConversionFailed("no EMBL records found")
+    if not any(record["sequence"] for record in records):
+        raise ConversionFailed("EMBL records contain no sequence data")
+    return records
+
+
+def _write_embl(rows: list[dict[str, object]]) -> str:
+    _require_records(rows)
+    blocks: list[str] = []
+    for index, row in enumerate(rows):
+        identifier = _stringify(row.get("id", "")).strip() or f"SEQ{index + 1}"
+        description = _stringify(row.get("description", "")).strip()
+        organism = _stringify(row.get("organism", "")).strip()
+        sequence = "".join(str(row.get("sequence", "")).split()).upper()
+        if not sequence:
+            raise ConversionFailed("EMBL record has an empty sequence")
+        lines = [
+            f"ID   {identifier}; SV 1; linear; genomic DNA; STD; UNC; {len(sequence)} BP.",
+            f"AC   {identifier};",
+        ]
+        if description:
+            lines.append(f"DE   {description}")
+        if organism:
+            lines.append(f"OS   {organism}")
+        lines.append(f"SQ   Sequence {len(sequence)} BP;")
+        for start in range(0, len(sequence), 60):
+            chunk = sequence[start:start + 60]
+            groups = " ".join(chunk[i:i + 10].lower() for i in range(0, len(chunk), 10))
+            lines.append(f"     {groups:<66} {min(start + 60, len(sequence))}")
+        lines.append("//")
+        blocks.append("\n".join(lines))
+    return "\n".join(blocks) + "\n"
+
+
+class EmblConverter(Converter):
+    name = "embl-convert"
+    sources = frozenset({"embl", "fasta", "json", "csv", "tsv"})
+    targets = frozenset({"embl", "fasta", "json", "csv", "tsv"})
+    cost = 3
+    note = "Convert EMBL flat-file records to/from FASTA, JSON, CSV and TSV"
+    pairs = frozenset(
+        (source, target)
+        for source in ("embl", "fasta", "json", "csv", "tsv")
+        for target in ("embl", "fasta", "json", "csv", "tsv")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "json":
+            rows = _as_rows(json.loads(_read_text(source)))
+        elif src in {"csv", "tsv"}:
+            rows = _from_delimited(_read_text(source), "\t" if src == "tsv" else ",")
+        elif src == "fasta":
+            rows = [
+                {
+                    "id": row.get("id", ""),
+                    "description": row.get("description", ""),
+                    "organism": "",
+                    "sequence": row.get("sequence", ""),
+                }
+                for row in _parse_fasta(_read_text(source))
+            ]
+        else:
+            rows = _parse_embl(_read_text(source))
+        _emit(rows, dst, target)
+
+
 for _converter in (
     FastaConverter(),
     FastqConverter(),
@@ -2482,5 +2878,8 @@ for _converter in (
     WigConverter(),
     NexusConverter(),
     MmcifConverter(),
+    PafConverter(),
+    GfaConverter(),
+    EmblConverter(),
 ):
     register(_converter)

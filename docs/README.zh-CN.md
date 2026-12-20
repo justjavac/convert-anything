@@ -13,12 +13,12 @@
 
 <p align="center"><b>任意格式 → 任意格式。一个给 AI Agent 用的格式转换 Skill。</b></p>
 
-<p align="center">可识别 <b>1367 种格式 / 扩展名 / 容器名</b>，可路由到 266 种规范输出格式（176 个转换器），覆盖文本、图片、音频、视频、归档；本地运行，不上传文件。</p>
+<p align="center">可识别 <b>1409 种格式 / 扩展名 / 容器名</b>，可路由到 286 种规范输出格式（188 个转换器），覆盖文本、图片、音频、视频、归档；本地运行，不上传文件。</p>
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/format-conversion-cover.zh-CN.dark.svg">
-    <img src="assets/format-conversion-cover.zh-CN.light.svg" alt="任意输入到任意输出：1367 种可识别格式汇入本地 convert-anything Skill，再输出为 266 种经过验证的格式；用 npx skills add justjavac/convert-anything 安装">
+    <img src="assets/format-conversion-cover.zh-CN.light.svg" alt="任意输入到任意输出：1409 种可识别格式汇入本地 convert-anything Skill，再输出为 286 种经过验证的格式；用 npx skills add justjavac/convert-anything 安装">
   </picture>
 </p>
 
@@ -41,7 +41,7 @@
 ## 它能做什么
 
 - **任意格式互转**：文本 / 数据、图片、音频、视频、压缩包之间互相转换，必要时自动走多步中间格式。
-- **识别范围**：1367 种可识别输入格式名（真实扩展名、编码器名称、容器格式与别名，含 ffmpeg 的 demuxer 名称）；路由层保留 266 种规范输出格式，由 176 个转换器执行，提供 5027 对直接转换能力；在 70,490 个有序格式对中，有 68,677 对（97.4%）可经多步路由打通。
+- **识别范围**：1409 种可识别输入格式名（真实扩展名、编码器名称、容器格式与别名，含 ffmpeg 的 demuxer 名称）；路由层保留 286 种规范输出格式，由 188 个转换器执行，提供 5387 对直接转换能力；在 81,510 个有序格式对中，有 79,557 对（97.6%）可经多步路由打通。
 - **跨类别桥接**：文本 → 图片 / SVG / PDF（拉丁文本可选中）；PDF → 图片；图片 → ASCII / 可选 OCR；视频 → 音频 / 单帧 / GIF；音频 → 波形图；目录 ↔ 压缩包。
 - **文档与文本**：用 pypdf 抽取 PDF 真实文本；抽取 DOCX/XLSX/PPTX（含启用宏与模板变体）、ODF（ODT/ODS/ODP）、EPUB、RTF、Jupyter Notebook 与 FB2 文本；工作表可导出 CSV/TSV；SRT ↔ WebVTT、ASS/SSA、SBV、LRC 字幕互转。
 - **应用格式**：SQLite 表、iCalendar 日程、vCard 联系人、GPX 轨迹与 eml/mbox 邮件可导出 JSON/CSV；Apple plist 与 Java properties 可互转；支持 TTML、SubViewer、SAMI 字幕。
@@ -54,6 +54,7 @@
 - **应用配置、网络与科学数据**：转换 Dockerfile、pkg-config、X resources、WireGuard 配置与 robots.txt；解析 Apache/Nginx 错误日志、W3C 扩展日志、NetFlow v5 导出与 nmap XML 扫描结果；转换 NumPy `.npy` 数组、WIG 轨迹、PHYLIP 比对、CML 分子、GEDCOM 家谱、gettext PO 目录、SPDX 文档、RDoc 标记、S-表达式、bencode 数据与 JWT 令牌。
 - **开发配置、安全与科学数据**：转换 HCL/Terraform、nginx、Apache httpd、git config、Makefile、Debian control、netrc、resolv.conf 与 sysctl 配置；解析 OpenSSH 公钥与 known_hosts 条目；转换 QRadar LEEF、Zeek TSV 与 Snort/Suricata 告警；处理 NEXUS 与 mmCIF 结构、SMILES 分子、EDN、GML 图与 RDF N-Triples。
 - **办公文档与电子表格**：处理宏模板与放映格式（DOTM、XLTM、XLAM、POTM、PPSX、PPSM）、扁平 OpenDocument XML（FODT、FODS、FODP）、Word 2003 WordprocessingML 与 Excel 2003 SpreadsheetML；从 XPS、OFD、Visio VSDX 与 Outlook MSG 提取文本；往返转换 SYLK、DIF、dBASE DBF 与 Gnumeric 电子表格；draw.io 图表与 JSON 互转。
+- **电子书、字体与文献**：从 MOBI/AZW3 电子书、Apple Mail EMLX 邮件与 AbiWord ABW 文档提取文本和元数据；将 TTF/OTF 字体重新打包为 WOFF 并读取字体元数据；在 CSL JSON、MEDLINE/NBIB、EndNote 与 MODS 文献格式间互转；转换 PAF/GFA/EMBL 生物记录、N-Quads/Turtle RDF、ASX/WPL 播放列表与 MPL2/SCC（CEA-608）字幕。
 - **跨平台可用**：Windows / macOS / Linux 行为一致；ffmpeg 与 Tesseract 可在 PATH 之外自动发现，扫描系统字体（含中日韩），并强制 UTF-8 输入输出。
 - **失败也说清楚**：明确区分「不支持」「缺依赖」「编码失败」，并给出下一步建议。
 
@@ -117,27 +118,28 @@ Skill 采用渐进加载：Agent 平时只读取 `SKILL.md` 的元数据，触�
 | 音频 | `mp3` `wav` `flac` `aac` `m4a` `m4b` `ogg` `opus` `wma` `aiff` `ac3` `eac3` `caf` `amr` `wv` `mka` `tta` |
 | 视频 | `mp4` `mkv` `webm` `avi` `mov` `flv` `wmv` `m4v` `ts` `m2ts` `ogv` `3gp` `vob` `asf` `f4v` |
 | 归档 | `zip` `tar` `tar.gz` `tar.bz2` `tar.xz` `7z` `gz` `bz2` `xz` `zst` `br`、目录 |
-| 文档 | `docx` `docm` `dotx` `dotm` `xlsx` `xlsm` `xltx` `xltm` `xlam` `pptx` `pptm` `potx` `potm` `ppsx` `ppsm` `odt` `ods` `odp` `fodt` `fods` `fodp` `wordml` `spreadsheetml` `xps` `ofd` `sylk` `dif` `dbf` `gnumeric` `vsdx` `drawio` `msg` `epub` `rtf` `ipynb` `fb2` `sqlite` `eml` `mbox` `ics` `vcf` |
-| 字幕 | `srt` `vtt` `ass` `ssa` `sbv` `lrc` `ttml` `sub` `smi` |
+| 文档 | `docx` `docm` `dotx` `dotm` `xlsx` `xlsm` `xltx` `xltm` `xlam` `pptx` `pptm` `potx` `potm` `ppsx` `ppsm` `odt` `ods` `odp` `fodt` `fods` `fodp` `wordml` `spreadsheetml` `xps` `ofd` `sylk` `dif` `dbf` `gnumeric` `vsdx` `drawio` `msg` `epub` `rtf` `ipynb` `fb2` `sqlite` `eml` `mbox` `ics` `vcf` `mobi` `azw3` `emlx` `abw` |
+| 字幕 | `srt` `vtt` `ass` `ssa` `sbv` `lrc` `ttml` `sub` `smi` `scc` `mpl2` |
 | 地理空间 | `gpx` `kml` `geojson` `wkt` `osm` `tcx` `nmea` |
 | 结构化数据 | `rss` `atom` `sitemap` `opml` `har` `junit` `dot` `dotenv` `mermaid` `qif` `ofx` `patch` `mt940` `po` `spdx` `gedcom` `debcontrol` |
-| 生物序列 | `fasta` `fastq` `bed` `gff` `gtf` `genbank` `pdb` `sam` `newick` `clustal` `stockholm` `phylip` `wig` `nexus` `mmcif` |
+| 生物序列 | `fasta` `fastq` `bed` `gff` `gtf` `genbank` `pdb` `sam` `newick` `clustal` `stockholm` `phylip` `wig` `nexus` `mmcif` `paf` `gfa` `embl` |
 | 财务数据 | `qif` `ofx` `mt940` `ledger` `camt` `beancount` `fix` |
 | 标记 / 图表 | `rst` `org` `adoc` `mediawiki` `tex` `bbcode` `man` `textile` `creole` `pod` `rdoc` |
 | 运维日志 | `syslog` `accesslog` `hosts` `errorlog` `w3clog` `netflow` `nmap` `zeek` `snort` |
 | 机器学习 | `arff` `libsvm` `npy` |
 | 3D 网格 | `obj` `stl` `ply` `off` `gcode` |
-| 文献引用 | `bib` `ris` |
-| 二进制序列化 | `cbor` `msgpack` `bson` `pbtxt` `sexp` `bencode` `edn` `gml` `ntriples` |
+| 文献引用 | `bib` `ris` `csljson` `nbib` `endnote` `mods` |
+| 二进制序列化 | `cbor` `msgpack` `bson` `pbtxt` `sexp` `bencode` `edn` `gml` `ntriples` `nquads` `turtle` |
 | 系统配置 | `crontab` `fstab` `ldif` `desktop` `systemd` `sshconfig` `dns` `reg` `xresources` `dockerfile` `pkgconfig` `wireguard` `robots` `hcl` `nginx` `apacheconf` `gitconfig` `makefile` `netrc` `resolv` `sysctl` |
 | 遥测 / 抓包 | `prometheus` `pcap` `logfmt` `influx` `statsd` `graphite` `cef` `ltsv` `pcapng` `leef` |
 | 化学结构 | `sdf` `xyz` `mol2` `cml` `smiles` |
 | 游戏棋谱 | `pgn` `sgf` |
 | 网页归档 | `mhtml` `warc` |
 | 证书 / 密钥 | `pem` `der` `jwt` `sshpubkey` `knownhosts` |
-| 播放列表 | `m3u` `pls` `xspf` `cue` |
+| 播放列表 | `m3u` `pls` `xspf` `cue` `asx` `wpl` |
+| 字体 | `ttf` `otf` `woff` |
 
-1367 种输入名（规范格式名与别名，例如 `jpeg`、`tif`、`mk3d`、`apng`、`flac`、`docx`、
+1409 种输入名（规范格式名与别名，例如 `jpeg`、`tif`、`mk3d`、`apng`、`flac`、`docx`、
 `bashrc`、`h265`、`matroska`）会先归一化到上述规范格式，再进入路由图。
 这样既能接受海量真实格式名，又不会让路由图膨胀到不可维护。规范格式名优先于别名，
 因此 `docm`、`avif`、`mka` 不会被改写成别的格式。编码器级输出用选项表达：
@@ -209,14 +211,14 @@ register(MyConverter())
 python -m unittest discover -s tests -v
 ```
 
-160 个端到端用例覆盖文本/数据互转、Markdown/HTML、文本渲染、图像转换与现代图片格式
+171 个端到端用例覆盖文本/数据互转、Markdown/HTML、文本渲染、图像转换与现代图片格式
 （AVIF、JPEG 2000、QOI、PCX、SGI、DDS、ICNS、HEIC）、音频/视频转换（依赖 ffmpeg 时）、
 文档与 PDF 文本抽取、工作表导出 CSV、PDF 页面渲染、文本转 PDF（拉丁文本可选中、中日韩栅格化）、
 字幕互转、归档与单文件压缩往返（含 7z、bz2、xz）、SVG 栅格化、路由守卫、自定义转换器、
 字体发现与 CLI。
 
 - 跨领域转换依赖中间格式，可能有损（例如 `视频 → ASCII` 只保留亮度结构）。
-- 1367 是**可识别的输入格式名**总数（去重后的规范格式名、扩展名、编码器名、容器名与别名）；实际解码能力取决于 Pillow / ffmpeg / 可选依赖。
+- 1409 是**可识别的输入格式名**总数（去重后的规范格式名、扩展名、编码器名、容器名与别名）；实际解码能力取决于 Pillow / ffmpeg / 可选依赖。
 - SVG 栅格化需要 resvg-py 或 CairoSVG；OCR 需要本机 Tesseract；PDF 页面渲染用 pypdfium2，PDF 文本用 pypdf。
 - 文本转 PDF 使用内置 Helvetica 写出可选中文本；超出 Latin-1 的字符（中日韩、emoji）会渲染为无损页面图像，并在结果中给出提示。
 - 7z 依赖 py7zr；HEIC/HEIF 依赖 pillow-heif；Office/ODF/EPUB/RTF/Notebook/FB2 用标准库抽取文本，不保留版式。
