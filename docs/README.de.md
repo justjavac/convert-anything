@@ -18,7 +18,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/format-conversion-cover.de.dark.svg">
-    <img src="assets/format-conversion-cover.de.light.svg" alt="Von beliebigen Eingaben zu beliebigen Ausgaben: 1.000+ erkannte Formate laufen in einem lokalen convert-anything Skill zusammen und werden als 246 verifizierte Formate ausgegeben; installieren mit npx skills add justjavac/convert-anything">
+    <img src="assets/format-conversion-cover.de.light.svg" alt="Von beliebigen Eingaben zu beliebigen Ausgaben: 1.000+ erkannte Formate laufen in einem lokalen convert-anything Skill zusammen und werden als 266 verifizierte Formate ausgegeben; installieren mit npx skills add justjavac/convert-anything">
   </picture>
 </p>
 
@@ -41,7 +41,7 @@ Keine Befehlssyntax, Parameter oder Format-Aliase nötig. Der Agent erkennt die 
 ## Was es leistet
 
 - **Konvertierung zwischen beliebigen Formaten**: Text/Daten, Bilder, Audio, Video und Archive, bei Bedarf mit automatisch verketteten Zwischenformaten.
-- **Erkennungsumfang**: 1.000+ echte Dateiendungen, Codec-Namen und Container-Formate (einschließlich ffmpeg-Demuxer-Namen); der Router behält 246 kanonische Ausgabeformate, ausgeführt von 164 Konvertern.
+- **Erkennungsumfang**: 1.000+ echte Dateiendungen, Codec-Namen und Container-Formate (einschließlich ffmpeg-Demuxer-Namen); der Router behält 266 kanonische Ausgabeformate, ausgeführt von 176 Konvertern.
 - **Brücken zwischen Bereichen**: Text → Bild / SVG / PDF (lateinischer Text selektierbar); PDF → Bild; Bild → ASCII / optionales OCR; Video → Audio / Frame / GIF; Audio → Wellenform; Verzeichnis ↔ Archiv.
 - **Dokumente und Text**: echter PDF-Text über pypdf, Text aus DOCX/XLSX/PPTX (auch Makro- und Vorlagenvarianten), ODF (ODT/ODS/ODP), EPUB, RTF, Jupyter-Notebooks und FB2, Export von Arbeitsblättern nach CSV/TSV, SRT ↔ WebVTT, ASS/SSA, SBV und LRC.
 - **Anwendungsformate**: Export von SQLite-Tabellen, iCalendar-Terminen, vCard-Kontakten, GPX-Tracks und eml/mbox-Postfächern nach JSON/CSV; Konvertierung von Apple-plist und Java-properties; TTML-/SubViewer-/SAMI-Untertitel.
@@ -53,6 +53,7 @@ Keine Befehlssyntax, Parameter oder Format-Aliase nötig. Der Agent erkennt die 
 - **Registry, Zertifikate und Spezialprotokolle**: Windows-Registry-Exporte, PEM/DER-Zertifikate und -Schlüssel, StatsD- und Graphite-Metriken, ArcSight-CEF- und LTSV-Logs, FIX-Nachrichten, Beancount-Journale, Tripos-MOL2-Moleküle, Clustal/Stockholm-Alignments, PCAPNG-Mitschnitte, Textile/Creole/POD-Markup sowie M3U/PLS/XSPF-Playlists und CUE-Sheets konvertieren.
 - **Apps, Netzwerke und Wissenschaft**: Dockerfiles, pkg-config-Dateien, X resources, WireGuard-Konfigurationen und robots.txt konvertieren; Apache/Nginx-Fehlerprotokolle, W3C-Extended-Logs, NetFlow-v5-Exporte und nmap-XML-Scans parsen; NumPy-`.npy`-Arrays, WIG-Tracks, PHYLIP-Alignments, CML-Moleküle, GEDCOM-Stammbäume, gettext-PO-Kataloge, SPDX-Dokumente, RDoc-Markup, S-Ausdrücke, bencode-Daten und JWT-Tokens konvertieren.
 - **Entwickler-Konfigurationen, Sicherheit und Wissenschaft**: HCL/Terraform-, nginx-, Apache-httpd-, Git-, Makefile-, Debian-control-, netrc-, resolv.conf- und sysctl-Konfigurationen konvertieren; OpenSSH-Public-Keys und known_hosts-Einträge parsen; QRadar-LEEF-, Zeek-TSV- und Snort/Suricata-Alerts konvertieren; NEXUS- und mmCIF-Strukturen, SMILES-Moleküle, EDN, GML-Graphen und RDF-N-Triples verarbeiten.
+- **Office-Dokumente und Tabellen**: Makrovorlagen und Bildschirmpräsentationen (DOTM, XLTM, XLAM, POTM, PPSX, PPSM), flaches OpenDocument-XML (FODT, FODS, FODP), WordprocessingML 2003 und SpreadsheetML 2003 verarbeiten; Text aus XPS, OFD, Visio VSDX und Outlook MSG extrahieren; SYLK-, DIF-, dBASE-DBF- und Gnumeric-Tabellen im Roundtrip konvertieren; draw.io-Diagramme nach und aus JSON umwandeln.
 - **Plattformübergreifend**: Windows, macOS und Linux; ffmpeg und Tesseract werden auch außerhalb des PATH gefunden, Systemschriften (inkl. CJK) durchsucht und Ein-/Ausgaben auf UTF-8 festgelegt.
 - **Klare Fehler**: unterscheidet nicht unterstützte Formate, fehlende Abhängigkeiten und Kodierungsfehler – jeweils mit nächstem Schritt.
 
@@ -117,7 +118,7 @@ Skills nutzen progressives Laden: Der Agent sieht zuerst nur die Metadaten von
 | Audio | `mp3` `wav` `flac` `aac` `m4a` `m4b` `ogg` `opus` `wma` `aiff` `ac3` `eac3` `caf` `amr` `wv` `mka` `tta` |
 | Video | `mp4` `mkv` `webm` `avi` `mov` `flv` `wmv` `m4v` `ts` `m2ts` `ogv` `3gp` `vob` `asf` `f4v` |
 | Archiv | `zip` `tar` `tar.gz` `tar.bz2` `tar.xz` `7z` `gz` `bz2` `xz` `zst` `br`, Verzeichnisse |
-| Dokument | `docx` `docm` `dotx` `xlsx` `xlsm` `xltx` `pptx` `pptm` `potx` `odt` `ods` `odp` `epub` `rtf` `ipynb` `fb2` `sqlite` `eml` `mbox` `ics` `vcf` |
+| Dokument | `docx` `docm` `dotx` `dotm` `xlsx` `xlsm` `xltx` `xltm` `xlam` `pptx` `pptm` `potx` `potm` `ppsx` `ppsm` `odt` `ods` `odp` `fodt` `fods` `fodp` `wordml` `spreadsheetml` `xps` `ofd` `sylk` `dif` `dbf` `gnumeric` `vsdx` `drawio` `msg` `epub` `rtf` `ipynb` `fb2` `sqlite` `eml` `mbox` `ics` `vcf` |
 | Untertitel | `srt` `vtt` `ass` `ssa` `sbv` `lrc` `ttml` `sub` `smi` |
 | Geospatial | `gpx` `kml` `geojson` `wkt` `osm` `tcx` `nmea` |
 | Strukturierte Daten | `rss` `atom` `sitemap` `opml` `har` `junit` `dot` `dotenv` `mermaid` `qif` `ofx` `patch` `mt940` `po` `spdx` `gedcom` `debcontrol` |
@@ -211,7 +212,7 @@ an der Laufzeit die eingebettete Kopie synchronisieren. Siehe [AGENTS.md](../AGE
 python -m unittest discover -s tests -v
 ```
 
-148 End-to-End-Tests decken Text/Daten, Markdown/HTML, Textrendering, Bilder und
+160 End-to-End-Tests decken Text/Daten, Markdown/HTML, Textrendering, Bilder und
 ASCII, moderne Bildformate (AVIF, JPEG 2000, QOI, PCX, SGI, DDS, ICNS, HEIC), Audio/Video
 (mit ffmpeg), Dokument- und PDF-Textextraktion, Arbeitsblatt-Export nach CSV, PDF-Seiten-
 rendering, Text → PDF (lateinischer Text selektierbar, CJK rasterisiert), Untertitel-

@@ -18,7 +18,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/format-conversion-cover.es.dark.svg">
-    <img src="assets/format-conversion-cover.es.light.svg" alt="De cualquier entrada a cualquier salida: más de 1.000 formatos reconocidos convergen en un Skill local convert-anything y salen como 246 formatos verificados; instala con npx skills add justjavac/convert-anything">
+    <img src="assets/format-conversion-cover.es.light.svg" alt="De cualquier entrada a cualquier salida: más de 1.000 formatos reconocidos convergen en un Skill local convert-anything y salen como 266 formatos verificados; instala con npx skills add justjavac/convert-anything">
   </picture>
 </p>
 
@@ -41,7 +41,7 @@ No hay que memorizar sintaxis de comandos, parámetros ni alias de formatos. El 
 ## Qué hace
 
 - **Conversión entre cualquier formato**: texto/datos, imágenes, audio, vídeo y archivos, encadenando formatos intermedios cuando hace falta.
-- **Alcance de reconocimiento**: más de 1.000 extensiones reales, nombres de códecs y contenedores (incluidos los demuxers de ffmpeg); el enrutador conserva 246 formatos de salida canónicos ejecutados por 164 convertidores.
+- **Alcance de reconocimiento**: más de 1.000 extensiones reales, nombres de códecs y contenedores (incluidos los demuxers de ffmpeg); el enrutador conserva 266 formatos de salida canónicos ejecutados por 176 convertidores.
 - **Puentes entre dominios**: texto → imagen / SVG / PDF (texto latino seleccionable); PDF → imagen; imagen → ASCII / OCR opcional; vídeo → audio / fotograma / GIF; audio → forma de onda; directorio ↔ archivo comprimido.
 - **Documentos y texto**: extracción de texto real de PDF con pypdf, de DOCX/XLSX/PPTX (incluidas variantes con macros y plantillas), ODF (ODT/ODS/ODP), EPUB, RTF, cuadernos Jupyter y FB2; exportación de hojas de cálculo a CSV/TSV; conversión SRT ↔ WebVTT, ASS/SSA, SBV y LRC.
 - **Formatos de aplicación**: exportación de tablas SQLite, eventos iCalendar, contactos vCard, rutas GPX y buzones eml/mbox a JSON/CSV; conversión de plist de Apple y archivos properties de Java; subtítulos TTML/SubViewer/SAMI.
@@ -53,6 +53,7 @@ No hay que memorizar sintaxis de comandos, parámetros ni alias de formatos. El 
 - **Registro, certificados y registros especializados**: convierte exportaciones del registro de Windows, certificados y claves PEM/DER, métricas StatsD y Graphite, registros ArcSight CEF y LTSV, mensajes FIX, diarios Beancount, moléculas Tripos MOL2, alineaciones Clustal/Stockholm, capturas PCAPNG, marcado Textile/Creole/POD y listas M3U/PLS/XSPF o hojas CUE.
 - **Aplicaciones, redes y ciencia**: convierte Dockerfiles, archivos pkg-config, X resources, configuraciones WireGuard y robots.txt; analiza registros de error Apache/Nginx, registros extendidos W3C, exportaciones NetFlow v5 y escaneos XML nmap; convierte matrices NumPy `.npy`, pistas WIG, alineaciones PHYLIP, moléculas CML, genealogías GEDCOM, catálogos gettext PO, documentos SPDX, marcado RDoc, S-expresiones, datos bencode y tokens JWT.
 - **Configuraciones de desarrollo, seguridad y ciencia**: convierte configuraciones de HCL/Terraform, nginx, Apache httpd, git, Makefile, Debian control, netrc, resolv.conf y sysctl; analiza claves públicas OpenSSH y entradas known_hosts; convierte alertas QRadar LEEF, registros TSV de Zeek y alertas Snort/Suricata; procesa estructuras NEXUS y mmCIF, moléculas SMILES, EDN, grafos GML y RDF N-Triples.
+- **Documentos y hojas de cálculo de oficina**: maneja plantillas con macros y presentaciones (DOTM, XLTM, XLAM, POTM, PPSX, PPSM), XML OpenDocument plano (FODT, FODS, FODP), WordprocessingML 2003 y SpreadsheetML 2003; extrae texto de XPS, OFD, Visio VSDX y Outlook MSG; convierte en ida y vuelta hojas SYLK, DIF, dBASE DBF y Gnumeric; convierte diagramas draw.io a y desde JSON.
 - **Multiplataforma**: Windows, macOS y Linux; ffmpeg y Tesseract se localizan fuera del PATH, se analizan las fuentes del sistema (incluidas CJK) y se fuerza UTF-8 en la entrada y la salida.
 - **Errores claros**: distingue formatos no compatibles, dependencias ausentes y fallos de codificación, con sugerencias de siguiente paso.
 
@@ -118,7 +119,7 @@ falta formatos o recetas concretos.
 | Audio | `mp3` `wav` `flac` `aac` `m4a` `m4b` `ogg` `opus` `wma` `aiff` `ac3` `eac3` `caf` `amr` `wv` `mka` `tta` |
 | Vídeo | `mp4` `mkv` `webm` `avi` `mov` `flv` `wmv` `m4v` `ts` `m2ts` `ogv` `3gp` `vob` `asf` `f4v` |
 | Archivo | `zip` `tar` `tar.gz` `tar.bz2` `tar.xz` `7z` `gz` `bz2` `xz` `zst` `br`, directorios |
-| Documento | `docx` `docm` `dotx` `xlsx` `xlsm` `xltx` `pptx` `pptm` `potx` `odt` `ods` `odp` `epub` `rtf` `ipynb` `fb2` `sqlite` `eml` `mbox` `ics` `vcf` |
+| Documento | `docx` `docm` `dotx` `dotm` `xlsx` `xlsm` `xltx` `xltm` `xlam` `pptx` `pptm` `potx` `potm` `ppsx` `ppsm` `odt` `ods` `odp` `fodt` `fods` `fodp` `wordml` `spreadsheetml` `xps` `ofd` `sylk` `dif` `dbf` `gnumeric` `vsdx` `drawio` `msg` `epub` `rtf` `ipynb` `fb2` `sqlite` `eml` `mbox` `ics` `vcf` |
 | Subtítulo | `srt` `vtt` `ass` `ssa` `sbv` `lrc` `ttml` `sub` `smi` |
 | Geoespacial | `gpx` `kml` `geojson` `wkt` `osm` `tcx` `nmea` |
 | Datos estructurados | `rss` `atom` `sitemap` `opml` `har` `junit` `dot` `dotenv` `mermaid` `qif` `ofx` `patch` `mt940` `po` `spdx` `gedcom` `debcontrol` |
@@ -212,7 +213,7 @@ sincroniza la copia incluida. Consulta [AGENTS.md](../AGENTS.md).
 python -m unittest discover -s tests -v
 ```
 
-148 pruebas de extremo a extremo cubren texto/datos, Markdown/HTML, renderizado
+160 pruebas de extremo a extremo cubren texto/datos, Markdown/HTML, renderizado
 de texto, imágenes y ASCII, formatos de imagen modernos (AVIF, JPEG 2000, QOI, PCX, SGI,
 DDS, ICNS, HEIC), audio/vídeo (si ffmpeg está disponible), extracción de texto de documentos
 y PDF, exportación de hojas a CSV, renderizado de páginas PDF, texto → PDF (latino

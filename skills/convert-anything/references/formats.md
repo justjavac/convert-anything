@@ -1,6 +1,6 @@
 # Supported formats and options
 
-The routing graph uses 246 canonical output formats and 164 registered converters.
+The routing graph uses 266 canonical output formats and 176 registered converters.
 Recognition accepts 1000+ input names: real extensions, codec names and ffmpeg
 container names from `alias_data.py`. Every alias is normalized to a canonical
 format before routing, and a canonical name always wins over an alias, so
@@ -15,7 +15,7 @@ format before routing, and a canonical name always wins over an alias, so
 | audio | `mp3` `wav` `flac` `aac` `m4a` `m4b` `ogg` `opus` `wma` `aiff` `ac3` `eac3` `caf` `amr` `wv` `mka` `tta` |
 | video | `mp4` `mkv` `webm` `avi` `mov` `flv` `wmv` `m4v` `ts` `m2ts` `ogv` `3gp` `vob` `asf` `f4v` |
 | archive | `zip` `tar` `tar.gz` `tar.bz2` `tar.xz` `7z` `gz` `bz2` `xz` `zst` `br` plus directories (`dir`) |
-| document | `docx` `docm` `dotx` `xlsx` `xlsm` `xltx` `pptx` `pptm` `potx` `odt` `ods` `odp` `epub` `rtf` `ipynb` `fb2` `sqlite` `eml` `mbox` `ics` `vcf` |
+| document | `docx` `docm` `dotx` `dotm` `xlsx` `xlsm` `xltx` `xltm` `xlam` `pptx` `pptm` `potx` `potm` `ppsx` `ppsm` `odt` `ods` `odp` `fodt` `fods` `fodp` `wordml` `spreadsheetml` `xps` `ofd` `sylk` `dif` `dbf` `gnumeric` `vsdx` `drawio` `msg` `epub` `rtf` `ipynb` `fb2` `sqlite` `eml` `mbox` `ics` `vcf` |
 | subtitle | `srt` `vtt` `ass` `ssa` `sbv` `lrc` `ttml` `sub` `smi` |
 | geospatial | `gpx` `kml` `geojson` `wkt` `osm` `tcx` `nmea` |
 | structured | `rss` `atom` `sitemap` `opml` `har` `junit` `dot` `dotenv` `mermaid` `qif` `ofx` `patch` `mt940` `ledger` `camt` `beancount` `fix` `po` `spdx` `gedcom` `debcontrol` |
@@ -46,12 +46,19 @@ Aliases: `jpeg → jpg`, `tif → tiff`, `htm → html`, `yml → yaml`, `tgz �
 `pot → po`, `ged → gedcom`, `phy → phylip`, `torrent → bencode`, `jws → jwt`,
 `numpy → npy`, `tf → hcl`, `mk → makefile`, `bro → zeek`, `suricata → snort`,
 `authorized_keys → sshpubkey`, `known_hosts → knownhosts`, `clj → edn`,
-`nt → ntriples`, `nxs → nexus`, `cif → mmcif`, `qradar → leef`.
+`nt → ntriples`, `nxs → nexus`, `cif → mmcif`, `qradar → leef`,
+`flatodt → fodt`, `flatods → fods`, `flatodp → fodp`,
+`word2003xml → wordml`, `excel2003xml → spreadsheetml`,
+`oxps → xps`, `slk → sylk`, `dbase → dbf`, `gnm → gnumeric`,
+`dio → drawio`, `outlook → msg`.
 Office/ODF/EPUB names
 (`docx`, `xlsx`, `pptx`, `odt`, `ods`, `odp`, `epub`) are read as text/table
-containers, not rendered documents; macro-enabled and template variants
-(`docm`, `dotx`, `xlsm`, `xltx`, `pptm`, `potx`) use the same readers. RTF,
-Jupyter notebooks and FB2 are also document sources. `.mts` is treated as text
+containers, not rendered documents; macro-enabled, template and slideshow
+variants (`docm`, `dotx`, `dotm`, `xlsm`, `xltx`, `xltm`, `xlam`, `pptm`,
+`potx`, `potm`, `ppsx`, `ppsm`) use the same readers. Flat ODF (FODT/FODS/
+FODP), Word 2003 WordprocessingML, Excel 2003 SpreadsheetML, XPS, OFD,
+SYLK, DIF, dBASE DBF, Gnumeric, Visio VSDX, draw.io and Outlook MSG are also
+document sources. RTF, Jupyter notebooks and FB2 are read as well. `.mts` is treated as text
 (the TypeScript module extension); pass `--from ts` or `--from m2ts` for AVCHD
 footage with that suffix. Formats are detected from the extension first and
 magic bytes second; an explicit `--from` always wins.
@@ -219,6 +226,18 @@ magic bytes second; an explicit `--from` always wins.
 | edn-convert | EDN ↔ JSON | Python standard library |
 | gml-convert | GML graphs ↔ JSON | Python standard library |
 | ntriples-convert | RDF N-Triples ↔ JSON/CSV/TSV | Python standard library |
+| flat-odf | Flat OpenDocument XML (FODT/FODS/FODP) → text/JSON/CSV/TSV | Python standard library |
+| wordml-export | Word 2003 WordprocessingML → text/Markdown/JSON | Python standard library |
+| spreadsheetml-export | Excel 2003 SpreadsheetML → CSV/TSV/JSON/text | Python standard library |
+| xps-text | XPS fixed-layout packages → text/Markdown/JSON | Python standard library |
+| ofd-text | OFD fixed-layout documents → text/Markdown/JSON | Python standard library |
+| sylk-convert | SYLK spreadsheets ↔ CSV/TSV/JSON | Python standard library |
+| dif-convert | DIF spreadsheets ↔ CSV/TSV/JSON | Python standard library |
+| dbf-convert | dBASE DBF tables ↔ CSV/TSV/JSON | Python standard library |
+| gnumeric-convert | Gnumeric XML workbooks ↔ CSV/TSV/JSON | Python standard library |
+| vsdx-export | Visio VSDX drawings → JSON/text/Markdown | Python standard library |
+| drawio-convert | draw.io diagrams ↔ JSON/text/Markdown | Python standard library |
+| msg-text | Outlook MSG messages → JSON/text/Markdown | Python standard library |
 
 ## Common routes
 
@@ -314,6 +333,14 @@ magic bytes second; an explicit `--from` always wins.
   alignments, mmCIF/PDBx structures and SMILES molecules.
 - `edn ↔ json`, `gml ↔ json`, `ntriples ↔ json/csv`: EDN data, GML graphs
   and RDF N-Triples.
+- `fodt/fods/fodp → txt/md/json/csv/tsv`, `wordml → md/json`,
+  `spreadsheetml → csv/tsv/json`: flat ODF and Office 2003 XML extraction.
+- `xps → txt/md/json`, `ofd → txt/md/json`, `vsdx → json/txt/md`:
+  fixed-layout documents and Visio diagrams.
+- `sylk ↔ csv/tsv/json`, `dif ↔ csv/tsv/json`, `dbf ↔ csv/tsv/json`,
+  `gnumeric ↔ csv/tsv/json`: spreadsheet interchange round-trips.
+- `drawio ↔ json`, `drawio → txt/md`: diagrams.net diagrams;
+  `msg → json/txt/md`: Outlook messages with headers, body and attachments.
 - `txt → zst / br` and back: modern single-file compression (optional deps).
 - `png → xbm`, `png → eps`: Pillow image encoders (EPS is output-only; reading
   arbitrary PostScript needs Ghostscript, so no `eps → ...` route is advertised).
@@ -592,6 +619,19 @@ by converters that do not use them.
   values to `{"$tag": ..., "value": ...}`; GML requires a `graph` block and
   maps repeated keys to lists; N-Triples handles IRIs, blank nodes and
   literals with language tags or datatypes (no Turtle prefixes).
+- Office variants reuse the OOXML readers: DOTM/XLTM/XLAM/POTM/PPSX/PPSM are
+  distinguished by `[Content_Types].xml` (falling back to package markers).
+  Flat ODF, WordprocessingML and SpreadsheetML extraction reads text and
+  worksheets only; XPS `Glyphs` and OFD `TextCode` runs are joined per page
+  without preserving layout. SYLK and DIF preserve cell strings and numbers
+  (single sheet; formulas are dropped); DBF reads/writes dBASE III fields with
+  UTF-8 text and infers `C`/`N` columns on write (deleted records are skipped);
+  Gnumeric keeps sheets, cell values and cached formula results, not styles.
+  VSDX extraction reports shapes, text, cells and connectors without geometry
+  rendering; draw.io supports compressed `diagram` payloads and cell
+  values/geometry (styles are preserved as strings, not interpreted); Outlook
+  MSG reads top-level properties and attachment names/sizes, not attachment
+  bodies, recipient objects or RTF-compressed bodies.
 - Python 3.10 needs the `tomli` package for TOML reads; Python 3.11+ uses
   the standard-library `tomllib`.
 - Cross-domain conversions can be lossy; the CLI reports the chain used.

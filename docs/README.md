@@ -18,7 +18,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/format-conversion-cover-dark.svg">
-    <img src="assets/format-conversion-cover-light.svg" alt="Any input to any output: 1,000+ recognized formats flow into one local convert-anything Skill and emerge as 246 verified output formats; install with npx skills add justjavac/convert-anything">
+    <img src="assets/format-conversion-cover-light.svg" alt="Any input to any output: 1,000+ recognized formats flow into one local convert-anything Skill and emerge as 266 verified output formats; install with npx skills add justjavac/convert-anything">
   </picture>
 </p>
 
@@ -41,7 +41,7 @@ No command syntax, parameters or format aliases to memorize. The Agent detects t
 ## What it does
 
 - **Any-to-any conversion**: text/data, images, audio, video and archives, automatically chaining intermediate formats when needed.
-- **Recognition scope**: 1,000+ real extensions, codec names and container formats (including ffmpeg demuxer names); the router keeps 246 canonical output formats executed by 164 converters.
+- **Recognition scope**: 1,000+ real extensions, codec names and container formats (including ffmpeg demuxer names); the router keeps 266 canonical output formats executed by 176 converters.
 - **Cross-domain bridges**: text → image / SVG / PDF (selectable Latin text); PDF → image; image → ASCII / optional OCR; video → audio / frame / GIF; audio → waveform; directory ↔ archive.
 - **Documents and text**: extract real text from PDF (pypdf), DOCX/XLSX/PPTX (including macro-enabled and template variants), ODF (ODT/ODS/ODP), EPUB, RTF, Jupyter notebooks and FB2; export worksheets to CSV/TSV; convert SRT ↔ WebVTT, ASS/SSA, SBV and LRC.
 - **Application formats**: export SQLite tables, iCalendar events, vCard contacts, GPX tracks and eml/mbox mailboxes to JSON/CSV; convert Apple plist and Java properties; TTML/SubViewer/SAMI subtitles.
@@ -53,6 +53,7 @@ No command syntax, parameters or format aliases to memorize. The Agent detects t
 - **Registries, certificates and specialist logs**: convert Windows Registry exports, PEM/DER certificates and keys, StatsD and Graphite metrics, ArcSight CEF and LTSV logs, FIX protocol messages, Beancount journals, Tripos MOL2 molecules, Clustal/Stockholm alignments, PCAPNG captures, Textile/Creole/POD markup, and M3U/PLS/XSPF playlists or CUE sheets.
 - **Apps, networks and science**: convert Dockerfiles, pkg-config files, X resources, WireGuard configs and robots.txt; parse Apache/Nginx error logs, W3C extended logs, NetFlow v5 exports and nmap XML scans; convert NumPy `.npy` arrays, WIG tracks, PHYLIP alignments, CML molecules, GEDCOM genealogies, gettext PO catalogs, SPDX documents, RDoc markup, S-expressions, bencode data and JWT tokens.
 - **Developer configs, security and science**: convert HCL/Terraform, nginx, Apache httpd, git config, Makefile, Debian control, netrc, resolv.conf and sysctl configs; parse OpenSSH public keys and known_hosts entries; convert QRadar LEEF, Zeek TSV and Snort/Suricata alerts; align NEXUS and mmCIF structures, SMILES molecules, EDN, GML graphs and RDF N-Triples.
+- **Office documents and spreadsheets**: handle macro templates and slideshows (DOTM, XLTM, XLAM, POTM, PPSX, PPSM), flat OpenDocument XML (FODT, FODS, FODP), Word 2003 WordprocessingML and Excel 2003 SpreadsheetML; extract text from XPS, OFD, Visio VSDX and Outlook MSG; round-trip SYLK, DIF, dBASE DBF and Gnumeric spreadsheets; convert draw.io diagrams to and from JSON.
 - **Cross-platform by design**: Windows, macOS and Linux; resolves ffmpeg/Tesseract outside `PATH`, discovers system fonts (including CJK), and forces UTF-8 I/O.
 - **Clear failures**: distinguishes unsupported formats, missing dependencies and encoding failures, with next-step advice.
 
@@ -131,7 +132,7 @@ and subprocess call is platform-aware.
 | Audio | `mp3` `wav` `flac` `aac` `m4a` `m4b` `ogg` `opus` `wma` `aiff` `ac3` `eac3` `caf` `amr` `wv` `mka` `tta` |
 | Video | `mp4` `mkv` `webm` `avi` `mov` `flv` `wmv` `m4v` `ts` `m2ts` `ogv` `3gp` `vob` `asf` `f4v` |
 | Archive | `zip` `tar` `tar.gz` `tar.bz2` `tar.xz` `7z` `gz` `bz2` `xz` `zst` `br`, directories |
-| Document | `docx` `docm` `dotx` `xlsx` `xlsm` `xltx` `pptx` `pptm` `potx` `odt` `ods` `odp` `epub` `rtf` `ipynb` `fb2` `sqlite` `eml` `mbox` `ics` `vcf` |
+| Document | `docx` `docm` `dotx` `dotm` `xlsx` `xlsm` `xltx` `xltm` `xlam` `pptx` `pptm` `potx` `potm` `ppsx` `ppsm` `odt` `ods` `odp` `fodt` `fods` `fodp` `wordml` `spreadsheetml` `xps` `ofd` `sylk` `dif` `dbf` `gnumeric` `vsdx` `drawio` `msg` `epub` `rtf` `ipynb` `fb2` `sqlite` `eml` `mbox` `ics` `vcf` |
 | Subtitle | `srt` `vtt` `ass` `ssa` `sbv` `lrc` `ttml` `sub` `smi` |
 | Geospatial | `gpx` `kml` `geojson` `wkt` `osm` `tcx` `nmea` |
 | Structured | `rss` `atom` `sitemap` `opml` `har` `junit` `dot` `dotenv` `mermaid` `qif` `ofx` `patch` `mt940` `po` `spdx` `gedcom` `debcontrol` |
@@ -230,7 +231,7 @@ code, sync the bundled copy. See [AGENTS.md](AGENTS.md) for conventions.
 python -m unittest discover -s tests -v
 ```
 
-148 end-to-end tests cover text/data conversion, Markdown/HTML, text
+160 end-to-end tests cover text/data conversion, Markdown/HTML, text
 rendering, image conversion and ASCII output, modern image formats (AVIF, JPEG
 2000, QOI, PCX, SGI, DDS, ICNS, HEIC), audio/video conversion (when ffmpeg is
 available), document/PDF text extraction, worksheet → CSV export, PDF page

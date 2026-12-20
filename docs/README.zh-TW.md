@@ -18,7 +18,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/format-conversion-cover.zh-TW.dark.svg">
-    <img src="assets/format-conversion-cover.zh-TW.light.svg" alt="任意輸入到任意輸出：1000+ 種可辨識格式匯入本機 convert-anything Skill，再輸出為 246 種經驗證的格式；用 npx skills add justjavac/convert-anything 安裝">
+    <img src="assets/format-conversion-cover.zh-TW.light.svg" alt="任意輸入到任意輸出：1000+ 種可辨識格式匯入本機 convert-anything Skill，再輸出為 266 種經驗證的格式；用 npx skills add justjavac/convert-anything 安裝">
   </picture>
 </p>
 
@@ -41,7 +41,7 @@
 ## 它能做什麼
 
 - **任意格式互轉**：文字／資料、圖片、音訊、影片、壓縮檔之間互相轉換，必要時自動串接中間格式。
-- **辨識範圍**：1000+ 個真實副檔名、編碼器名稱與容器格式（含 ffmpeg demuxer 名稱）；路由層保留 246 種標準輸出格式，由 164 個轉換器執行。
+- **辨識範圍**：1000+ 個真實副檔名、編碼器名稱與容器格式（含 ffmpeg demuxer 名稱）；路由層保留 266 種標準輸出格式，由 176 個轉換器執行。
 - **跨類別橋接**：文字 → 圖片／SVG／PDF（拉丁文字可選取）；PDF → 圖片；圖片 → ASCII／選用 OCR；影片 → 音訊／單帧／GIF；音訊 → 波形圖；目錄 ↔ 壓縮檔。
 - **文件與文字**：用 pypdf 擷取 PDF 真實文字；擷取 DOCX/XLSX/PPTX（含啟用巨集與範本變體）、ODF（ODT/ODS/ODP）、EPUB、RTF、Jupyter Notebook 與 FB2 文字；工作表可匯出 CSV/TSV；SRT ↔ WebVTT、ASS/SSA、SBV、LRC 字幕互轉。
 - **應用程式格式**：SQLite 資料表、iCalendar 行程、vCard 聯絡人、GPX 軌跡與 eml/mbox 郵件可匯出 JSON/CSV；Apple plist 與 Java properties 可互轉；支援 TTML、SubViewer、SAMI 字幕。
@@ -53,6 +53,7 @@
 - **登錄檔、憑證與專業日誌**：轉換 Windows 登錄檔匯出（.reg）、PEM/DER 憑證與金鑰、StatsD 與 Graphite 指標、ArcSight CEF 與 LTSV 日誌、FIX 協定訊息、Beancount 帳本、Tripos MOL2 分子、Clustal/Stockholm 多序列比對、PCAPNG 擷取、Textile/Creole/POD 標記，以及 M3U/PLS/XSPF 播放清單與 CUE 光碟映像表。
 - **應用程式設定、網路與科學資料**：轉換 Dockerfile、pkg-config、X resources、WireGuard 設定與 robots.txt；解析 Apache/Nginx 錯誤日誌、W3C 擴充日誌、NetFlow v5 匯出與 nmap XML 掃描結果；轉換 NumPy `.npy` 陣列、WIG 軌跡、PHYLIP 比對、CML 分子、GEDCOM 家譜、gettext PO 目錄、SPDX 文件、RDoc 標記、S-表達式、bencode 資料與 JWT 權杖。
 - **開發設定、安全與科學資料**：轉換 HCL/Terraform、nginx、Apache httpd、git config、Makefile、Debian control、netrc、resolv.conf 與 sysctl 設定；解析 OpenSSH 公鑰與 known_hosts 條目；轉換 QRadar LEEF、Zeek TSV 與 Snort/Suricata 告警；處理 NEXUS 與 mmCIF 結構、SMILES 分子、EDN、GML 圖與 RDF N-Triples。
+- **辦公文件與電子試算表**：處理巨集範本與放映格式（DOTM、XLTM、XLAM、POTM、PPSX、PPSM）、扁平 OpenDocument XML（FODT、FODS、FODP）、Word 2003 WordprocessingML 與 Excel 2003 SpreadsheetML；從 XPS、OFD、Visio VSDX 與 Outlook MSG 擷取文字；往返轉換 SYLK、DIF、dBASE DBF 與 Gnumeric 電子試算表；draw.io 圖表與 JSON 互轉。
 - **跨平台可用**：Windows / macOS / Linux 行為一致；ffmpeg 與 Tesseract 可在 PATH 之外自動尋找，掃描系統字型（含中日韓），並強制 UTF-8 輸入輸出。
 - **失敗也說清楚**：明確區分「不支援」「缺少依賴」「編碼失敗」，並給出下一步建議。
 
@@ -116,7 +117,7 @@ Skill 採用漸進式載入：Agent 一開始只讀取 `SKILL.md` 中繼資料�
 | 音訊 | `mp3` `wav` `flac` `aac` `m4a` `m4b` `ogg` `opus` `wma` `aiff` `ac3` `eac3` `caf` `amr` `wv` `mka` `tta` |
 | 影片 | `mp4` `mkv` `webm` `avi` `mov` `flv` `wmv` `m4v` `ts` `m2ts` `ogv` `3gp` `vob` `asf` `f4v` |
 | 壓縮檔 | `zip` `tar` `tar.gz` `tar.bz2` `tar.xz` `7z` `gz` `bz2` `xz` `zst` `br`、目錄 |
-| 文件 | `docx` `docm` `dotx` `xlsx` `xlsm` `xltx` `pptx` `pptm` `potx` `odt` `ods` `odp` `epub` `rtf` `ipynb` `fb2` `sqlite` `eml` `mbox` `ics` `vcf` |
+| 文件 | `docx` `docm` `dotx` `dotm` `xlsx` `xlsm` `xltx` `xltm` `xlam` `pptx` `pptm` `potx` `potm` `ppsx` `ppsm` `odt` `ods` `odp` `fodt` `fods` `fodp` `wordml` `spreadsheetml` `xps` `ofd` `sylk` `dif` `dbf` `gnumeric` `vsdx` `drawio` `msg` `epub` `rtf` `ipynb` `fb2` `sqlite` `eml` `mbox` `ics` `vcf` |
 | 字幕 | `srt` `vtt` `ass` `ssa` `sbv` `lrc` `ttml` `sub` `smi` |
 | 地理空間 | `gpx` `kml` `geojson` `wkt` `osm` `tcx` `nmea` |
 | 結構化資料 | `rss` `atom` `sitemap` `opml` `har` `junit` `dot` `dotenv` `mermaid` `qif` `ofx` `patch` `mt940` `po` `spdx` `gedcom` `debcontrol` |
@@ -208,7 +209,7 @@ register(MyConverter())
 python -m unittest discover -s tests -v
 ```
 
-148 個端到端測試涵蓋文字／資料互轉、Markdown/HTML、文字渲染、圖片轉換與現代圖片格式
+160 個端到端測試涵蓋文字／資料互轉、Markdown/HTML、文字渲染、圖片轉換與現代圖片格式
 （AVIF、JPEG 2000、QOI、PCX、SGI、DDS、ICNS、HEIC）、音訊／影片轉換（有 ffmpeg 時）、
 文件與 PDF 文字擷取、工作表匯出 CSV、PDF 頁面渲染、文字轉 PDF（拉丁文字可選取、中日韓柵格化）、
 字幕互轉、壓縮檔與單檔壓縮往返（含 7z、bz2、xz）、SVG 柵格化、路由守衛、自訂轉換器、

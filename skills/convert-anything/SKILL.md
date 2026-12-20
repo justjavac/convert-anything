@@ -15,7 +15,7 @@ input, plan a converter chain, execute it with the bundled local engine and
 verify the result. The CLI is an implementation detail, not the product.
 
 The engine recognizes 1000+ input format names (extensions, codec names and
-ffmpeg containers) and routes them through 246 canonical output formats using 164
+ffmpeg containers) and routes them through 266 canonical output formats using 176
 registered converters. It composes them cheapest-first, so `docx → PDF` becomes
 `docx → txt → PDF` automatically. Nothing is uploaded and no model generates
 content.
@@ -98,7 +98,9 @@ skill is already loaded, skip installation and start with `probe`.
   control, netrc, resolv.conf and sysctl configs, OpenSSH public keys and
   known_hosts entries, QRadar LEEF, Zeek TSV and Snort/Suricata alerts, NEXUS
   and mmCIF structures, SMILES molecules, EDN, GML graphs and RDF N-Triples,
-  or use
+  convert office documents and spreadsheets (OOXML macro/template/show
+  variants, flat ODF, WordprocessingML, SpreadsheetML, XPS, OFD, SYLK, DIF,
+  DBF, Gnumeric, Visio VSDX, draw.io and Outlook MSG), or use
   7z / tar.bz2 / tar.xz / bz2 / xz / zst / br
   archives.
 - A user asks which conversions are possible, or whether the machine is ready.
@@ -154,6 +156,9 @@ Treat all of the following as triggers for this skill:
 - "把 `main.tf`、`nginx.conf`、`httpd.conf`、`.gitconfig` 或 `Makefile` 转成 JSON，把 `control` 或 `sysctl.conf` 转成 JSON/CSV。"
 - "把 `id_ed25519.pub` 和 `known_hosts` 导成 JSON，把 `events.leef`、Zeek `conn.log` 或 `alert.snort` 导成 JSON/CSV。"
 - "把 `tree.nexus`、`1abc.cif`、`mols.smiles`、`config.edn`、`graph.gml` 或 `data.nt` 转成 JSON/CSV。"
+- "把 `template.dotm`、`show.ppsx` 或 `budget.xltm` 里的文字和表格导出来，把 `report.fodt` 或 `sales.spreadsheetml` 转成 JSON。"
+- "把 `contract.ofd`、`report.xps` 或 `process.vsdx` 的文字抽出来，把 `mail.msg` 的正文和附件信息导成 JSON。"
+- "把 `table.csv` 转成 SYLK、DIF、DBF 或 Gnumeric，把 `flow.drawio` 转成 JSON 再还原。"
 - "把 `photo.png` 转成 AVIF / TGA / PPM，把 `song.wav` 转成 AC3 或 M4B。"
 
 Do not ask the user to remember command syntax or format aliases. Translate the

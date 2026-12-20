@@ -10,7 +10,7 @@
   后完成探测、规划、执行与验证。CLI 与 Python API 只是 skill 调用的执行层。
 - 目标：文本 / 数据、图片、音频、视频、归档格式之间尽可能互相转换。
 - 口径：**1000+ 种可识别输入格式名**（扩展名、编码器名、ffmpeg 容器名），
-  归一化为 **246 种规范输出格式**、由 **164 个转换器**执行。不要混为一谈。
+  归一化为 **266 种规范输出格式**、由 **176 个转换器**执行。不要混为一谈。
 - 方法：小转换器 + 代价图路由。没有单一"万能编码器"，而是把每个可实现的
   单向能力注册为 `Converter`，由路由器串联多步链条。
 - 边界：不联网、不上传文件、不嵌入模型；能力来自本机 Python、Pillow 与 ffmpeg。
@@ -41,7 +41,7 @@ convert_anything/
     image.py           # Pillow 光栅图像转换（能力按 Pillow 构建动态探测）
     ffmpeg_media.py    # 音频、视频、抽帧、波形
     archive.py         # zip/tar 系列（含 tar.bz2/tar.xz）、7z、gz、bz2、xz
-    document.py        # PDF/DOCX/XLSX/PPTX/ODF/EPUB/RTF/ipynb/FB2 文本抽取、表格导出、PDF 渲染
+    document.py        # PDF/DOCX/XLSX/PPTX（含宏模板与放映变体）/ODF/EPUB/RTF/ipynb/FB2 文本抽取、表格导出、PDF 渲染
     subtitle.py        # SRT/VTT/ASS/SSA/SBV/LRC 互转
     special.py         # 文本→图片/PDF、图片→ASCII、SVG、OCR
     scenario.py        # plist/properties/sqlite/eml/mbox/ics/vcf 等应用数据
@@ -57,6 +57,7 @@ convert_anything/
     serialization.py   # CBOR、MessagePack、BSON、JSONC、pbtxt 编解码
     sysconf.py         # crontab、fstab、LDIF、.desktop、systemd、SSH 配置、DNS 区域、Windows 注册表
     devconfig.py       # HCL、nginx、Apache httpd、gitconfig、Makefile、Debian control、netrc、resolv.conf、sysctl
+    office.py          # 扁平 ODF、WordprocessingML、SpreadsheetML、XPS、OFD、SYLK、DIF、DBF、Gnumeric、Visio、draw.io、Outlook MSG
     telemetry.py       # Prometheus、StatsD、Graphite、logfmt、LTSV、CEF、InfluxDB、PCAP/PCAPNG
     chemistry.py       # MDL MOL/SDF V2000、XYZ、Tripos MOL2 分子结构
     games.py           # 国际象棋 PGN、围棋 SGF 棋谱
