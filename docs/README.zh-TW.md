@@ -13,12 +13,12 @@
 
 <p align="center"><b>任意格式 → 任意格式。專為 AI Agent 設計的格式轉換 Skill。</b></p>
 
-<p align="center">可辨識 <b>1000+ 種格式／副檔名／容器名稱</b>，涵蓋文字、圖片、音訊、影片與壓縮檔；在本機執行，不下傳檔案。</p>
+<p align="center">可辨識 <b>1367 種格式／副檔名／容器名稱</b>，可路由到 266 種標準輸出格式（176 個轉換器），涵蓋文字、圖片、音訊、影片與壓縮檔；在本機執行，不下傳檔案。</p>
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/format-conversion-cover.zh-TW.dark.svg">
-    <img src="assets/format-conversion-cover.zh-TW.light.svg" alt="任意輸入到任意輸出：1000+ 種可辨識格式匯入本機 convert-anything Skill，再輸出為 266 種經驗證的格式；用 npx skills add justjavac/convert-anything 安裝">
+    <img src="assets/format-conversion-cover.zh-TW.light.svg" alt="任意輸入到任意輸出：1367 種可辨識格式匯入本機 convert-anything Skill，再輸出為 266 種經驗證的格式；用 npx skills add justjavac/convert-anything 安裝">
   </picture>
 </p>
 
@@ -41,7 +41,7 @@
 ## 它能做什麼
 
 - **任意格式互轉**：文字／資料、圖片、音訊、影片、壓縮檔之間互相轉換，必要時自動串接中間格式。
-- **辨識範圍**：1000+ 個真實副檔名、編碼器名稱與容器格式（含 ffmpeg demuxer 名稱）；路由層保留 266 種標準輸出格式，由 176 個轉換器執行。
+- **辨識範圍**：1367 種可辨識輸入格式名（真實副檔名、編碼器名稱、容器格式與別名，含 ffmpeg demuxer 名稱）；路由層保留 266 種標準輸出格式，由 176 個轉換器執行，提供 5027 對直接轉換能力；在 70,490 個有序格式對中，有 68,677 對（97.4%）可經多步路由打通。
 - **跨類別橋接**：文字 → 圖片／SVG／PDF（拉丁文字可選取）；PDF → 圖片；圖片 → ASCII／選用 OCR；影片 → 音訊／單帧／GIF；音訊 → 波形圖；目錄 ↔ 壓縮檔。
 - **文件與文字**：用 pypdf 擷取 PDF 真實文字；擷取 DOCX/XLSX/PPTX（含啟用巨集與範本變體）、ODF（ODT/ODS/ODP）、EPUB、RTF、Jupyter Notebook 與 FB2 文字；工作表可匯出 CSV/TSV；SRT ↔ WebVTT、ASS/SSA、SBV、LRC 字幕互轉。
 - **應用程式格式**：SQLite 資料表、iCalendar 行程、vCard 聯絡人、GPX 軌跡與 eml/mbox 郵件可匯出 JSON/CSV；Apple plist 與 Java properties 可互轉；支援 TTML、SubViewer、SAMI 字幕。
@@ -137,7 +137,7 @@ Skill 採用漸進式載入：Agent 一開始只讀取 `SKILL.md` 中繼資料�
 | 憑證 / 金鑰 | `pem` `der` `jwt` `sshpubkey` `knownhosts` |
 | 播放清單 | `m3u` `pls` `xspf` `cue` |
 
-1000+ 個輸入別名（例如 `jpeg`、`tif`、`mk3d`、`apng`、`flac`、`docx`、
+1367 個輸入名稱（標準格式名與別名，例如 `jpeg`、`tif`、`mk3d`、`apng`、`flac`、`docx`、
 `bashrc`、`h265`、`matroska`）會先正規化為上述標準格式再進入路由圖。
 如此一來可接受大量真實格式名稱，又不致讓路由圖無限制膨脹。標準格式名優先於別名，
 因此 `docm`、`avif`、`mka` 不會被改寫成其他格式。編碼器層級輸出以選項表達：
@@ -216,7 +216,7 @@ python -m unittest discover -s tests -v
 字型探索與 CLI。
 
 - 跨領域轉換依賴中間格式，可能有損（例如 `video → ASCII` 只保留亮度結構）。
-- 1000+ 指的是可辨識的輸入格式名稱；實際解碼能力取決於 Pillow／ffmpeg／選用依賴。
+- 1367 指的是可辨識的輸入格式名稱總數（去重後的標準格式名、副檔名、編碼器名稱、容器名稱與別名）；實際解碼能力取決於 Pillow／ffmpeg／選用依賴。
 - SVG 柵格化需要 resvg-py 或 CairoSVG；OCR 需要本機 Tesseract；PDF 頁面渲染用 pypdfium2，PDF 文字用 pypdf。
 - 文字轉 PDF 以內建 Helvetica 輸出可選取文字；超出 Latin-1 的字元（中日韓、emoji）會渲染為無損頁面影像，並在結果中提示。
 - 7z 依賴 py7zr；HEIC/HEIF 依賴 pillow-heif；Office/ODF/EPUB/RTF/Notebook/FB2 以標準庫擷取文字，不保留版面。

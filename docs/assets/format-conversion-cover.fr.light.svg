@@ -974,7 +974,7 @@ License. It is embedded in the analysis page and runs only when Atlas 3D is
 opened. The complete license is preserved in
 `modules/code-analysis/overlay/vendor/THREE-LICENSE.txt` in the packaged Skill.</metadata>
         <title id="archify-diagram-title">N'importe quel format → n'importe quel format</title>
-        <desc id="archify-diagram-description">Un Skill local de conversion pour Agents IA. 1 000+ entrées, 98 sorties, aucun envoi en ligne.</desc>
+        <desc id="archify-diagram-description">Un Skill local de conversion pour Agents IA. 1 367 noms de formats d'entrée, 266 sorties canoniques, aucun envoi en ligne.</desc>
         <!-- Definitions -->
         <defs>
           <marker id="arrowhead" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
@@ -1020,7 +1020,7 @@ opened. The complete license is preserved in
 
         <!-- Swimlanes -->
         <rect data-graph-role="structural-frame" data-composition-frame-kind="lane" data-composition-frame-id="lane-0" x="40" y="52" width="848" height="106" rx="10" class="c-lane" stroke-width="1"/>
-        <text x="54" y="74" class="t-muted" font-size="10" font-weight="600">01 / TOUTES LES ENTRÉES — 1 000+ FORMATS RECONNUS</text>
+        <text x="54" y="74" class="t-muted" font-size="10" font-weight="600">01 / TOUTES LES ENTRÉES — 1 367 FORMATS RECONNUS</text>
 
         <rect data-graph-role="structural-frame" data-composition-frame-kind="lane" data-composition-frame-id="lane-1" x="40" y="178" width="848" height="106" rx="10" class="c-lane" stroke-width="1"/>
         <text x="54" y="200" class="t-muted" font-size="10" font-weight="600">02 / UN SKILL LOCAL — PARLEZ À VOTRE AGENT IA</text>
@@ -1045,8 +1045,8 @@ opened. The complete license is preserved in
         <path data-edge-from="hub" data-edge-to="out-doc" data-edge-key="7" data-edge-id="e8" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="644,253;824,253;824,346" d="M 644 253 L 816 253 Q 824 253 824 261 L 824 346" class="a-default" data-animate="edge" style="--step: 10;" stroke-width="1.4" marker-end="url(#arrowhead)"/>
 
         <!-- Nodes -->
-        <g id="node-src-data" data-node-id="src-data" data-node-label="Texte / Données" tabindex="0" role="button" aria-label="Focus Texte / Données, JSON · CSV · MD, TOUTES LES ENTRÉES — 1 000+ FORMATS RECONNUS" aria-pressed="false" data-node-kind="external" data-node-sublabel="JSON · CSV · MD" data-node-context="TOUTES LES ENTRÉES — 1 000+ FORMATS RECONNUS">
-          <title>Texte / Données · JSON · CSV · MD · TOUTES LES ENTRÉES — 1 000+ FORMATS RECONNUS</title>
+        <g id="node-src-data" data-node-id="src-data" data-node-label="Texte / Données" tabindex="0" role="button" aria-label="Focus Texte / Données, JSON · CSV · MD, TOUTES LES ENTRÉES — 1 367 FORMATS RECONNUS" aria-pressed="false" data-node-kind="external" data-node-sublabel="JSON · CSV · MD" data-node-context="TOUTES LES ENTRÉES — 1 367 FORMATS RECONNUS">
+          <title>Texte / Données · JSON · CSV · MD · TOUTES LES ENTRÉES — 1 367 FORMATS RECONNUS</title>
           <rect x="48" y="94" width="112" height="52" rx="8" class="c-mask"/>
           <rect x="48" y="94" width="112" height="52" rx="8" class="c-external" data-animate="node" style="--step: 3; --flow-node-name: archify-relay-node-0;" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-external" transform="translate(54 100) scale(0.6875)">
@@ -1057,8 +1057,8 @@ opened. The complete license is preserved in
           <text x="104" y="141.1" class="t-muted" font-size="8" text-anchor="middle">JSON · CSV · MD</text>
         </g>
 
-        <g id="node-src-image" data-node-id="src-image" data-node-label="Images" tabindex="0" role="button" aria-label="Focus Images, PNG · JPG · SVG, TOUTES LES ENTRÉES — 1 000+ FORMATS RECONNUS" aria-pressed="false" data-node-kind="external" data-node-sublabel="PNG · JPG · SVG" data-node-context="TOUTES LES ENTRÉES — 1 000+ FORMATS RECONNUS">
-          <title>Images · PNG · JPG · SVG · TOUTES LES ENTRÉES — 1 000+ FORMATS RECONNUS</title>
+        <g id="node-src-image" data-node-id="src-image" data-node-label="Images" tabindex="0" role="button" aria-label="Focus Images, PNG · JPG · SVG, TOUTES LES ENTRÉES — 1 367 FORMATS RECONNUS" aria-pressed="false" data-node-kind="external" data-node-sublabel="PNG · JPG · SVG" data-node-context="TOUTES LES ENTRÉES — 1 367 FORMATS RECONNUS">
+          <title>Images · PNG · JPG · SVG · TOUTES LES ENTRÉES — 1 367 FORMATS RECONNUS</title>
           <rect x="192" y="94" width="112" height="52" rx="8" class="c-mask"/>
           <rect x="192" y="94" width="112" height="52" rx="8" class="c-external" data-animate="node" style="--step: 0; --flow-node-name: archify-relay-node-1;" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="frontend" class="semantic-sigil s-external" transform="translate(198 100) scale(0.6875)">
@@ -1071,8 +1071,8 @@ opened. The complete license is preserved in
           <text x="248" y="132" class="t-muted" font-size="8" text-anchor="middle">PNG · JPG · SVG</text>
         </g>
 
-        <g id="node-src-media" data-node-id="src-media" data-node-label="Audio / Vidéo" tabindex="0" role="button" aria-label="Focus Audio / Vidéo, MP3 · MP4 · WAV, TOUTES LES ENTRÉES — 1 000+ FORMATS RECONNUS" aria-pressed="false" data-node-kind="external" data-node-sublabel="MP3 · MP4 · WAV" data-node-context="TOUTES LES ENTRÉES — 1 000+ FORMATS RECONNUS">
-          <title>Audio / Vidéo · MP3 · MP4 · WAV · TOUTES LES ENTRÉES — 1 000+ FORMATS RECONNUS</title>
+        <g id="node-src-media" data-node-id="src-media" data-node-label="Audio / Vidéo" tabindex="0" role="button" aria-label="Focus Audio / Vidéo, MP3 · MP4 · WAV, TOUTES LES ENTRÉES — 1 367 FORMATS RECONNUS" aria-pressed="false" data-node-kind="external" data-node-sublabel="MP3 · MP4 · WAV" data-node-context="TOUTES LES ENTRÉES — 1 367 FORMATS RECONNUS">
+          <title>Audio / Vidéo · MP3 · MP4 · WAV · TOUTES LES ENTRÉES — 1 367 FORMATS RECONNUS</title>
           <rect x="336" y="94" width="112" height="52" rx="8" class="c-mask"/>
           <rect x="336" y="94" width="112" height="52" rx="8" class="c-external" data-animate="node" style="--step: 5; --flow-node-name: archify-relay-node-2;" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="active" class="semantic-sigil s-external" transform="translate(342 100) scale(0.6875)">
@@ -1082,8 +1082,8 @@ opened. The complete license is preserved in
           <text x="392" y="132" class="t-muted" font-size="8" text-anchor="middle">MP3 · MP4 · WAV</text>
         </g>
 
-        <g id="node-src-doc" data-node-id="src-doc" data-node-label="Docs / Archives" tabindex="0" role="button" aria-label="Focus Docs / Archives, PDF · DOCX · ZIP, TOUTES LES ENTRÉES — 1 000+ FORMATS RECONNUS" aria-pressed="false" data-node-kind="external" data-node-sublabel="PDF · DOCX · ZIP" data-node-context="TOUTES LES ENTRÉES — 1 000+ FORMATS RECONNUS">
-          <title>Docs / Archives · PDF · DOCX · ZIP · TOUTES LES ENTRÉES — 1 000+ FORMATS RECONNUS</title>
+        <g id="node-src-doc" data-node-id="src-doc" data-node-label="Docs / Archives" tabindex="0" role="button" aria-label="Focus Docs / Archives, PDF · DOCX · ZIP, TOUTES LES ENTRÉES — 1 367 FORMATS RECONNUS" aria-pressed="false" data-node-kind="external" data-node-sublabel="PDF · DOCX · ZIP" data-node-context="TOUTES LES ENTRÉES — 1 367 FORMATS RECONNUS">
+          <title>Docs / Archives · PDF · DOCX · ZIP · TOUTES LES ENTRÉES — 1 367 FORMATS RECONNUS</title>
           <rect x="480" y="94" width="112" height="52" rx="8" class="c-mask"/>
           <rect x="480" y="94" width="112" height="52" rx="8" class="c-external" data-animate="node" style="--step: 6; --flow-node-name: archify-relay-node-3;" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="briefcase" class="semantic-sigil s-external" transform="translate(486 100) scale(0.6875)">

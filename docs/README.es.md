@@ -13,12 +13,12 @@
 
 <p align="center"><b>Cualquier formato → cualquier formato. Un Skill de conversión de formatos para Agentes IA.</b></p>
 
-<p align="center">Reconoce <b>más de 1.000 formatos, extensiones y nombres de contenedores</b> para texto, imágenes, audio, vídeo y archivos comprimidos. Funciona localmente; no se sube ningún archivo.</p>
+<p align="center">Reconoce <b>1.367 formatos, extensiones y nombres de contenedores</b> para texto, imágenes, audio, vídeo y archivos comprimidos, y los enruta a 266 formatos de salida canónicos con 176 convertidores. Funciona localmente; no se sube ningún archivo.</p>
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/format-conversion-cover.es.dark.svg">
-    <img src="assets/format-conversion-cover.es.light.svg" alt="De cualquier entrada a cualquier salida: más de 1.000 formatos reconocidos convergen en un Skill local convert-anything y salen como 266 formatos verificados; instala con npx skills add justjavac/convert-anything">
+    <img src="assets/format-conversion-cover.es.light.svg" alt="De cualquier entrada a cualquier salida: 1.367 formatos reconocidos convergen en un Skill local convert-anything y salen como 266 formatos verificados; instala con npx skills add justjavac/convert-anything">
   </picture>
 </p>
 
@@ -41,7 +41,7 @@ No hay que memorizar sintaxis de comandos, parámetros ni alias de formatos. El 
 ## Qué hace
 
 - **Conversión entre cualquier formato**: texto/datos, imágenes, audio, vídeo y archivos, encadenando formatos intermedios cuando hace falta.
-- **Alcance de reconocimiento**: más de 1.000 extensiones reales, nombres de códecs y contenedores (incluidos los demuxers de ffmpeg); el enrutador conserva 266 formatos de salida canónicos ejecutados por 176 convertidores.
+- **Alcance de reconocimiento**: 1.367 nombres de formatos de entrada reconocibles (extensiones reales, nombres de códecs, contenedores y alias, incluidos los demuxers de ffmpeg); el enrutador conserva 266 formatos de salida canónicos ejecutados por 176 convertidores, con 5.027 pares de conversión directa. De 70.490 pares ordenados de formatos, 68.677 (97,4 %) son alcanzables mediante enrutado en varios pasos.
 - **Puentes entre dominios**: texto → imagen / SVG / PDF (texto latino seleccionable); PDF → imagen; imagen → ASCII / OCR opcional; vídeo → audio / fotograma / GIF; audio → forma de onda; directorio ↔ archivo comprimido.
 - **Documentos y texto**: extracción de texto real de PDF con pypdf, de DOCX/XLSX/PPTX (incluidas variantes con macros y plantillas), ODF (ODT/ODS/ODP), EPUB, RTF, cuadernos Jupyter y FB2; exportación de hojas de cálculo a CSV/TSV; conversión SRT ↔ WebVTT, ASS/SSA, SBV y LRC.
 - **Formatos de aplicación**: exportación de tablas SQLite, eventos iCalendar, contactos vCard, rutas GPX y buzones eml/mbox a JSON/CSV; conversión de plist de Apple y archivos properties de Java; subtítulos TTML/SubViewer/SAMI.
@@ -139,7 +139,7 @@ falta formatos o recetas concretos.
 | Criptografía | `pem` `der` `jwt` `sshpubkey` `knownhosts` |
 | Listas | `m3u` `pls` `xspf` `cue` |
 
-Más de 1.000 alias de entrada (por ejemplo `jpeg`, `tif`, `mk3d`, `apng`, `flac`,
+1.367 nombres de entrada (formatos canónicos y alias como `jpeg`, `tif`, `mk3d`, `apng`, `flac`,
 `docx`, `bashrc`, `h265`, `matroska`) se normalizan a estos formatos canónicos antes
 del enrutado. Así se aceptan muchos nombres de formatos reales sin inflar el grafo
 de enrutado sin control. Un nombre canónico siempre prevalece sobre un alias:
@@ -222,7 +222,7 @@ compresión de un solo archivo (incluidos 7z, bz2, xz), rasterización SVG, prot
 enrutado, convertidores personalizados, detección de fuentes y la CLI.
 
 - Las conversiones entre dominios usan formatos intermedios y pueden ser con pérdida (p. ej. `video → ASCII` conserva solo la estructura de luminancia).
-- 1.000+ se refiere a nombres de formatos de entrada reconocibles; la decodificación real depende de Pillow / ffmpeg / dependencias opcionales.
+- 1.367 es el número de nombres de formatos de entrada reconocibles únicos (formatos canónicos, extensiones, nombres de códecs, contenedores y alias); la decodificación real depende de Pillow / ffmpeg / dependencias opcionales.
 - La rasterización SVG requiere resvg-py o CairoSVG; el OCR, Tesseract; el renderizado de páginas PDF usa pypdfium2 y el texto PDF pypdf.
 - Texto → PDF escribe texto seleccionable con Helvetica integrado; los caracteres fuera de Latin-1 (CJK, emoji) se renderizan como imágenes de página sin pérdida y se avisa en el resultado.
 - El 7z usa py7zr y HEIC/HEIF pillow-heif; Office/ODF/EPUB/RTF/Notebook/FB2 se leen con la biblioteca estándar, sin conservar el diseño.

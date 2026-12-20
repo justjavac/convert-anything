@@ -12,9 +12,10 @@ from pathlib import Path
 from .alias_data import EXTENSION_ALIASES
 
 # Canonical names are lowercase, without a leading dot.
-# EXTENSION_ALIASES contains 1000+ real-world extensions, codec names, MIME-ish
-# tokens and ffmpeg container names. The small core map overrides any collision
-# so the canonical routing vocabulary stays authoritative.
+# EXTENSION_ALIASES holds 1,361 alias tokens; together with canonical names the
+# engine recognizes 1,367 input format names (real-world extensions, codec names,
+# MIME-ish tokens and ffmpeg container names). The small core map overrides any
+# collision so the canonical routing vocabulary stays authoritative.
 _CORE_ALIASES: dict[str, str] = {
     "jpeg": "jpg",
     "tif": "tiff",

@@ -14,11 +14,12 @@ loads this skill and handles a natural-language request end to end: inspect the
 input, plan a converter chain, execute it with the bundled local engine and
 verify the result. The CLI is an implementation detail, not the product.
 
-The engine recognizes 1000+ input format names (extensions, codec names and
-ffmpeg containers) and routes them through 266 canonical output formats using 176
-registered converters. It composes them cheapest-first, so `docx → PDF` becomes
-`docx → txt → PDF` automatically. Nothing is uploaded and no model generates
-content.
+The engine recognizes 1,367 input format names (extensions, codec names,
+container names and aliases) and routes them through 266 canonical output formats
+using 176 registered converters, exposing 5,027 direct conversion pairs and
+68,677 routable format pairs. It composes them cheapest-first, so `docx → PDF`
+becomes `docx → txt → PDF` automatically. Nothing is uploaded and no model
+generates content.
 
 The skill is self-contained: `scripts/convert_anything/` holds the complete
 runtime. It works after `npx skills add` without the source repository or a

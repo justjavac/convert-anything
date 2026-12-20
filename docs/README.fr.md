@@ -13,12 +13,12 @@
 
 <p align="center"><b>N'importe quel format → n'importe quel format. Un Skill de conversion de formats pour les Agents IA.</b></p>
 
-<p align="center">Reconnaît <b>plus de 1 000 formats, extensions et noms de conteneurs</b> pour le texte, les images, l'audio, la vidéo et les archives. Fonctionne en local ; aucun fichier n'est envoyé en ligne.</p>
+<p align="center">Reconnaît <b>1 367 formats, extensions et noms de conteneurs</b> pour le texte, les images, l'audio, la vidéo et les archives, et les route vers 266 formats de sortie canoniques via 176 convertisseurs. Fonctionne en local ; aucun fichier n'est envoyé en ligne.</p>
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/format-conversion-cover.fr.dark.svg">
-    <img src="assets/format-conversion-cover.fr.light.svg" alt="De toute entrée vers toute sortie : plus de 1 000 formats reconnus convergent vers un Skill local convert-anything et ressortent en 266 formats vérifiés ; installez avec npx skills add justjavac/convert-anything">
+    <img src="assets/format-conversion-cover.fr.light.svg" alt="De toute entrée vers toute sortie : 1 367 formats reconnus convergent vers un Skill local convert-anything et ressortent en 266 formats vérifiés ; installez avec npx skills add justjavac/convert-anything">
   </picture>
 </p>
 
@@ -41,7 +41,7 @@ Aucune syntaxe de commande, aucun paramètre ni alias de format à mémoriser. L
 ## Ce qu'il fait
 
 - **Conversion tout-format** : texte/données, images, audio, vidéo et archives, avec enchaînement automatique des formats intermédiaires si nécessaire.
-- **Portée de reconnaissance** : plus de 1 000 extensions réelles, noms de codecs et conteneurs (y compris les demuxers ffmpeg) ; le routeur conserve 266 formats de sortie canoniques exécutés par 176 convertisseurs.
+- **Portée de reconnaissance** : 1 367 noms de formats d'entrée reconnaissables (extensions réelles, noms de codecs, conteneurs et alias, y compris les demuxers ffmpeg) ; le routeur conserve 266 formats de sortie canoniques exécutés par 176 convertisseurs, avec 5 027 paires de conversion directe. Sur 70 490 paires ordonnées de formats, 68 677 (97,4 %) sont accessibles par un routage multi-étapes.
 - **Ponts entre domaines** : texte → image / SVG / PDF (texte latin sélectionnable) ; PDF → image ; image → ASCII / OCR optionnel ; vidéo → audio / image / GIF ; audio → forme d'onde ; répertoire ↔ archive.
 - **Documents et texte** : extraction du texte réel des PDF avec pypdf, des DOCX/XLSX/PPTX (y compris variantes macro et modèles), ODF (ODT/ODS/ODP), EPUB, RTF, notebooks Jupyter et FB2 ; export des feuilles de calcul en CSV/TSV ; conversion SRT ↔ WebVTT, ASS/SSA, SBV et LRC.
 - **Formats applicatifs** : export des tables SQLite, événements iCalendar, contacts vCard, traces GPX et boîtes eml/mbox en JSON/CSV ; conversion des plist Apple et fichiers properties Java ; sous-titres TTML/SubViewer/SAMI.
@@ -139,7 +139,7 @@ métadonnées de `SKILL.md`, charge le corps lors du déclenchement, et ne lit
 | Chiffrement | `pem` `der` `jwt` `sshpubkey` `knownhosts` |
 | Playlists | `m3u` `pls` `xspf` `cue` |
 
-Plus de 1 000 alias d'entrée (par exemple `jpeg`, `tif`, `mk3d`, `apng`, `flac`,
+1 367 noms d'entrée (formats canoniques et alias comme `jpeg`, `tif`, `mk3d`, `apng`, `flac`,
 `docx`, `bashrc`, `h265`, `matroska`) sont normalisés vers ces formats canoniques
 avant le routage. Cela accepte de nombreux noms de formats réels sans faire
 exploser le graphe de routage. Un nom canonique prime toujours sur un alias :
@@ -222,7 +222,7 @@ de compression mono-fichier (y compris 7z, bz2, xz), la rasterisation SVG, les g
 routage, les convertisseurs personnalisés, la découverte de polices et la CLI.
 
 - Les conversions inter-domaines passent par des formats intermédiaires et peuvent être avec perte (ex. `video → ASCII` ne garde que la structure de luminance).
-- 1 000+ désigne les noms de formats d'entrée reconnaissables ; le décodage dépend de Pillow / ffmpeg / dépendances optionnelles.
+- 1 367 est le nombre de noms de formats d'entrée reconnaissables uniques (formats canoniques, extensions, noms de codecs, conteneurs et alias) ; le décodage dépend de Pillow / ffmpeg / dépendances optionnelles.
 - La rasterisation SVG requiert resvg-py ou CairoSVG, l'OCR Tesseract ; le rendu de pages PDF utilise pypdfium2 et le texte PDF pypdf.
 - Texte → PDF écrit du texte sélectionnable avec Helvetica intégré ; les caractères hors Latin-1 (CJK, emoji) sont rendus en images de page sans perte et signalés dans le résultat.
 - Le 7z utilise py7zr, le HEIC/HEIF pillow-heif ; Office/ODF/EPUB/RTF/Notebook/FB2 sont lus avec la bibliothèque standard, sans mise en page.
