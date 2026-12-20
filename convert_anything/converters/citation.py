@@ -1,17 +1,20 @@
-"""Citation and bibliography formats: BibTeX and RIS.
+"""Citation and bibliography formats: BibTeX, RIS, CSL JSON, MEDLINE and EndNote.
 
-BibTeX entries (``@article{key, title = {...}}``) and RIS records
-(``TY  - JOUR`` ... ``ER  - ``) are parsed into a shared entry structure with
-``type``, ``key`` and ``fields``, then emitted to/from JSON, CSV and TSV.
-Standard library only; malformed input raises ConversionFailed instead of
-writing a partially valid bibliography.
+BibTeX entries (``@article{key, title = {...}}``), RIS records
+(``TY  - JOUR`` ... ``ER  - ``), CSL JSON items, PubMed MEDLINE (``PMID-``),
+EndNote tagged (``%0``) records and MODS XML are parsed into a shared entry
+structure with ``type``, ``key`` and ``fields``, then emitted to/from JSON,
+CSV and TSV. Standard library only; malformed input raises ConversionFailed
+instead of writing a partially valid bibliography.
 """
 
 from __future__ import annotations
 
 import json
 import re
+import xml.etree.ElementTree as ET
 from pathlib import Path
+from xml.sax.saxutils import escape as _xml_escape
 
 from ..errors import ConversionFailed
 from .base import Converter, ConvertContext, register
@@ -479,6 +482,826 @@ def _write_ris(entries: list[dict[str, object]]) -> str:
     return "\n".join(lines) + "\n"
 
 
+# -- CSL JSON ------------------------------------------------------------
+
+_CSL_TO_BIB_TYPE = {
+    "article": "article",
+    "article-journal": "article",
+    "article-magazine": "article",
+    "article-newspaper": "article",
+    "book": "book",
+    "chapter": "incollection",
+    "paper-conference": "inproceedings",
+    "thesis": "phdthesis",
+    "report": "techreport",
+    "manuscript": "unpublished",
+    "webpage": "misc",
+    "post": "misc",
+    "entry": "misc",
+    "dataset": "misc",
+    "software": "misc",
+    "document": "misc",
+}
+_BIB_TO_CSL_TYPE = {
+    "article": "article-journal",
+    "book": "book",
+    "incollection": "chapter",
+    "inproceedings": "paper-conference",
+    "conference": "paper-conference",
+    "phdthesis": "thesis",
+    "mastersthesis": "thesis",
+    "techreport": "report",
+    "unpublished": "manuscript",
+    "manual": "book",
+    "booklet": "book",
+    "proceedings": "book",
+    "misc": "article",
+}
+
+
+def _csl_author_text(authors: object) -> list[str]:
+    names: list[str] = []
+    if isinstance(authors, list):
+        for item in authors:
+            if isinstance(item, dict):
+                literal = _stringify(item.get("literal", "")).strip()
+                if literal:
+                    names.append(literal)
+                    continue
+                given = _stringify(item.get("given", "")).strip()
+                family = _stringify(item.get("family", "")).strip()
+                name = " ".join(part for part in (given, family) if part)
+                if name:
+                    names.append(name)
+            elif item not in (None, ""):
+                names.append(_stringify(item).strip())
+    elif isinstance(authors, str):
+        names = [part.strip() for part in authors.split(" and ") if part.strip()]
+    return names
+
+
+def _csl_year(item: dict[str, object]) -> str:
+    issued = item.get("issued")
+    if isinstance(issued, dict):
+        parts = issued.get("date-parts")
+        if isinstance(parts, list) and parts and isinstance(parts[0], list) and parts[0]:
+            year = parts[0][0]
+            if year not in (None, ""):
+                return _stringify(year)
+    for key in ("issued", "year", "date"):
+        value = item.get(key)
+        if value not in (None, ""):
+            match = re.search(r"\d{4}", _stringify(value))
+            if match:
+                return match.group(0)
+    return ""
+
+
+def _parse_csljson(text: str) -> list[dict[str, object]]:
+    try:
+        value = json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise ConversionFailed(f"invalid CSL JSON: {exc}") from exc
+    if isinstance(value, dict):
+        nested = value.get("items")
+        value = nested if isinstance(nested, list) else [value]
+    if not isinstance(value, list):
+        raise ConversionFailed("CSL JSON must be an array of items or an object with items")
+    entries: list[dict[str, object]] = []
+    for item in value:
+        if not isinstance(item, dict):
+            continue
+        csl_type = _stringify(item.get("type", "article-journal")).strip().lower()
+        entry_type = _CSL_TO_BIB_TYPE.get(csl_type, "misc")
+        fields: dict[str, object] = {}
+
+        def put(key: str, raw: object) -> None:
+            if raw not in (None, ""):
+                fields[key] = raw
+
+        put("title", _stringify(item.get("title", "")).strip())
+        author = _csl_author_text(item.get("author"))
+        if author:
+            fields["author"] = " and ".join(author)
+        editor = _csl_author_text(item.get("editor"))
+        if editor:
+            fields["editor"] = " and ".join(editor)
+        put("journal", _stringify(item.get("container-title", "")).strip())
+        for source_key, target_key in (
+            ("volume", "volume"),
+            ("issue", "number"),
+            ("page", "pages"),
+            ("DOI", "doi"),
+            ("URL", "url"),
+            ("publisher", "publisher"),
+            ("publisher-place", "address"),
+            ("edition", "edition"),
+            ("abstract", "abstract"),
+            ("language", "language"),
+            ("ISBN", "isbn"),
+            ("ISSN", "issn"),
+            ("note", "note"),
+            ("number", "number"),
+        ):
+            raw = item.get(source_key)
+            if isinstance(raw, list):
+                raw = ", ".join(_stringify(part) for part in raw)
+            if raw not in (None, ""):
+                fields[target_key] = _stringify(raw).strip()
+        year = _csl_year(item)
+        if year:
+            fields["year"] = year
+        keywords = item.get("keyword")
+        if keywords:
+            if isinstance(keywords, list):
+                keywords = ", ".join(_stringify(part) for part in keywords)
+            fields["keywords"] = _stringify(keywords).strip()
+        key = _stringify(item.get("id", item.get("citation-key", ""))).strip()
+        entries.append({"type": entry_type, "key": key, "fields": fields})
+        if len(entries) > _MAX_ENTRIES:
+            raise ConversionFailed("CSL JSON entry limit exceeded")
+    if not entries:
+        raise ConversionFailed("no CSL JSON entries found")
+    return entries
+
+
+def _split_author_names(value: object) -> list[dict[str, str]]:
+    names: list[dict[str, str]] = []
+    if isinstance(value, list):
+        value = " and ".join(_stringify(item) for item in value)
+    for name in re.split(r"\s+and\s+", _stringify(value)):
+        name = name.strip()
+        if not name:
+            continue
+        if "," in name:
+            family, _, given = name.partition(",")
+            entry = {"family": family.strip()}
+            if given.strip():
+                entry["given"] = given.strip()
+            names.append(entry)
+        else:
+            parts = name.split()
+            if len(parts) == 1:
+                names.append({"family": parts[0]})
+            else:
+                names.append({"given": " ".join(parts[:-1]), "family": parts[-1]})
+    return names
+
+
+def _write_csljson(entries: list[dict[str, object]]) -> str:
+    if not entries:
+        raise ConversionFailed("no entries to write")
+    items: list[dict[str, object]] = []
+    for index, entry in enumerate(entries):
+        entry_type = _stringify(entry.get("type", "misc")).strip().lower() or "misc"
+        fields = entry.get("fields") if isinstance(entry.get("fields"), dict) else {}
+        item: dict[str, object] = {
+            "id": _stringify(entry.get("key", "")).strip() or f"item{index + 1}",
+            "type": _BIB_TO_CSL_TYPE.get(entry_type, "article"),
+        }
+        if fields.get("title") not in (None, ""):
+            item["title"] = _field_text("title", fields["title"])
+        authors = _split_author_names(fields.get("author"))
+        if authors:
+            item["author"] = authors
+        editors = _split_author_names(fields.get("editor"))
+        if editors:
+            item["editor"] = editors
+        container = fields.get("journal") or fields.get("booktitle")
+        if container not in (None, ""):
+            item["container-title"] = _field_text("journal", container)
+        for key, csl_key in (
+            ("volume", "volume"),
+            ("number", "issue"),
+            ("pages", "page"),
+            ("doi", "DOI"),
+            ("url", "URL"),
+            ("publisher", "publisher"),
+            ("address", "publisher-place"),
+            ("edition", "edition"),
+            ("abstract", "abstract"),
+            ("language", "language"),
+            ("isbn", "ISBN"),
+            ("issn", "ISSN"),
+            ("note", "note"),
+        ):
+            if fields.get(key) not in (None, ""):
+                item[csl_key] = _field_text(key, fields[key])
+        year = _stringify(fields.get("year", "")).strip()
+        if year:
+            match = re.search(r"\d{4}", year)
+            value: object = int(match.group(0)) if match else year
+            item["issued"] = {"date-parts": [[value]]}
+        keywords = fields.get("keywords")
+        if keywords not in (None, ""):
+            item["keyword"] = _field_text("keywords", keywords)
+        items.append(item)
+    return json.dumps(items, ensure_ascii=False, indent=2) + "\n"
+
+
+# -- MEDLINE / NBIB ------------------------------------------------------
+
+_NBIB_LINE = re.compile(r"^([A-Z]{2,4})\s*- ?(.*)$")
+
+
+def _nbib_entry(tags: dict[str, list[str]]) -> dict[str, object]:
+    pub_types = [value.lower() for value in tags.get("PT", []) if value]
+    entry_type = "misc"
+    if any("book" in item for item in pub_types) and not any("article" in item for item in pub_types):
+        entry_type = "book"
+    elif any(
+        token in item
+        for item in pub_types
+        for token in ("journal article", "review", "clinical trial", "editorial", "letter")
+    ) or "JT" in tags or "TA" in tags:
+        entry_type = "article"
+    elif any("conference" in item for item in pub_types):
+        entry_type = "inproceedings"
+    elif any("thesis" in item for item in pub_types):
+        entry_type = "phdthesis"
+
+    def first(*keys: str) -> str:
+        for key in keys:
+            values = tags.get(key)
+            if values and values[0]:
+                return values[0]
+        return ""
+
+    fields: dict[str, object] = {}
+    title = first("TI", "BTI")
+    if title:
+        fields["title"] = title
+    raw_authors = tags.get("AU") or tags.get("FAU") or []
+    authors = []
+    for value in raw_authors:
+        if not value:
+            continue
+        if "," not in value:
+            match = re.match(r"^(.*?)\s+([A-Z]{1,4})$", value)
+            if match:
+                value = f"{match.group(1)}, {match.group(2)}"
+        authors.append(value)
+    if authors:
+        fields["author"] = " and ".join(authors)
+    journal = first("JT", "TA", "T2")
+    if journal:
+        fields["journal"] = journal
+    year = first("DP", "DEP")
+    match = re.search(r"\d{4}", year)
+    if match:
+        fields["year"] = match.group(0)
+    for tag, key in (
+        ("VI", "volume"), ("IP", "number"), ("PG", "pages"),
+        ("AB", "abstract"), ("LA", "language"),
+    ):
+        value = first(tag)
+        if value:
+            fields[key] = value
+    doi = ""
+    for tag in ("LID", "AID"):
+        for value in tags.get(tag, []):
+            if "[doi]" in value.lower():
+                doi = value.split("[", 1)[0].strip()
+                break
+        if doi:
+            break
+    if not doi:
+        doi = first("DOI")
+    if doi:
+        fields["doi"] = doi
+    keywords = [
+        value for value in tags.get("MH", []) + tags.get("OT", []) + tags.get("KW", [])
+        if value
+    ]
+    if keywords:
+        fields["keywords"] = ", ".join(keywords)
+    if tags.get("IS"):
+        fields["issn" if entry_type == "article" else "isbn"] = tags["IS"][0]
+    if tags.get("ISBN"):
+        fields["isbn"] = tags["ISBN"][0]
+    key = first("PMID")
+    return {"type": entry_type, "key": key, "fields": fields}
+
+
+def _parse_nbib(text: str) -> list[dict[str, object]]:
+    entries: list[dict[str, object]] = []
+    current: dict[str, list[str]] | None = None
+    last_tag = ""
+
+    def flush() -> None:
+        nonlocal current, last_tag
+        if current is not None:
+            entries.append(_nbib_entry(current))
+            current = None
+        last_tag = ""
+
+    for raw in text.splitlines():
+        line = raw.rstrip("\r")
+        if not line.strip():
+            continue
+        match = _NBIB_LINE.match(line)
+        if match:
+            tag = match.group(1)
+            value = match.group(2).strip()
+            if tag == "PMID" and current is not None and "PMID" in current:
+                flush()
+            if current is None:
+                current = {}
+            current.setdefault(tag, []).append(value)
+            last_tag = tag
+            if tag == "ER":
+                flush()
+        elif current is not None and last_tag and raw.startswith("      "):
+            current[last_tag][-1] = (current[last_tag][-1] + " " + line.strip()).strip()
+        if len(entries) > _MAX_ENTRIES:
+            raise ConversionFailed("MEDLINE/NBIB record limit exceeded")
+    flush()
+    if not entries:
+        raise ConversionFailed("no MEDLINE/NBIB records found")
+    return entries
+
+
+def _write_nbib(entries: list[dict[str, object]]) -> str:
+    if not entries:
+        raise ConversionFailed("no entries to write")
+    blocks: list[str] = []
+    for index, entry in enumerate(entries):
+        fields = entry.get("fields") if isinstance(entry.get("fields"), dict) else {}
+        lines: list[str] = []
+        key = _stringify(entry.get("key", "")).strip()
+        lines.append(f"PMID- {key if key.isdigit() else index + 1}")
+        if fields.get("title") not in (None, ""):
+            lines.append(f"TI  - {_field_text('title', fields['title'])}")
+        authors = fields.get("author")
+        if authors not in (None, ""):
+            for author in re.split(r"\s+and\s+", _field_text("author", authors)):
+                if author.strip():
+                    lines.append(f"AU  - {author.strip()}")
+        if fields.get("journal") not in (None, ""):
+            lines.append(f"JT  - {_field_text('journal', fields['journal'])}")
+        if fields.get("year") not in (None, ""):
+            lines.append(f"DP  - {_field_text('year', fields['year'])}")
+        for tag, key_name in (
+            ("VI", "volume"), ("IP", "number"), ("PG", "pages"),
+            ("AB", "abstract"), ("LA", "language"),
+        ):
+            if fields.get(key_name) not in (None, ""):
+                lines.append(f"{tag}  - {_field_text(key_name, fields[key_name])}")
+        if fields.get("doi") not in (None, ""):
+            lines.append(f"LID - {_field_text('doi', fields['doi'])} [doi]")
+        keywords = fields.get("keywords")
+        if keywords not in (None, ""):
+            for keyword in re.split(r"[,;]", _field_text("keywords", keywords)):
+                if keyword.strip():
+                    lines.append(f"MH  - {keyword.strip()}")
+        for tag, key_name in (("IS", "issn"), ("ISBN", "isbn")):
+            if fields.get(key_name) not in (None, ""):
+                lines.append(f"{tag} - {_field_text(key_name, fields[key_name])}")
+        lines.append("ER  - ")
+        blocks.append("\n".join(lines))
+    return "\n\n".join(blocks) + "\n"
+
+
+# -- EndNote tagged ------------------------------------------------------
+
+_ENDNOTE_TO_BIB_TYPE = {
+    "journal article": "article",
+    "magazine article": "article",
+    "newspaper article": "article",
+    "book": "book",
+    "edited book": "book",
+    "book section": "incollection",
+    "conference paper": "inproceedings",
+    "conference proceedings": "inproceedings",
+    "thesis": "phdthesis",
+    "report": "techreport",
+    "unpublished work": "unpublished",
+    "manuscript": "manual",
+    "web page": "misc",
+    "electronic source": "misc",
+    "patent": "misc",
+    "computer program": "misc",
+    "generic": "misc",
+}
+_BIB_TO_ENDNOTE_TYPE = {
+    "article": "Journal Article",
+    "book": "Book",
+    "incollection": "Book Section",
+    "inproceedings": "Conference Paper",
+    "conference": "Conference Paper",
+    "phdthesis": "Thesis",
+    "mastersthesis": "Thesis",
+    "techreport": "Report",
+    "unpublished": "Unpublished Work",
+    "manual": "Manuscript",
+    "misc": "Generic",
+}
+
+
+def _endnote_entry(tags: dict[str, list[str]]) -> dict[str, object]:
+    kind = _stringify((tags.get("0") or ["Generic"])[0]).strip().lower()
+    entry_type = _ENDNOTE_TO_BIB_TYPE.get(kind, "misc")
+    fields: dict[str, object] = {}
+
+    def first(*keys: str) -> str:
+        for key in keys:
+            values = tags.get(key)
+            if values and values[0]:
+                return values[0].strip()
+        return ""
+
+    title = first("T")
+    if title:
+        fields["title"] = title
+    authors = [value.strip() for value in tags.get("A", []) if value.strip()]
+    if authors:
+        fields["author"] = " and ".join(authors)
+    journal = first("J", "B")
+    if journal:
+        fields["journal"] = journal
+    year = first("D")
+    match = re.search(r"\d{4}", year)
+    if match:
+        fields["year"] = match.group(0)
+    for tag, key in (
+        ("V", "volume"), ("N", "number"), ("P", "pages"), ("R", "doi"),
+        ("U", "url"), ("X", "abstract"), ("I", "publisher"), ("7", "edition"),
+        ("G", "language"), ("@", "isbn"),
+    ):
+        value = first(tag)
+        if value:
+            fields[key] = value
+    editors = [value.strip() for value in tags.get("E", []) if value.strip()]
+    if editors:
+        fields["editor"] = " and ".join(editors)
+    keywords = [value.strip() for value in tags.get("K", []) if value.strip()]
+    if keywords:
+        fields["keywords"] = ", ".join(keywords)
+    return {"type": entry_type, "key": "", "fields": fields}
+
+
+def _parse_endnote(text: str) -> list[dict[str, object]]:
+    entries: list[dict[str, object]] = []
+    current: dict[str, list[str]] | None = None
+    last_tag = ""
+    for raw in text.splitlines():
+        line = raw.rstrip("\r")
+        if not line.strip():
+            continue
+        if line.startswith("%") and len(line) >= 2:
+            tag = line[1]
+            value = line[2:].strip()
+            if tag == "0":
+                if current is not None:
+                    entries.append(_endnote_entry(current))
+                current = {"0": [value]}
+            elif current is None:
+                raise ConversionFailed("EndNote record must start with %0")
+            else:
+                current.setdefault(tag, []).append(value)
+            last_tag = tag
+        elif current is not None and last_tag:
+            current[last_tag][-1] = (current[last_tag][-1] + " " + line.strip()).strip()
+        if len(entries) > _MAX_ENTRIES:
+            raise ConversionFailed("EndNote record limit exceeded")
+    if current is not None:
+        entries.append(_endnote_entry(current))
+    if not entries:
+        raise ConversionFailed("no EndNote records found")
+    return entries
+
+
+def _write_endnote(entries: list[dict[str, object]]) -> str:
+    if not entries:
+        raise ConversionFailed("no entries to write")
+    blocks: list[str] = []
+    for entry in entries:
+        fields = entry.get("fields") if isinstance(entry.get("fields"), dict) else {}
+        entry_type = _stringify(entry.get("type", "misc")).strip().lower() or "misc"
+        lines = [f"%0 {_BIB_TO_ENDNOTE_TYPE.get(entry_type, 'Generic')}"]
+        if fields.get("title") not in (None, ""):
+            lines.append(f"%T {_field_text('title', fields['title'])}")
+        authors = fields.get("author")
+        if authors not in (None, ""):
+            for author in re.split(r"\s+and\s+", _field_text("author", authors)):
+                if author.strip():
+                    lines.append(f"%A {author.strip()}")
+        editors = fields.get("editor")
+        if editors not in (None, ""):
+            for editor in re.split(r"\s+and\s+", _field_text("editor", editors)):
+                if editor.strip():
+                    lines.append(f"%E {editor.strip()}")
+        journal = fields.get("journal") or fields.get("booktitle")
+        if journal not in (None, ""):
+            lines.append(f"%J {_field_text('journal', journal)}")
+        if fields.get("year") not in (None, ""):
+            lines.append(f"%D {_field_text('year', fields['year'])}")
+        for key, tag in (
+            ("volume", "V"), ("number", "N"), ("pages", "P"), ("doi", "R"),
+            ("url", "U"), ("abstract", "X"), ("publisher", "I"),
+            ("edition", "7"), ("language", "G"), ("isbn", "@"),
+        ):
+            if fields.get(key) not in (None, ""):
+                lines.append(f"%{tag} {_field_text(key, fields[key])}")
+        keywords = fields.get("keywords")
+        if keywords not in (None, ""):
+            for keyword in re.split(r"[,;]", _field_text("keywords", keywords)):
+                if keyword.strip():
+                    lines.append(f"%K {keyword.strip()}")
+        blocks.append("\n".join(lines))
+    return "\n\n".join(blocks) + "\n"
+
+
+# -- MODS XML ------------------------------------------------------------
+
+def _mods_children(element: ET.Element, name: str) -> list[ET.Element]:
+    return [
+        child for child in list(element)
+        if child.tag.rsplit("}", 1)[-1].lower() == name
+    ]
+
+
+def _mods_text(element: ET.Element) -> str:
+    return " ".join("".join(element.itertext()).split())
+
+
+def _parse_mods(text: str) -> list[dict[str, object]]:
+    try:
+        root = ET.fromstring(text)
+    except ET.ParseError as exc:
+        raise ConversionFailed(f"invalid MODS XML: {exc}") from exc
+    nodes: list[ET.Element] = []
+
+    def walk(element: ET.Element) -> None:
+        for child in list(element):
+            if child.tag.rsplit("}", 1)[-1].lower() == "mods":
+                nodes.append(child)
+            else:
+                walk(child)
+
+    if root.tag.rsplit("}", 1)[-1].lower() == "mods":
+        nodes.append(root)
+    else:
+        walk(root)
+    entries: list[dict[str, object]] = []
+    for node in nodes:
+        fields: dict[str, object] = {}
+        genres = [_mods_text(item).lower() for item in _mods_children(node, "genre")]
+        related = _mods_children(node, "relateditem")
+        host = next(
+            (item for item in related if (item.get("type") or "").lower() == "host"),
+            None,
+        )
+        entry_type = "misc"
+        if any("article" in genre for genre in genres) or host is not None:
+            entry_type = "article"
+        elif any("book" in genre for genre in genres):
+            entry_type = "book"
+        elif any("thesis" in genre for genre in genres):
+            entry_type = "phdthesis"
+        elif any("report" in genre for genre in genres):
+            entry_type = "techreport"
+        elif any("conference" in genre for genre in genres):
+            entry_type = "inproceedings"
+        title_parts: list[str] = []
+        for info in _mods_children(node, "titleinfo"):
+            if (info.get("type") or "").lower() == "alternative":
+                continue
+            for part in ("title", "subtitle"):
+                for element in _mods_children(info, part):
+                    value = _mods_text(element)
+                    if value:
+                        title_parts.append(value)
+            if title_parts:
+                break
+        if title_parts:
+            fields["title"] = ": ".join(title_parts[:2])
+        authors: list[str] = []
+        for name in _mods_children(node, "name"):
+            kind = (name.get("type") or "").lower()
+            if kind not in ("", "personal"):
+                continue
+            family = ""
+            given = ""
+            plain: list[str] = []
+            for part in _mods_children(name, "namepart"):
+                value = _mods_text(part)
+                if not value:
+                    continue
+                part_type = (part.get("type") or "").lower()
+                if part_type == "family":
+                    family = value
+                elif part_type == "given":
+                    given = value
+                else:
+                    plain.append(value)
+            if family or given:
+                authors.append(" ".join(item for item in (given, family) if item))
+            elif plain:
+                authors.append(" ".join(plain))
+        if authors:
+            fields["author"] = " and ".join(authors)
+        for origin in _mods_children(node, "origininfo"):
+            date = next(
+                (value for value in (_mods_text(item) for item in _mods_children(origin, "dateissued")) if value),
+                "",
+            )
+            if date:
+                match = re.search(r"\d{4}", date)
+                if match:
+                    fields.setdefault("year", match.group(0))
+            for tag, key in (("publisher", "publisher"), ("edition", "edition")):
+                value = next(
+                    (item for item in (_mods_text(el) for el in _mods_children(origin, tag)) if item),
+                    "",
+                )
+                if value:
+                    fields.setdefault(key, value)
+        for identifier in _mods_children(node, "identifier"):
+            kind = (identifier.get("type") or "").lower()
+            value = _mods_text(identifier)
+            if not value:
+                continue
+            if kind == "doi":
+                fields.setdefault("doi", value)
+            elif kind in {"uri", "url"}:
+                fields.setdefault("url", value)
+            elif kind in {"isbn", "issn"}:
+                fields.setdefault(kind, value)
+        key = next(
+            (value for value in (_mods_text(item) for item in _mods_children(node, "recordidentifier")) if value),
+            "",
+        )
+        if host is not None:
+            host_title = ""
+            for info in _mods_children(host, "titleinfo"):
+                for element in _mods_children(info, "title"):
+                    host_title = _mods_text(element)
+                    if host_title:
+                        break
+                if host_title:
+                    break
+            if host_title:
+                fields["journal"] = host_title
+            for part in _mods_children(host, "part"):
+                for detail in _mods_children(part, "detail"):
+                    kind = (detail.get("type") or "").lower()
+                    number = next(
+                        (value for value in (_mods_text(item) for item in _mods_children(detail, "number")) if value),
+                        "",
+                    )
+                    if kind == "volume" and number:
+                        fields["volume"] = number
+                    elif kind == "issue" and number:
+                        fields["number"] = number
+                extent = next(
+                    (value for value in (_mods_text(item) for item in _mods_children(part, "extent")) if value),
+                    "",
+                )
+                if extent and "pages" not in fields:
+                    fields["pages"] = extent
+        abstract = next(
+            (value for value in (_mods_text(item) for item in _mods_children(node, "abstract")) if value),
+            "",
+        )
+        if abstract:
+            fields["abstract"] = abstract
+        for language in _mods_children(node, "language"):
+            term = next(
+                (value for value in (_mods_text(item) for item in _mods_children(language, "languageterm")) if value),
+                "",
+            )
+            if term:
+                fields["language"] = term
+                break
+        topics: list[str] = []
+        for subject in _mods_children(node, "subject"):
+            topics.extend(
+                _mods_text(item) for item in _mods_children(subject, "topic") if _mods_text(item)
+            )
+        if topics:
+            fields["keywords"] = ", ".join(topics)
+        entries.append({"type": entry_type, "key": key, "fields": fields})
+        if len(entries) > _MAX_ENTRIES:
+            raise ConversionFailed("MODS record limit exceeded")
+    if not entries:
+        raise ConversionFailed("no MODS records found")
+    return entries
+
+
+def _write_mods(entries: list[dict[str, object]]) -> str:
+    if not entries:
+        raise ConversionFailed("no entries to write")
+    lines = [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        '<modsCollection xmlns="http://www.loc.gov/mods/v3">',
+    ]
+    for entry in entries:
+        fields = entry.get("fields") if isinstance(entry.get("fields"), dict) else {}
+        entry_type = _stringify(entry.get("type", "misc")).strip().lower() or "misc"
+        lines.append("  <mods>")
+        if fields.get("title") not in (None, ""):
+            lines.append(
+                f"    <titleInfo><title>{_xml_escape(_field_text('title', fields['title']))}</title></titleInfo>"
+            )
+        authors = fields.get("author")
+        if authors not in (None, ""):
+            for author in re.split(r"\s+and\s+", _field_text("author", authors)):
+                author = author.strip()
+                if not author:
+                    continue
+                parts = author.split()
+                if len(parts) >= 2:
+                    given = _xml_escape(" ".join(parts[:-1]))
+                    family = _xml_escape(parts[-1])
+                    lines.append(
+                        f'    <name type="personal"><namePart type="given">{given}</namePart>'
+                        f'<namePart type="family">{family}</namePart></name>'
+                    )
+                else:
+                    lines.append(
+                        f'    <name type="personal"><namePart>{_xml_escape(author)}</namePart></name>'
+                    )
+        genre = {
+            "article": "article",
+            "book": "book",
+            "incollection": "book chapter",
+            "inproceedings": "conference paper",
+            "phdthesis": "thesis",
+            "techreport": "report",
+        }.get(entry_type, "document")
+        lines.append(f"    <genre>{_xml_escape(genre)}</genre>")
+        origin_parts: list[str] = []
+        if fields.get("publisher") not in (None, ""):
+            origin_parts.append(
+                f"<publisher>{_xml_escape(_field_text('publisher', fields['publisher']))}</publisher>"
+            )
+        if fields.get("year") not in (None, ""):
+            origin_parts.append(
+                f"<dateIssued>{_xml_escape(_field_text('year', fields['year']))}</dateIssued>"
+            )
+        if fields.get("edition") not in (None, ""):
+            origin_parts.append(
+                f"<edition>{_xml_escape(_field_text('edition', fields['edition']))}</edition>"
+            )
+        if origin_parts:
+            lines.append("    <originInfo>" + "".join(origin_parts) + "</originInfo>")
+        for key, kind in (("doi", "doi"), ("url", "uri"), ("isbn", "isbn"), ("issn", "issn")):
+            if fields.get(key) not in (None, ""):
+                lines.append(
+                    f'    <identifier type="{kind}">{_xml_escape(_field_text(key, fields[key]))}</identifier>'
+                )
+        if entry.get("key"):
+            lines.append(f"    <recordIdentifier>{_xml_escape(_stringify(entry['key']))}</recordIdentifier>")
+        host_bits: list[str] = []
+        journal = fields.get("journal") or fields.get("booktitle")
+        if journal not in (None, ""):
+            host_bits.append(
+                f"<titleInfo><title>{_xml_escape(_field_text('journal', journal))}</title></titleInfo>"
+            )
+        part_bits: list[str] = []
+        if fields.get("volume") not in (None, ""):
+            part_bits.append(
+                f'<detail type="volume"><number>{_xml_escape(_field_text("volume", fields["volume"]))}</number></detail>'
+            )
+        if fields.get("number") not in (None, ""):
+            part_bits.append(
+                f'<detail type="issue"><number>{_xml_escape(_field_text("number", fields["number"]))}</number></detail>'
+            )
+        if fields.get("pages") not in (None, ""):
+            part_bits.append(
+                f'<extent unit="pages">{_xml_escape(_field_text("pages", fields["pages"]))}</extent>'
+            )
+        if part_bits:
+            host_bits.append("<part>" + "".join(part_bits) + "</part>")
+        if host_bits:
+            lines.append('    <relatedItem type="host">' + "".join(host_bits) + "</relatedItem>")
+        if fields.get("abstract") not in (None, ""):
+            lines.append(
+                f"    <abstract>{_xml_escape(_field_text('abstract', fields['abstract']))}</abstract>"
+            )
+        if fields.get("language") not in (None, ""):
+            lines.append(
+                f"    <language><languageTerm>{_xml_escape(_field_text('language', fields['language']))}</languageTerm></language>"
+            )
+        keywords = fields.get("keywords")
+        if keywords not in (None, ""):
+            topics = [
+                item.strip()
+                for item in re.split(r"[,;]", _field_text("keywords", keywords))
+                if item.strip()
+            ]
+            if topics:
+                lines.append(
+                    "    <subject>"
+                    + "".join(f"<topic>{_xml_escape(topic)}</topic>" for topic in topics)
+                    + "</subject>"
+                )
+        lines.append("  </mods>")
+    lines.append("</modsCollection>")
+    return "\n".join(lines) + "\n"
+
+
 # -- shared serialization ------------------------------------------------
 
 def _normalize_entry(item: object) -> dict[str, object]:
@@ -544,6 +1367,14 @@ def _load(src: str, source: Path) -> list[dict[str, object]]:
         return _parse_bibtex(_read_text(source))
     if src == "ris":
         return _parse_ris(_read_text(source))
+    if src == "csljson":
+        return _parse_csljson(_read_text(source))
+    if src == "nbib":
+        return _parse_nbib(_read_text(source))
+    if src == "endnote":
+        return _parse_endnote(_read_text(source))
+    if src == "mods":
+        return _parse_mods(_read_text(source))
     if src == "json":
         try:
             value = json.loads(_read_text(source))
@@ -560,6 +1391,14 @@ def _emit(entries: list[dict[str, object]], dst: str, target: Path) -> None:
         _write_text(target, _write_bibtex(entries))
     elif dst == "ris":
         _write_text(target, _write_ris(entries))
+    elif dst == "csljson":
+        _write_text(target, _write_csljson(entries))
+    elif dst == "nbib":
+        _write_text(target, _write_nbib(entries))
+    elif dst == "endnote":
+        _write_text(target, _write_endnote(entries))
+    elif dst == "mods":
+        _write_text(target, _write_mods(entries))
     elif dst == "json":
         _write_text(target, json.dumps(entries, ensure_ascii=False, indent=2) + "\n")
     elif dst in {"csv", "tsv"}:
@@ -604,5 +1443,30 @@ class RisConverter(Converter):
         _emit(entries, ctx.target_ext(target), target)
 
 
-for _converter in (BibConverter(), RisConverter()):
+_CITATION_NEW = frozenset({"csljson", "nbib", "endnote", "mods"})
+_CITATION_ALL = ("bib", "ris", "csljson", "nbib", "endnote", "mods", "json", "csv", "tsv")
+
+
+class CitationConverter(Converter):
+    name = "citation-convert"
+    sources = frozenset(_CITATION_ALL)
+    targets = frozenset(_CITATION_ALL)
+    cost = 3
+    note = (
+        "Convert CSL JSON, MEDLINE/NBIB, EndNote and MODS citations to/from "
+        "BibTeX, RIS, JSON, CSV and TSV"
+    )
+    pairs = frozenset(
+        (source, target)
+        for source in _CITATION_ALL
+        for target in _CITATION_ALL
+        if source != target and (source in _CITATION_NEW or target in _CITATION_NEW)
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        entries = _load(ctx.source_ext(source), source)
+        _emit(entries, ctx.target_ext(target), target)
+
+
+for _converter in (BibConverter(), RisConverter(), CitationConverter()):
     register(_converter)

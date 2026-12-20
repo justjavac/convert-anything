@@ -1,4 +1,4 @@
-"""Subtitle conversion across SRT, WebVTT, ASS/SSA, SBV, LRC, TTML, SubViewer and SAMI."""
+"""Subtitle conversion across SRT, WebVTT, ASS/SSA, SBV, LRC, TTML, SubViewer, SAMI, MPL2 and SCC."""
 
 from __future__ import annotations
 
@@ -347,6 +347,173 @@ def _write_ttml(cues: list[Cue]) -> str:
     return "\n".join(lines) + "\n"
 
 
+# -- MPL2 ----------------------------------------------------------------
+
+_MPL2_LINE = re.compile(r"^\[(\d+)\]\[(\d+)\]\s*(.*)$")
+
+
+def _parse_mpl2(text: str) -> list[Cue]:
+    cues: list[Cue] = []
+    for raw in text.replace("\r\n", "\n").splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        match = _MPL2_LINE.match(line)
+        if not match:
+            continue
+        start = int(match.group(1)) * 100
+        end = int(match.group(2)) * 100
+        body = match.group(3).replace("|", "\n").strip()
+        if body:
+            cues.append(Cue(start, end, body))
+    return cues
+
+
+def _write_mpl2(cues: list[Cue]) -> str:
+    lines = [
+        f"[{round(cue.start / 100)}][{round(cue.end / 100)}]{cue.text.replace(chr(10), '|')}"
+        for cue in cues
+        if cue.text.strip()
+    ]
+    if not lines:
+        raise ConversionFailed("no subtitle cues to write")
+    return "\n".join(lines) + "\n"
+
+
+# -- SCC (Scenarist Closed Caption, CEA-608) -----------------------------
+
+_CEA608_CHAR = {
+    0x2A: "\u00e1", 0x5C: "\u00e9", 0x5E: "\u00ed", 0x5F: "\u00f3",
+    0x60: "\u00fa", 0x7B: "\u00e7", 0x7C: "\u00f7", 0x7D: "\u00d1",
+    0x7E: "\u00f1", 0x7F: "\u2588",
+}
+_SCC_STAMP = re.compile(r"^(\d{1,2}):(\d{2}):(\d{2})[:;](\d{2})$")
+
+
+def _scc_millis(stamp: str) -> int:
+    match = _SCC_STAMP.match(stamp.strip())
+    if not match:
+        raise ConversionFailed(f"invalid SCC timecode: {stamp!r}")
+    hours, minutes, seconds, frames = (int(match.group(index)) for index in range(1, 5))
+    return ((hours * 3600 + minutes * 60 + seconds) * 1000) + round(frames * 1000 / 30)
+
+
+def _scc_stamp(value: int) -> str:
+    total_frames = round(max(0, value) * 30 / 1000)
+    frames = total_frames % 30
+    total_seconds = total_frames // 30
+    seconds = total_seconds % 60
+    minutes = (total_seconds // 60) % 60
+    hours = total_seconds // 3600
+    return f"{hours:02d}:{minutes:02d}:{seconds:02d}:{frames:02d}"
+
+
+def _parse_scc(text: str) -> list[Cue]:
+    cues: list[Cue] = []
+    memory: list[str] = [""]
+    displayed = ""
+    start: int | None = None
+    last_time = 0
+    previous_control: tuple[int, int] | None = None
+
+    def change(timestamp: int, value: str) -> None:
+        nonlocal displayed, start
+        value = value.strip()
+        if value == displayed:
+            return
+        if displayed and start is not None:
+            cues.append(Cue(start, max(timestamp, start + 1), displayed))
+        displayed = value
+        start = timestamp if value else None
+
+    for raw in text.replace("\r\n", "\n").splitlines():
+        line = raw.strip()
+        if not line or line.upper().startswith("SCENARIST_SCC"):
+            continue
+        parts = line.split(None, 1)
+        if len(parts) < 2:
+            continue
+        try:
+            timestamp = _scc_millis(parts[0])
+        except ConversionFailed:
+            continue
+        last_time = max(last_time, timestamp)
+        for word in parts[1].split():
+            if len(word) != 4 or not re.fullmatch(r"[0-9A-Fa-f]{4}", word):
+                continue
+            value = int(word, 16)
+            b1 = (value >> 8) & 0x7F
+            b2 = value & 0x7F
+            if b1 in (0x14, 0x15):
+                control = (b1, b2)
+                if control == previous_control:
+                    continue
+                previous_control = control
+                if b2 in (0x20, 0x2E):  # RCL / ENM
+                    memory = [""]
+                elif b2 == 0x2C:  # EDM (erase displayed memory)
+                    change(timestamp, "")
+                elif b2 == 0x2F:  # EOC (end of caption, swap buffers)
+                    change(timestamp, "\n".join(part for part in memory if part.strip()))
+                    memory = [""]
+                elif b2 == 0x2D:  # CR
+                    memory.append("")
+                elif b2 == 0x21 and memory and memory[-1]:  # BS
+                    memory[-1] = memory[-1][:-1]
+                continue
+            if b1 < 0x20:
+                # PAC / mid-row codes and other non-printing control pairs.
+                previous_control = None
+                continue
+            previous_control = None
+            chunk = "".join(
+                _CEA608_CHAR.get(byte, chr(byte))
+                for byte in (b1, b2)
+                if byte in _CEA608_CHAR or byte >= 0x20
+            )
+            if chunk:
+                if not memory:
+                    memory = [""]
+                memory[-1] += chunk
+    if displayed and start is not None:
+        cues.append(Cue(start, max(last_time + 2000, start + 1000), displayed))
+    return cues
+
+
+def _scc_parity(byte: int) -> int:
+    byte &= 0x7F
+    return byte | (0x80 if bin(byte).count("1") % 2 == 0 else 0)
+
+
+def _scc_word(b1: int, b2: int) -> str:
+    return f"{_scc_parity(b1):02x}{_scc_parity(b2):02x}"
+
+
+def _write_scc(cues: list[Cue]) -> str:
+    lines = ["Scenarist_SCC V1.0", ""]
+    for cue in cues:
+        text_value = re.sub(r"\s+", " ", cue.text.replace("\n", " ")).strip().upper()
+        if not text_value:
+            continue
+        words = [
+            _scc_word(0x14, 0x20), _scc_word(0x14, 0x20),
+            _scc_word(0x14, 0x2E), _scc_word(0x14, 0x2E),
+        ]
+        for index in range(0, len(text_value), 2):
+            chunk = text_value[index:index + 2]
+            b1 = ord(chunk[0]) if ord(chunk[0]) < 128 else 0x3F
+            b2 = ord(chunk[1]) if len(chunk) > 1 and ord(chunk[1]) < 128 else 0x20
+            words.append(_scc_word(b1, b2))
+        words += [_scc_word(0x14, 0x2F), _scc_word(0x14, 0x2F)]
+        lines.append(f"{_scc_stamp(cue.start)}\t{' '.join(words)}")
+        lines.append(
+            f"{_scc_stamp(cue.end)}\t{_scc_word(0x14, 0x2C)} {_scc_word(0x14, 0x2C)}"
+        )
+    if len(lines) <= 2:
+        raise ConversionFailed("no subtitle cues to write")
+    return "\n".join(lines) + "\n"
+
+
 def parse_subtitles(text: str, fmt: str = "srt") -> list[Cue]:
     fmt = fmt.lower().lstrip(".")
     if fmt in {"ass", "ssa"}:
@@ -355,6 +522,10 @@ def parse_subtitles(text: str, fmt: str = "srt") -> list[Cue]:
         return _parse_sbv(text)
     if fmt == "lrc":
         return _parse_lrc(text)
+    if fmt == "mpl2":
+        return _parse_mpl2(text)
+    if fmt == "scc":
+        return _parse_scc(text)
     if fmt == "ttml":
         return _parse_ttml(text)
     if fmt in {"sub", "subviewer"}:
@@ -454,13 +625,13 @@ def _write_smi(cues: list[Cue]) -> str:
 
 class SubtitleConverter(Converter):
     name = "subtitle-convert"
-    sources = frozenset({"srt", "vtt", "ass", "ssa", "sbv", "lrc", "ttml", "sub", "smi"})
+    sources = frozenset({"srt", "vtt", "ass", "ssa", "sbv", "lrc", "ttml", "sub", "smi", "mpl2", "scc"})
     targets = frozenset(
-        {"srt", "vtt", "ass", "ssa", "sbv", "lrc", "ttml", "sub", "smi", "txt", "md"}
+        {"srt", "vtt", "ass", "ssa", "sbv", "lrc", "ttml", "sub", "smi", "mpl2", "scc", "txt", "md"}
     )
     cost = 2
     note = (
-        "Convert between SRT, WebVTT, ASS/SSA, SBV, LRC, TTML, SubViewer and SAMI, "
+        "Convert between SRT, WebVTT, ASS/SSA, SBV, LRC, TTML, SubViewer, SAMI, MPL2 and SCC, "
         "or export plain cue text"
     )
 
@@ -493,6 +664,12 @@ class SubtitleConverter(Converter):
             return
         if suffix == "smi":
             target.write_text(_write_smi(cues), encoding="utf-8")
+            return
+        if suffix == "mpl2":
+            target.write_text(_write_mpl2(cues), encoding="utf-8")
+            return
+        if suffix == "scc":
+            target.write_text(_write_scc(cues), encoding="utf-8")
             return
         vtt = suffix == "vtt"
         lines = ["WEBVTT", ""] if vtt else []

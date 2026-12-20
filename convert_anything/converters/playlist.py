@@ -13,6 +13,7 @@ import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any
+from xml.sax.saxutils import escape as _xml_escape, quoteattr as _xml_quoteattr
 
 from ..errors import ConversionFailed
 from .base import Converter, ConvertContext, register
@@ -659,5 +660,212 @@ class CueConverter(Converter):
             _write_text(target, _delimited(_cue_rows(document), "\t" if dst == "tsv" else ","))
 
 
-for _converter in (M3uConverter(), PlsConverter(), XspfConverter(), CueConverter()):
+# -- ASX -----------------------------------------------------------------
+
+def _playlist_local(tag: str) -> str:
+    return tag.rsplit("}", 1)[-1].lower()
+
+
+def _asx_duration(value: str) -> int | float | None:
+    text = value.strip()
+    if not text:
+        return None
+    if text.lower().startswith("value:"):
+        text = text[6:].strip()
+    if ":" in text:
+        parts = text.split(":")
+        try:
+            numbers = [float(part) for part in parts]
+        except ValueError as exc:
+            raise ConversionFailed(f"invalid ASX duration: {value!r}") from exc
+        if len(numbers) == 3:
+            seconds = numbers[0] * 3600 + numbers[1] * 60 + numbers[2]
+        elif len(numbers) == 2:
+            seconds = numbers[0] * 60 + numbers[1]
+        else:
+            raise ConversionFailed(f"invalid ASX duration: {value!r}")
+    else:
+        try:
+            seconds = float(text)
+        except ValueError as exc:
+            raise ConversionFailed(f"invalid ASX duration: {value!r}") from exc
+    return int(seconds) if seconds.is_integer() else round(seconds, 3)
+
+
+def _parse_asx(text: str) -> list[dict[str, object]]:
+    try:
+        root = ET.fromstring(text)
+    except ET.ParseError as exc:
+        raise ConversionFailed(f"invalid ASX XML: {exc}") from exc
+    if _playlist_local(root.tag) != "asx":
+        raise ConversionFailed("ASX root element must be <asx>")
+    entries: list[dict[str, object]] = []
+    for element in root.iter():
+        if _playlist_local(element.tag) != "entry":
+            continue
+        title = ""
+        path = ""
+        duration: int | float | None = None
+        for child in list(element):
+            tag = _playlist_local(child.tag)
+            if tag == "title":
+                title = (child.text or "").strip()
+            elif tag == "ref":
+                path = (child.get("href") or "").strip() or path
+            elif tag == "entryref":
+                path = path or (child.get("href") or "").strip()
+            elif tag == "duration":
+                raw = (child.text or "").strip() or (child.get("value") or "").strip()
+                duration = _asx_duration(raw)
+        if not path:
+            raise ConversionFailed("ASX entry requires a <ref href>")
+        entries.append({"duration": duration, "title": title, "path": path})
+        if len(entries) > _MAX_ENTRIES:
+            raise ConversionFailed("playlist entry limit exceeded")
+    if not entries:
+        raise ConversionFailed("ASX playlist has no entries")
+    return entries
+
+
+def _write_asx(entries: list[dict[str, object]]) -> str:
+    lines = [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        '<asx version="3.0">',
+        "  <title>convert-anything</title>",
+    ]
+    for entry in entries:
+        lines.append("  <entry>")
+        if entry.get("title"):
+            lines.append(f"    <title>{_xml_escape(_stringify(entry['title']))}</title>")
+        lines.append(f"    <ref href={_xml_quoteattr(_stringify(entry['path']))}/>")
+        duration = entry.get("duration")
+        if duration not in (None, ""):
+            seconds = float(duration)  # type: ignore[arg-type]
+            hours = int(seconds // 3600)
+            minutes = int((seconds % 3600) // 60)
+            remaining = seconds - hours * 3600 - minutes * 60
+            lines.append(f'    <duration value="{hours:02d}:{minutes:02d}:{remaining:06.3f}"/>')
+        lines.append("  </entry>")
+    lines.append("</asx>")
+    return "\n".join(lines) + "\n"
+
+
+class AsxConverter(Converter):
+    name = "asx-convert"
+    sources = frozenset({"asx", "json", "csv", "tsv"})
+    targets = frozenset({"asx", "json", "csv", "tsv"})
+    cost = 3
+    note = "Convert ASX XML playlists to/from JSON, CSV and TSV"
+    pairs = frozenset(
+        (source, target)
+        for source in ("asx", "json", "csv", "tsv")
+        for target in ("asx", "json", "csv", "tsv")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "asx":
+            entries = _parse_asx(_read_text(source))
+        elif src == "json":
+            try:
+                entries = _entries_from_value(json.loads(_read_text(source)))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            entries = _entries_from_value(
+                _from_delimited(_read_text(source), "\t" if src == "tsv" else ",")
+            )
+        if dst == "asx":
+            _write_text(target, _write_asx(entries))
+        elif dst == "json":
+            _write_text(target, json.dumps(entries, ensure_ascii=False, indent=2) + "\n")
+        else:
+            _write_text(target, _delimited(entries, "\t" if dst == "tsv" else ","))
+
+
+# -- WPL -----------------------------------------------------------------
+
+def _parse_wpl(text: str) -> list[dict[str, object]]:
+    try:
+        root = ET.fromstring(text)
+    except ET.ParseError as exc:
+        raise ConversionFailed(f"invalid WPL XML: {exc}") from exc
+    if _playlist_local(root.tag) != "wpl":
+        raise ConversionFailed("WPL root element must be <wpl>")
+    entries: list[dict[str, object]] = []
+    for element in root.iter():
+        if _playlist_local(element.tag) != "media":
+            continue
+        path = (element.get("src") or element.get("href") or "").strip()
+        if not path:
+            continue
+        title = (element.get("title") or "").strip()
+        raw_duration = element.get("duration")
+        duration = _duration(raw_duration) if raw_duration not in (None, "") else None
+        entries.append({"duration": duration, "title": title, "path": path})
+        if len(entries) > _MAX_ENTRIES:
+            raise ConversionFailed("playlist entry limit exceeded")
+    if not entries:
+        raise ConversionFailed("WPL playlist has no media entries")
+    return entries
+
+
+def _write_wpl(entries: list[dict[str, object]]) -> str:
+    lines = [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        '<wpl version="1.0">',
+        "  <head><title>convert-anything</title></head>",
+        "  <body>",
+        "    <seq>",
+    ]
+    for entry in entries:
+        attrs = [f"src={_xml_quoteattr(_stringify(entry['path']))}"]
+        if entry.get("title"):
+            attrs.append(f"title={_xml_quoteattr(_stringify(entry['title']))}")
+        if entry.get("duration") not in (None, ""):
+            attrs.append(f"duration={_xml_quoteattr(_stringify(entry['duration']))}")
+        lines.append("      <media " + " ".join(attrs) + "/>")
+    lines += ["    </seq>", "  </body>", "</wpl>"]
+    return "\n".join(lines) + "\n"
+
+
+class WplConverter(Converter):
+    name = "wpl-convert"
+    sources = frozenset({"wpl", "json", "csv", "tsv"})
+    targets = frozenset({"wpl", "json", "csv", "tsv"})
+    cost = 3
+    note = "Convert Windows Media Player WPL playlists to/from JSON, CSV and TSV"
+    pairs = frozenset(
+        (source, target)
+        for source in ("wpl", "json", "csv", "tsv")
+        for target in ("wpl", "json", "csv", "tsv")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "wpl":
+            entries = _parse_wpl(_read_text(source))
+        elif src == "json":
+            try:
+                entries = _entries_from_value(json.loads(_read_text(source)))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            entries = _entries_from_value(
+                _from_delimited(_read_text(source), "\t" if src == "tsv" else ",")
+            )
+        if dst == "wpl":
+            _write_text(target, _write_wpl(entries))
+        elif dst == "json":
+            _write_text(target, json.dumps(entries, ensure_ascii=False, indent=2) + "\n")
+        else:
+            _write_text(target, _delimited(entries, "\t" if dst == "tsv" else ","))
+
+
+for _converter in (
+    M3uConverter(), PlsConverter(), XspfConverter(), CueConverter(),
+    AsxConverter(), WplConverter(),
+):
     register(_converter)

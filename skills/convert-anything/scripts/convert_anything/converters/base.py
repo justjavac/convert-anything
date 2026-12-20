@@ -174,9 +174,9 @@ def ensure_loaded() -> None:
         return
     from . import (  # noqa: F401
         archive, bio, chemistry, citation, crypto, devconfig, document,
-        ffmpeg_media, finance, games, geoweb, image, markup, mesh3d, mlformats,
-        office, ops, playlist, scenario, serialization, software, special,
-        subtitle, sysconf, telemetry, text, vcs, webarchive,
+        ebook, ffmpeg_media, finance, font, games, geoweb, image, markup,
+        mesh3d, mlformats, office, ops, playlist, scenario, serialization,
+        software, special, subtitle, sysconf, telemetry, text, vcs, webarchive,
     )
 
     _MODULES_LOADED = True

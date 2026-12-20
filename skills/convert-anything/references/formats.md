@@ -1,8 +1,8 @@
 # Supported formats and options
 
-The routing graph uses 266 canonical output formats and 176 registered converters,
-exposing 5,027 direct conversion pairs and 68,677 routable format pairs.
-Recognition accepts 1,367 input names: real extensions, codec names, container
+The routing graph uses 286 canonical output formats and 188 registered converters,
+exposing 5,387 direct conversion pairs and 79,557 routable format pairs.
+Recognition accepts 1,409 input names: real extensions, codec names, container
 names and aliases from `alias_data.py`. Every alias is normalized to a canonical
 format before routing, and a canonical name always wins over an alias, so
 `docm`, `avif` or `mka` are never rewritten into another format.
@@ -16,24 +16,25 @@ format before routing, and a canonical name always wins over an alias, so
 | audio | `mp3` `wav` `flac` `aac` `m4a` `m4b` `ogg` `opus` `wma` `aiff` `ac3` `eac3` `caf` `amr` `wv` `mka` `tta` |
 | video | `mp4` `mkv` `webm` `avi` `mov` `flv` `wmv` `m4v` `ts` `m2ts` `ogv` `3gp` `vob` `asf` `f4v` |
 | archive | `zip` `tar` `tar.gz` `tar.bz2` `tar.xz` `7z` `gz` `bz2` `xz` `zst` `br` plus directories (`dir`) |
-| document | `docx` `docm` `dotx` `dotm` `xlsx` `xlsm` `xltx` `xltm` `xlam` `pptx` `pptm` `potx` `potm` `ppsx` `ppsm` `odt` `ods` `odp` `fodt` `fods` `fodp` `wordml` `spreadsheetml` `xps` `ofd` `sylk` `dif` `dbf` `gnumeric` `vsdx` `drawio` `msg` `epub` `rtf` `ipynb` `fb2` `sqlite` `eml` `mbox` `ics` `vcf` |
-| subtitle | `srt` `vtt` `ass` `ssa` `sbv` `lrc` `ttml` `sub` `smi` |
+| document | `docx` `docm` `dotx` `dotm` `xlsx` `xlsm` `xltx` `xltm` `xlam` `pptx` `pptm` `potx` `potm` `ppsx` `ppsm` `odt` `ods` `odp` `fodt` `fods` `fodp` `wordml` `spreadsheetml` `xps` `ofd` `sylk` `dif` `dbf` `gnumeric` `vsdx` `drawio` `msg` `epub` `rtf` `ipynb` `fb2` `sqlite` `eml` `mbox` `ics` `vcf` `mobi` `azw3` `emlx` `abw` |
+| subtitle | `srt` `vtt` `ass` `ssa` `sbv` `lrc` `ttml` `sub` `smi` `scc` `mpl2` |
 | geospatial | `gpx` `kml` `geojson` `wkt` `osm` `tcx` `nmea` |
 | structured | `rss` `atom` `sitemap` `opml` `har` `junit` `dot` `dotenv` `mermaid` `qif` `ofx` `patch` `mt940` `ledger` `camt` `beancount` `fix` `po` `spdx` `gedcom` `debcontrol` |
-| bio | `fasta` `fastq` `bed` `gff` `gtf` `genbank` `pdb` `sam` `newick` `clustal` `stockholm` `phylip` `wig` `nexus` `mmcif` |
+| bio | `fasta` `fastq` `bed` `gff` `gtf` `genbank` `pdb` `sam` `newick` `clustal` `stockholm` `phylip` `wig` `nexus` `mmcif` `paf` `gfa` `embl` |
 | markup | `rst` `org` `adoc` `mediawiki` `tex` `bbcode` `man` `textile` `creole` `pod` `rdoc` |
 | ops | `syslog` `accesslog` `hosts` `errorlog` `w3clog` `netflow` `nmap` `zeek` `snort` |
 | ml | `arff` `libsvm` `npy` |
 | mesh | `obj` `stl` `ply` `off` `gcode` |
-| citation | `bib` `ris` |
-| serialization | `cbor` `msgpack` `bson` `pbtxt` `sexp` `bencode` `edn` `gml` `ntriples` |
+| citation | `bib` `ris` `csljson` `nbib` `endnote` `mods` |
+| serialization | `cbor` `msgpack` `bson` `pbtxt` `sexp` `bencode` `edn` `gml` `ntriples` `nquads` `turtle` |
 | config | `crontab` `fstab` `ldif` `desktop` `systemd` `sshconfig` `dns` `reg` `xresources` `dockerfile` `pkgconfig` `wireguard` `robots` `hcl` `nginx` `apacheconf` `gitconfig` `makefile` `netrc` `resolv` `sysctl` |
 | telemetry | `prometheus` `pcap` `logfmt` `influx` `statsd` `graphite` `cef` `ltsv` `pcapng` `leef` |
 | chemistry | `sdf` `xyz` `mol2` `cml` `smiles` |
 | games | `pgn` `sgf` |
 | webarchive | `mhtml` `warc` |
 | crypto | `pem` `der` `jwt` `sshpubkey` `knownhosts` |
-| playlist | `m3u` `pls` `xspf` `cue` |
+| playlist | `m3u` `pls` `xspf` `cue` `asx` `wpl` |
+| font | `ttf` `otf` `woff` |
 
 Aliases: `jpeg → jpg`, `tif → tiff`, `htm → html`, `yml → yaml`, `tgz → tar.gz`,
 `tbz2 → tar.bz2`, `txz → tar.xz`, `aif → aiff`, `latex → tex`,
@@ -51,7 +52,12 @@ Aliases: `jpeg → jpg`, `tif → tiff`, `htm → html`, `yml → yaml`, `tgz �
 `flatodt → fodt`, `flatods → fods`, `flatodp → fodp`,
 `word2003xml → wordml`, `excel2003xml → spreadsheetml`,
 `oxps → xps`, `slk → sylk`, `dbase → dbf`, `gnm → gnumeric`,
-`dio → drawio`, `outlook → msg`.
+`dio → drawio`, `outlook → msg`, `mobipocket → mobi`, `kf8 → azw3`,
+`applemail → emlx`, `abiword → abw`, `csl → csljson`, `medline → nbib`,
+`enw → endnote`, `modsxml → mods`, `truetype → ttf`, `opentype → otf`,
+`webfont → woff`, `pairwise → paf`, `gfa1 → gfa`, `emblflatfile → embl`,
+`nq → nquads`, `ttl → turtle`, `asxplaylist → asx`, `wplplaylist → wpl`,
+`scenarist → scc`, `mpl2subtitle → mpl2`.
 Office/ODF/EPUB names
 (`docx`, `xlsx`, `pptx`, `odt`, `ods`, `odp`, `epub`) are read as text/table
 containers, not rendered documents; macro-enabled, template and slideshow
@@ -59,7 +65,8 @@ variants (`docm`, `dotx`, `dotm`, `xlsm`, `xltx`, `xltm`, `xlam`, `pptm`,
 `potx`, `potm`, `ppsx`, `ppsm`) use the same readers. Flat ODF (FODT/FODS/
 FODP), Word 2003 WordprocessingML, Excel 2003 SpreadsheetML, XPS, OFD,
 SYLK, DIF, dBASE DBF, Gnumeric, Visio VSDX, draw.io and Outlook MSG are also
-document sources. RTF, Jupyter notebooks and FB2 are read as well. `.mts` is treated as text
+document sources. RTF, Jupyter notebooks and FB2 are read as well. MOBI/AZW3 e-books,
+Apple Mail EMLX messages and AbiWord ABW documents are extracted as text/JSON. `.mts` is treated as text
 (the TypeScript module extension); pass `--from ts` or `--from m2ts` for AVCHD
 footage with that suffix. Formats are detected from the extension first and
 magic bytes second; an explicit `--from` always wins.
@@ -91,7 +98,7 @@ magic bytes second; an explicit `--from` always wins.
 | image-to-ascii | image → text | Pillow |
 | svg-rasterize | SVG → raster | resvg-py or CairoSVG (optional) |
 | ocr-image-to-text | image → text | Tesseract (optional) |
-| subtitle-convert | SRT/VTT/ASS/SSA/SBV/LRC/TTML/SubViewer/SAMI ↔ each other, txt, md | Python standard library |
+| subtitle-convert | SRT/VTT/ASS/SSA/SBV/LRC/TTML/SubViewer/SAMI/MPL2/SCC ↔ each other, txt, md | Python standard library |
 | plist-convert | plist ↔ json/yaml | plistlib |
 | properties-convert | properties ↔ json/yaml/ini | Python standard library |
 | ics-convert | iCalendar VEVENT ↔ json/csv/md | Python standard library |
@@ -239,6 +246,18 @@ magic bytes second; an explicit `--from` always wins.
 | vsdx-export | Visio VSDX drawings → JSON/text/Markdown | Python standard library |
 | drawio-convert | draw.io diagrams ↔ JSON/text/Markdown | Python standard library |
 | msg-text | Outlook MSG messages → JSON/text/Markdown | Python standard library |
+| mobi-text | MOBI/AZW3 e-books → txt/md/json | Python standard library |
+| emlx-text | Apple Mail EMLX messages → txt/md/json | Python standard library |
+| abw-text | AbiWord ABW documents → txt/md/json | Python standard library |
+| font-convert | TTF/OTF ↔ WOFF; TTF/OTF/WOFF → txt/md/json metadata | Python standard library |
+| citation-convert | CSL JSON/MEDLINE NBIB/EndNote/MODS ↔ BibTeX/RIS/JSON/CSV/TSV | Python standard library |
+| paf-convert | PAF alignments ↔ JSON/CSV/TSV | Python standard library |
+| gfa-convert | GFA graphs ↔ JSON/CSV/TSV; GFA → FASTA | Python standard library |
+| embl-convert | EMBL records ↔ FASTA/JSON/CSV/TSV | Python standard library |
+| nquads-convert | N-Quads ↔ N-Triples/JSON/CSV/TSV | Python standard library |
+| turtle-convert | Turtle ↔ N-Triples/JSON/CSV/TSV | Python standard library |
+| asx-convert | ASX playlists ↔ JSON/CSV/TSV | xml.etree |
+| wpl-convert | WPL playlists ↔ JSON/CSV/TSV | xml.etree |
 
 ## Common routes
 
@@ -252,6 +271,8 @@ magic bytes second; an explicit `--from` always wins.
   calendar, contact and GPS data extraction.
 - `sqlite → json/csv` (`-o table=NAME` to pick a table): database export.
 - `eml → json/md`, `mbox → json/csv/txt`: mailbox extraction.
+- `mobi/azw3 → txt/md/json`, `emlx → txt/md/json`, `abw → txt/md/json`:
+  e-book, Apple Mail and AbiWord extraction with metadata.
 - `kml → geojson`, `geojson → wkt`, `wkt → csv`: map geometry exchange.
 - `rss → md`, `atom → csv`, `sitemap.xml → json`: feed and site-index extraction.
   A generic `.xml` suffix is refined from content when it contains a sitemap,
@@ -260,6 +281,8 @@ magic bytes second; an explicit `--from` always wins.
 - `dot → json → dot`, `dotenv ↔ json/yaml/ini`: graph and configuration exchange.
 - `fasta ↔ json/csv`, `fastq ↔ json/tsv`, `genbank → fasta`: sequence records;
   `bed ↔ gff` converts between BED 0-based intervals and GFF 1-based features.
+- `paf ↔ json/csv/tsv`, `gfa → fasta/json`, `embl ↔ fasta/json`: alignment
+  records, assembly graphs and EMBL flat files.
 - `qif ↔ ofx/json/csv`, `ofx ↔ json/csv`: personal-finance transaction exchange.
 - `mermaid ↔ dot` keeps the flowchart direction (`rankdir`/`flowchart LR`).
 - `rst ↔ md ↔ org`: structural markup conversion (headings, emphasis, code).
@@ -268,6 +291,8 @@ magic bytes second; an explicit `--from` always wins.
 - `obj → ply/off/stl`, `stl → obj`, `mesh → json/csv`: 3D mesh round-trip.
 - `patch → json/csv`, `json → patch`: unified diff inspection and rebuild.
 - `bib ↔ ris/json/csv`, `ris ↔ json/csv`: bibliography exchange.
+- `csljson ↔ bib/ris`, `nbib ↔ bib/csljson`, `endnote ↔ bib/ris`,
+  `mods ↔ bib/csljson`: CSL JSON, MEDLINE, EndNote and MODS references.
 - `cbor ↔ json`, `msgpack ↔ json`, `bson ↔ json`: binary serialization payloads.
 - `pdb → json/csv`, `sam → json/csv`, `newick ↔ json`: protein structures,
   alignments and phylogenetic trees.
@@ -307,6 +332,8 @@ magic bytes second; an explicit `--from` always wins.
 - `textile ↔ md`, `creole ↔ md`, `pod → md/txt`: additional lightweight markup.
 - `m3u ↔ json/csv`, `pls ↔ json/csv`, `m3u → json → pls`: playlists;
   `xspf ↔ json/csv`, `cue ↔ json/csv`: XSPF playlists and CUE sheets.
+- `asx ↔ json/csv`, `wpl ↔ json/csv`, `asx/wpl → json → m3u`: Windows
+  Media playlists and playlist conversion.
 - `errorlog ↔ json/csv`, `w3clog ↔ json/csv`, `netflow → json/csv`,
   `nmap ↔ json`: Apache/Nginx error logs, W3C extended logs, NetFlow v5
   exports and nmap scans.
@@ -334,6 +361,10 @@ magic bytes second; an explicit `--from` always wins.
   alignments, mmCIF/PDBx structures and SMILES molecules.
 - `edn ↔ json`, `gml ↔ json`, `ntriples ↔ json/csv`: EDN data, GML graphs
   and RDF N-Triples.
+- `nquads ↔ ntriples/json/csv`, `turtle ↔ ntriples/json/csv`,
+  `ntriples → nquads/turtle`: RDF datasets and Turtle documents.
+- `ttf/otf ↔ woff`, `ttf/otf/woff → txt/md/json`: web-font repackaging and
+  font metadata.
 - `fodt/fods/fodp → txt/md/json/csv/tsv`, `wordml → md/json`,
   `spreadsheetml → csv/tsv/json`: flat ODF and Office 2003 XML extraction.
 - `xps → txt/md/json`, `ofd → txt/md/json`, `vsdx → json/txt/md`:
@@ -373,6 +404,8 @@ wrap or parse the text explicitly instead.
 - `srt → vtt → srt`: subtitle round-trip without timing loss.
 - `srt ↔ ass ↔ ssa ↔ sbv ↔ lrc`: subtitle format conversion; LRC has no end
   time, so timed outputs use the next cue start or a 3-second fallback.
+- `mpl2 ↔ srt/vtt`, `scc ↔ srt/vtt`: MPL2 and CEA-608 (Scenarist SCC)
+  captions.
 - `png → tga / ppm / pgm / pbm`: lossless raster formats.
 - `wav → ac3 / eac3 / m4b / caf / amr / wv / mka / tta`: additional audio formats.
 - `mp4 → m4v / ts / m2ts / ogv / 3gp / vob / asf / f4v`: additional video containers.
@@ -452,6 +485,10 @@ by converters that do not use them.
   extraction keeps headers and the first plain-text (or stripped HTML) body.
 - SubViewer and SAMI cues use the next cue start (or a 3-second fallback) when
   the source has no explicit end time; SAMI `&nbsp;` markers close a cue.
+  MPL2 uses 0.1-second ticks and `|` as a line break; SCC/CEA-608 decoding
+  handles RCL/ENM/EDM/EOC/CR/BS control pairs and the basic character set,
+  ignoring positioning/PAC codes; SCC output is uppercase and uses
+  RCL/ENM/EOC/EDM pairs.
 - KML/GeoJSON conversion normalizes geometries to their first coordinate;
   KML output always emits a Point for each row. Arc attributes, styles and
   non-Point GeoJSON geometries are not round-tripped losslessly.
@@ -486,7 +523,12 @@ by converters that do not use them.
   (`index`, `new file`, `diff`) are dropped. Round-trip preserves the hunks.
 - BibTeX and RIS share a `type`/`key`/`fields` entry model; comments, `@string`
   macros and non-standard fields are normalized or dropped, and RIS records have
-  no citation key so a key is generated when writing BibTeX. Binary codecs map
+  no citation key so a key is generated when writing BibTeX. CSL JSON,
+  MEDLINE/NBIB, EndNote and MODS use the same entry model: MODS keeps title,
+  names, genre, dates, identifiers, host container, abstract and subjects;
+  NBIB keeps PMID, title, authors, journal, date, volume/issue/pages, DOI,
+  abstract, language and MeSH terms; EndNote keeps `%0`–`%X` fields.
+  Binary codecs map
   byte strings through `{"$bytes": "<base64>"}` in JSON; non-string map keys
   become strings, and BSON datetime/decimal128 values are reduced to integers or
   rejected.
@@ -584,7 +626,9 @@ by converters that do not use them.
   XSPF keeps playlist title and track location/title/duration/creator (CSV drops
   the playlist title); CUE keeps album metadata, file name/type and track
   number/title/performer/INDEX 00/01, while REM lines other than GENRE are
-  dropped.
+  dropped. ASX and WPL keep playlist title, entry title, path and duration;
+  ASX durations use `hh:mm:ss.mmm`, and WPL reads `<media>` entries with
+  Windows paths preserved verbatim.
 - X resources, Dockerfiles, pkg-config files, WireGuard configs, error logs,
   W3C extended logs, NetFlow v5 exports, nmap XML, NumPy `.npy`, WIG, PHYLIP,
   CML, S-expressions, bencode, JWT, RDoc, SPDX, gettext PO and GEDCOM are
@@ -619,7 +663,24 @@ by converters that do not use them.
   does not parse chemistry; EDN maps sets to `{"$set": [...]}` and tagged
   values to `{"$tag": ..., "value": ...}`; GML requires a `graph` block and
   maps repeated keys to lists; N-Triples handles IRIs, blank nodes and
-  literals with language tags or datatypes (no Turtle prefixes).
+  literals with language tags or datatypes; N-Quads adds an optional graph
+  term; Turtle parsing supports `@prefix`/`@base`, `a`, `;`/`,` lists,
+  blank-node `[...]` and typed/language literals, while Turtle output uses the
+  N-Triples subset (no prefixes).
+- MOBI/AZW3 reading supports uncompressed and PalmDOC text records only
+  (encrypted books are rejected); HTML markup is stripped and DRM-protected
+  files are not supported. EMLX keeps headers, plain-text/HTML body and
+  attachment names/sizes, not attachment payloads. ABW extraction collects
+  `<p>`/`<h>` paragraphs, optionally from gzip-compressed files; tables,
+  images and styles are dropped.
+- WOFF conversion supports WOFF 1.0 only; TTF/OTF tables are repackaged
+  without editing glyph outlines, and metadata comes from the `name`, `head`,
+  `maxp` and `OS/2` tables. WOFF files with CFF outlines must be converted to
+  OTF and TrueType-outline files to TTF.
+- PAF keeps the 12 mandatory columns plus optional tags; GFA reads H/S/L/P/C
+  lines and writes H/S/L/P lines (C lines are dropped on output); EMBL keeps
+  ID, description, organism and sequence, dropping feature tables and
+  references.
 - Office variants reuse the OOXML readers: DOTM/XLTM/XLAM/POTM/PPSX/PPSM are
   distinguished by `[Content_Types].xml` (falling back to package markers).
   Flat ODF, WordprocessingML and SpreadsheetML extraction reads text and
