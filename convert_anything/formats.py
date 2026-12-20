@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import gzip
 import json
 import re
 import zipfile
@@ -49,9 +50,11 @@ GROUPS: dict[str, set[str]] = {
         "xz", "zst", "br",
     },
     "document": {
-        "docx", "docm", "dotx", "xlsx", "xlsm", "xltx", "pptx", "pptm",
-        "potx", "odt", "ods", "odp", "epub", "rtf", "ipynb", "fb2",
-        "sqlite", "eml", "mbox", "ics", "vcf",
+        "docx", "docm", "dotx", "dotm", "xlsx", "xlsm", "xltx", "xltm", "xlam",
+        "pptx", "pptm", "potx", "potm", "ppsx", "ppsm", "odt", "ods", "odp",
+        "fodt", "fods", "fodp", "wordml", "spreadsheetml", "xps", "ofd",
+        "sylk", "dif", "dbf", "gnumeric", "vsdx", "drawio", "msg",
+        "epub", "rtf", "ipynb", "fb2", "sqlite", "eml", "mbox", "ics", "vcf",
     },
     "subtitle": {"srt", "vtt", "ass", "ssa", "sbv", "lrc", "ttml", "sub", "smi"},
     "structured": {
@@ -92,8 +95,9 @@ ENGINE_BY_GROUP: dict[str, str] = {
     "video": "ffmpeg",
     "archive": "Python standard library / zstandard / brotli / py7zr",
     "document": (
-        "Python standard library (OOXML / ODF / EPUB / RTF / notebook / "
-        "sqlite3 / email / mailbox)"
+        "Python standard library (OOXML / ODF / flat ODF / WordprocessingML / "
+        "SpreadsheetML / XPS / OFD / SYLK / DIF / DBF / Gnumeric / Visio / "
+        "draw.io / Outlook MSG / EPUB / RTF / notebook / sqlite3 / email / mailbox)"
     ),
     "subtitle": "Python standard library",
     "geospatial": "Python standard library (xml.etree / json)",
@@ -213,6 +217,23 @@ _OOXML_MARKERS = (
     ("xl/workbook.xml", "xlsx"),
     ("ppt/presentation.xml", "pptx"),
 )
+_OOXML_CONTENT_TYPES = (
+    ("application/vnd.ms-word.document.macroEnabled.main+xml", "docm"),
+    ("application/vnd.ms-word.template.macroEnabledTemplate.main+xml", "dotm"),
+    ("application/vnd.openxmlformats-officedocument.wordprocessingml.template.main+xml", "dotx"),
+    ("application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml", "docx"),
+    ("application/vnd.ms-excel.sheet.macroEnabled.main+xml", "xlsm"),
+    ("application/vnd.ms-excel.template.macroEnabled.main+xml", "xltm"),
+    ("application/vnd.ms-excel.addin.macroEnabled.main+xml", "xlam"),
+    ("application/vnd.openxmlformats-officedocument.spreadsheetml.template.main+xml", "xltx"),
+    ("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml", "xlsx"),
+    ("application/vnd.ms-powerpoint.slideshow.macroEnabled.main+xml", "ppsm"),
+    ("application/vnd.ms-powerpoint.presentation.macroEnabled.main+xml", "pptm"),
+    ("application/vnd.ms-powerpoint.template.macroEnabled.main+xml", "potm"),
+    ("application/vnd.openxmlformats-officedocument.presentationml.slideshow.main+xml", "ppsx"),
+    ("application/vnd.openxmlformats-officedocument.presentationml.template.main+xml", "potx"),
+    ("application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml", "pptx"),
+)
 _CONTAINER_MIMES = (
     ("application/epub+zip", "epub"),
     ("opendocument.text", "odt"),
@@ -222,13 +243,30 @@ _CONTAINER_MIMES = (
 
 
 def _sniff_zip_container(path: str | Path) -> str:
-    """Distinguish OOXML / ODF / EPUB packages from a plain ZIP archive."""
+    """Distinguish OOXML / ODF / EPUB / XPS / OFD / Visio packages from ZIP."""
     try:
         with zipfile.ZipFile(path) as archive:
             names = set(archive.namelist())
+            if "[Content_Types].xml" in names:
+                try:
+                    content_types = archive.read("[Content_Types].xml")[:65536].decode(
+                        "latin-1", errors="replace"
+                    )
+                except (KeyError, ValueError, RuntimeError):
+                    content_types = ""
+                for token, fmt in _OOXML_CONTENT_TYPES:
+                    if token in content_types:
+                        return fmt
             for marker, fmt in _OOXML_MARKERS:
                 if marker in names:
                     return fmt
+            lowered = {name.lower() for name in names}
+            if "ofd.xml" in lowered:
+                return "ofd"
+            if any(name.startswith("visio/") for name in lowered):
+                return "vsdx"
+            if any(name.endswith(".fdseq") for name in lowered):
+                return "xps"
             if "mimetype" in names:
                 mime = archive.read("mimetype")[:256].decode("ascii", "replace")
                 for token, fmt in _CONTAINER_MIMES:
@@ -239,11 +277,58 @@ def _sniff_zip_container(path: str | Path) -> str:
     return "zip"
 
 
+def _sniff_cfb(path: str | Path) -> str | None:
+    """Identify Outlook MSG among OLE compound files by its stream names."""
+    try:
+        with open(path, "rb") as handle:
+            raw = handle.read(512)
+            if len(raw) < 512:
+                return None
+            sector_size = 1 << int.from_bytes(raw[30:32], "little")
+            dir_start = int.from_bytes(raw[48:52], "little")
+            if sector_size not in (512, 4096) or dir_start >= 0xFFFFFFFA:
+                return None
+            num_fat = int.from_bytes(raw[44:48], "little")
+            difat = [int.from_bytes(raw[76 + 4 * i:80 + 4 * i], "little") for i in range(109)]
+            fat_sectors = [item for item in difat if item < 0xFFFFFFFA][:max(1, min(num_fat, 16))]
+            fat: list[int] = []
+            for item in fat_sectors:
+                handle.seek((item + 1) * sector_size)
+                chunk = handle.read(sector_size)
+                fat.extend(
+                    int.from_bytes(chunk[4 * i:4 * i + 4], "little")
+                    for i in range(len(chunk) // 4)
+                )
+            sector = dir_start
+            seen: set[int] = set()
+            directory = b""
+            while sector < 0xFFFFFFFA and sector not in seen and len(seen) < 64:
+                seen.add(sector)
+                handle.seek((sector + 1) * sector_size)
+                chunk = handle.read(sector_size)
+                if not chunk:
+                    break
+                directory += chunk
+                if len(directory) > 65536:
+                    break
+                if sector < len(fat):
+                    sector = fat[sector]
+                else:
+                    break
+    except OSError:
+        return None
+    if "__properties_version1.0".encode("utf-16-le") in directory:
+        return "msg"
+    if "__substg1.0_".encode("utf-16-le") in directory:
+        return "msg"
+    return None
+
+
 def sniff(path: str | Path) -> str | None:
     """Guess a format from magic bytes. Returns None when unknown."""
     try:
         with open(path, "rb") as handle:
-            head = handle.read(512)
+            head = handle.read(4096)
     except OSError:
         return None
     for magic, candidate in _MAGIC:
@@ -251,6 +336,15 @@ def sniff(path: str | Path) -> str | None:
             continue
         if candidate == "zip":
             return _sniff_zip_container(path)
+        if candidate == "gz":
+            try:
+                with gzip.open(path, "rb") as handle:
+                    probe = handle.read(512).lower()
+            except (OSError, EOFError, ValueError):
+                return "gz"
+            if b"<gnumeric" in probe or b"gnumeric.org" in probe:
+                return "gnumeric"
+            return "gz"
         if candidate == "wav":
             form = head[8:12]
             if form == b"WAVE":
@@ -261,6 +355,25 @@ def sniff(path: str | Path) -> str | None:
                 return "webp"
             return None
         return candidate
+    # OLE compound files: identify Outlook MSG by its property streams.
+    if head.startswith(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"):
+        return _sniff_cfb(path)
+    # dBASE tables: version byte, header length and the 0x0D descriptor terminator.
+    if len(head) >= 32 and head[0] in {
+        0x02, 0x03, 0x04, 0x05, 0x30, 0x31, 0x32, 0x43, 0x63,
+        0x83, 0x8B, 0x8E, 0xCB, 0xF5, 0xFB,
+    }:
+        header_len = int.from_bytes(head[8:10], "little")
+        record_len = int.from_bytes(head[10:12], "little")
+        if header_len >= 33 and record_len >= 1 and (header_len - 33) % 32 == 0:
+            try:
+                with open(path, "rb") as handle:
+                    handle.seek(header_len - 1)
+                    terminator = handle.read(1)
+            except OSError:
+                terminator = b""
+            if terminator == b"\x0d":
+                return "dbf"
     # NetFlow v5 export packets: version 5 followed by a count of at most 30.
     if len(head) >= 24 and head[:2] == b"\x00\x05" and int.from_bytes(head[2:4], "big") <= 30:
         return "netflow"
@@ -300,6 +413,10 @@ def sniff(path: str | Path) -> str | None:
         return "sshpubkey"
     if text_head.startswith(b"#EXTM3U"):
         return "m3u"
+    if re.match(rb"^ID;[PN]", head, re.IGNORECASE) and b";" in head.split(b"\n", 1)[0]:
+        return "sylk"
+    if re.match(rb"^TABLE\r?\n\s*-?\d+\s*,\s*-?\d+\r?\n", head):
+        return "dif"
     if text_head.startswith(b"#NEXUS"):
         return "nexus"
     if text_head.startswith(b"LEEF:"):
@@ -331,6 +448,20 @@ def sniff(path: str | Path) -> str | None:
     # parser or an external dependency.
     xml_head = head[:400].upper()
     upper_xml = head[:800].upper()
+    wide_xml = head[:4000].upper()
+    if b"<W:WORDDOCUMENT" in upper_xml or b"SCHEMAS.MICROSOFT.COM/OFFICE/WORD/2003/WORDML" in wide_xml:
+        return "wordml"
+    if b"<WORKBOOK" in upper_xml and b"SCHEMAS-MICROSOFT-COM:OFFICE:SPREADSHEET" in wide_xml:
+        return "spreadsheetml"
+    if b"<OFFICE:DOCUMENT" in wide_xml and b"OPENDOCUMENT" in wide_xml:
+        if b"<OFFICE:TEXT" in wide_xml:
+            return "fodt"
+        if b"<OFFICE:SPREADSHEET" in wide_xml:
+            return "fods"
+        if b"<OFFICE:PRESENTATION" in wide_xml:
+            return "fodp"
+    if b"<MXFILE" in wide_xml or b"<MXGRAPHModel" in wide_xml:
+        return "drawio"
     if b"<OPML" in upper_xml:
         return "opml"
     if b"<NMAPRUN" in upper_xml:

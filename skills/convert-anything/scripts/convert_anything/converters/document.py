@@ -344,16 +344,17 @@ def _flatten_sheets(sheets: list[dict[str, object]]) -> str:
     return "\n".join(lines)
 
 
-_WORD = frozenset({"docx", "docm", "dotx"})
-_SHEET = frozenset({"xlsx", "xlsm", "xltx", "ods"})
-_SLIDES = frozenset({"pptx", "pptm", "potx"})
+_WORD = frozenset({"docx", "docm", "dotx", "dotm"})
+_SHEET = frozenset({"xlsx", "xlsm", "xltx", "xltm", "xlam", "ods"})
+_SLIDES = frozenset({"pptx", "pptm", "potx", "potm", "ppsx", "ppsm"})
 _TEXT_DOC = frozenset({"odt", "odp"})
 
 
 class DocumentTextConverter(Converter):
     name = "document-text"
     sources = frozenset(
-        {"docx", "docm", "dotx", "xlsx", "xlsm", "xltx", "pptx", "pptm", "potx",
+        {"docx", "docm", "dotx", "dotm", "xlsx", "xlsm", "xltx", "xltm", "xlam",
+         "pptx", "pptm", "potx", "potm", "ppsx", "ppsm",
          "odt", "ods", "odp", "epub", "rtf", "ipynb", "fb2"}
     )
     targets = frozenset({"txt", "md", "json"})

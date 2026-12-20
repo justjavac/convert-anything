@@ -4198,5 +4198,569 @@ class DeveloperOpsScienceTests(unittest.TestCase):
                 self.assertTrue(find_route(source, target))
 
 
+class OfficeFormatTests(unittest.TestCase):
+    """OOXML variants, flat ODF, WordprocessingML, SpreadsheetML, XPS, OFD, SYLK, DIF, DBF, Gnumeric, Visio, draw.io and Outlook MSG."""
+
+    def setUp(self) -> None:
+        self.temp = tempfile.TemporaryDirectory(prefix="ca-office-test-")
+        self.work = Path(self.temp.name)
+
+    def tearDown(self) -> None:
+        self.temp.cleanup()
+
+    def write(self, name: str, text: str | None = None, data: bytes | None = None) -> Path:
+        path = self.work / name
+        if data is not None:
+            path.write_bytes(data)
+        else:
+            path.write_text(text or "", encoding="utf-8")
+        return path
+
+    def load(self, path: Path) -> object:
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    def zip_bytes(self, parts: dict[str, str | bytes]) -> bytes:
+        import io
+        import zipfile
+
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+            for name, content in parts.items():
+                archive.writestr(name, content)
+        return buffer.getvalue()
+
+    def csv_rows(self, path: Path) -> list[list[str]]:
+        import csv
+
+        with open(path, encoding="utf-8", newline="") as handle:
+            return list(csv.reader(handle))
+
+    def test_ooxml_macro_and_show_variants(self) -> None:
+        word = self.write(
+            "template.dotm",
+            data=self.zip_bytes(
+                {
+                    "[Content_Types].xml": '<Types><Override ContentType="application/vnd.ms-word.template.macroEnabledTemplate.main+xml"/></Types>',
+                    "word/document.xml": (
+                        '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+                        "<w:body><w:p><w:r><w:t>Template body</w:t></w:r></w:p></w:body></w:document>"
+                    ),
+                }
+            ),
+        )
+        self.assertEqual(sniff(word), "dotm")
+        self.assertEqual(detect(word), "dotm")
+        self.assertEqual(
+            convert(word, self.work / "template.txt").target.read_text(encoding="utf-8").strip(),
+            "Template body",
+        )
+
+        sheet_parts = {
+            "xl/workbook.xml": (
+                '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+                '<sheets><sheet name="Data" sheetId="1"/></sheets></workbook>'
+            ),
+            "xl/worksheets/sheet1.xml": (
+                '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>'
+                '<row r="1"><c t="inlineStr"><is><t>Item</t></is></c><c t="inlineStr"><is><t>Qty</t></is></c></row>'
+                '<row r="2"><c t="inlineStr"><is><t>Pen</t></is></c><c><v>3</v></c></row>'
+                "</sheetData></worksheet>"
+            ),
+        }
+        for filename, content_type, fmt in (
+            ("template.xltm", "application/vnd.ms-excel.template.macroEnabled.main+xml", "xltm"),
+            ("addin.xlam", "application/vnd.ms-excel.addin.macroEnabled.main+xml", "xlam"),
+        ):
+            path = self.write(
+                filename,
+                data=self.zip_bytes(
+                    {
+                        "[Content_Types].xml": f'<Types><Override ContentType="{content_type}"/></Types>',
+                        **sheet_parts,
+                    }
+                ),
+            )
+            self.assertEqual(sniff(path), fmt)
+            self.assertEqual(detect(path), fmt)
+            rows = self.csv_rows(convert(path, self.work / f"{fmt}.csv").target)
+            self.assertEqual(rows[1], ["Pen", "3"])
+
+        slides = {
+            "ppt/presentation.xml": '<p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"/>',
+            "ppt/slides/slide1.xml": (
+                '<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" '
+                'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:cSld><p:spTree><p:sp>'
+                "<p:txBody><a:p><a:r><a:t>Quarterly review</a:t></a:r></a:p></p:txBody></p:sp>"
+                "</p:spTree></p:cSld></p:sld>"
+            ),
+        }
+        for filename, content_type, fmt in (
+            ("template.potm", "application/vnd.ms-powerpoint.template.macroEnabled.main+xml", "potm"),
+            ("show.ppsx", "application/vnd.openxmlformats-officedocument.presentationml.slideshow.main+xml", "ppsx"),
+            ("show.ppsm", "application/vnd.ms-powerpoint.slideshow.macroEnabled.main+xml", "ppsm"),
+        ):
+            path = self.write(
+                filename,
+                data=self.zip_bytes(
+                    {
+                        "[Content_Types].xml": f'<Types><Override ContentType="{content_type}"/></Types>',
+                        **slides,
+                    }
+                ),
+            )
+            self.assertEqual(sniff(path), fmt)
+            self.assertEqual(detect(path), fmt)
+            self.assertIn(
+                "Quarterly review",
+                convert(path, self.work / f"{fmt}.txt").target.read_text(encoding="utf-8"),
+            )
+
+    def test_flat_odf_documents_and_sheets(self) -> None:
+        fodt = self.write(
+            "notes.fodt",
+            '<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<office:document xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" '
+            'xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0">'
+            "<office:body><office:text><text:h text:outline-level=\"1\">Meeting notes</text:h>"
+            "<text:p>Action items for the team.</text:p></office:text></office:body></office:document>\n",
+        )
+        self.assertEqual(sniff(fodt), "fodt")
+        self.assertEqual(detect(fodt), "fodt")
+        doc = self.load(convert(fodt, self.work / "notes.json").target)
+        self.assertIn("Meeting notes", doc["text"])
+        self.assertIn("Action items", doc["text"])
+
+        fods = self.write(
+            "budget.fods",
+            '<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<office:document xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" '
+            'xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" '
+            'xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"><office:body><office:spreadsheet>'
+            '<table:table table:name="Budget"><table:table-row>'
+            '<table:table-cell office:value-type="string"><text:p>Item</text:p></table:table-cell>'
+            '<table:table-cell office:value-type="string"><text:p>Cost</text:p></table:table-cell></table:table-row>'
+            '<table:table-row><table:table-cell office:value-type="string"><text:p>Hosting</text:p></table:table-cell>'
+            '<table:table-cell office:value-type="float" office:value="120"><text:p>120</text:p></table:table-cell>'
+            "</table:table-row></table:table>"
+            '<table:table table:name="Extra"><table:table-row>'
+            '<table:table-cell office:value-type="string"><text:p>Other</text:p></table:table-cell>'
+            "</table:table-row></table:table>"
+            "</office:spreadsheet></office:body></office:document>\n",
+        )
+        self.assertEqual(sniff(fods), "fods")
+        self.assertEqual(
+            self.csv_rows(convert(fods, self.work / "budget.csv").target),
+            [["Item", "Cost"], ["Hosting", "120"]],
+        )
+        self.assertEqual(
+            self.csv_rows(convert(fods, self.work / "extra.csv", options={"sheet": "Extra"}).target),
+            [["Other"]],
+        )
+        sheets = self.load(convert(fods, self.work / "budget.json").target)["sheets"]
+        self.assertEqual([sheet["name"] for sheet in sheets], ["Budget", "Extra"])
+
+        fodp = self.write(
+            "deck.fodp",
+            '<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<office:document xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" '
+            'xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" '
+            'xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0"><office:body><office:presentation>'
+            '<draw:page draw:name="Slide 1"><draw:frame><draw:text-box><text:p>Welcome to the team</text:p>'
+            "</draw:text-box></draw:frame></draw:page></office:presentation></office:body></office:document>\n",
+        )
+        self.assertEqual(sniff(fodp), "fodp")
+        self.assertIn("Welcome", convert(fodp, self.work / "deck.md").target.read_text(encoding="utf-8"))
+
+    def test_wordml_and_spreadsheetml(self) -> None:
+        wordml = self.write(
+            "letter.wordml",
+            '<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<?mso-application progid="Word.Document"?>\n'
+            '<w:wordDocument xmlns:w="http://schemas.microsoft.com/office/word/2003/wordml"><w:body>'
+            "<w:p><w:r><w:t>Dear customer,</w:t></w:r></w:p>"
+            "<w:p><w:r><w:t>Your invoice is ready.</w:t></w:r></w:p>"
+            "</w:body></w:wordDocument>\n",
+        )
+        self.assertEqual(sniff(wordml), "wordml")
+        text = convert(wordml, self.work / "letter.md").target.read_text(encoding="utf-8")
+        self.assertIn("Dear customer", text)
+        self.assertIn("invoice is ready", text)
+
+        spreadsheetml = self.write(
+            "sales.spreadsheetml",
+            '<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" '
+            'xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">'
+            '<Worksheet ss:Name="Sales"><Table>'
+            '<Row><Cell><Data ss:Type="String">Region</Data></Cell><Cell><Data ss:Type="String">Total</Data></Cell></Row>'
+            '<Row><Cell><Data ss:Type="String">North</Data></Cell><Cell><Data ss:Type="Number">42</Data></Cell></Row>'
+            "</Table></Worksheet></Workbook>\n",
+        )
+        self.assertEqual(sniff(spreadsheetml), "spreadsheetml")
+        self.assertEqual(
+            convert(spreadsheetml, self.work / "sales.tsv").target.read_text(encoding="utf-8").splitlines(),
+            ["Region\tTotal", "North\t42"],
+        )
+        doc = self.load(convert(spreadsheetml, self.work / "sales.json").target)
+        self.assertEqual(doc["sheets"][0]["name"], "Sales")
+
+    def test_xps_and_ofd_packages(self) -> None:
+        xps = self.write(
+            "report.xps",
+            data=self.zip_bytes(
+                {
+                    "FixedDocumentSequence.fdseq": (
+                        '<FixedDocumentSequence xmlns="http://schemas.microsoft.com/xps/2005/06">'
+                        '<DocumentReference Source="/Documents/1/FixedDocument.fdoc"/></FixedDocumentSequence>'
+                    ),
+                    "Documents/1/FixedDocument.fdoc": (
+                        '<FixedDocument xmlns="http://schemas.microsoft.com/xps/2005/06">'
+                        '<PageContent Source="Pages/1.fpage"/></FixedDocument>'
+                    ),
+                    "Documents/1/Pages/1.fpage": (
+                        '<FixedPage xmlns="http://schemas.microsoft.com/xps/2005/06">'
+                        '<Glyphs UnicodeString="Annual report"/><Glyphs UnicodeString="Revenue grew 12%"/></FixedPage>'
+                    ),
+                }
+            ),
+        )
+        self.assertEqual(sniff(xps), "xps")
+        self.assertEqual(detect(xps), "xps")
+        doc = self.load(convert(xps, self.work / "report.json").target)
+        self.assertIn("Annual report", doc["pages"][0]["text"])
+        self.assertIn("Revenue grew 12%", doc["pages"][0]["text"])
+        self.assertIn("Annual report", convert(xps, self.work / "report.txt").target.read_text(encoding="utf-8"))
+
+        ofd = self.write(
+            "contract.ofd",
+            data=self.zip_bytes(
+                {
+                    "OFD.xml": (
+                        '<ofd:OFD xmlns:ofd="http://www.ofdspec.org/2016"><ofd:DocBody>'
+                        "<ofd:DocRoot>Doc_0/Document.xml</ofd:DocRoot></ofd:DocBody></ofd:OFD>"
+                    ),
+                    "Doc_0/Document.xml": (
+                        '<ofd:Document xmlns:ofd="http://www.ofdspec.org/2016"><ofd:Pages>'
+                        '<ofd:Page ID="1" BaseLoc="Pages/Page_0/Content.xml"/></ofd:Pages></ofd:Document>'
+                    ),
+                    "Doc_0/Pages/Page_0/Content.xml": (
+                        '<ofd:Page xmlns:ofd="http://www.ofdspec.org/2016"><ofd:Content><ofd:Layer>'
+                        '<ofd:TextObject ID="2"><ofd:TextCode X="10" Y="10">Purchase contract</ofd:TextCode>'
+                        "</ofd:TextObject></ofd:Layer></ofd:Content></ofd:Page>"
+                    ),
+                }
+            ),
+        )
+        self.assertEqual(sniff(ofd), "ofd")
+        self.assertEqual(detect(ofd), "ofd")
+        self.assertIn("Purchase contract", convert(ofd, self.work / "contract.txt").target.read_text(encoding="utf-8"))
+        doc = self.load(convert(ofd, self.work / "contract.json").target)
+        self.assertEqual(doc["pages"][0]["text"], "Purchase contract")
+
+    def test_sylk_and_dif_roundtrip(self) -> None:
+        table = self.write(
+            "table.csv",
+            'Name,Score,Note\n"Ada",36,"said ""hi"""\n"Bob",,plain\n',
+        )
+        expected = [["Name", "Score", "Note"], ["Ada", "36", 'said "hi"'], ["Bob", "", "plain"]]
+        self.assertEqual(self.csv_rows(table), expected)
+
+        sylk = convert(table, self.work / "table.sylk").target
+        text = sylk.read_text(encoding="utf-8")
+        self.assertTrue(text.startswith("ID;P"))
+        self.assertIn("K36", text)
+        self.assertEqual(sniff(sylk), "sylk")
+        self.assertEqual(self.csv_rows(convert(sylk, self.work / "sylk.csv").target), expected)
+        doc = self.load(convert(sylk, self.work / "sylk.json").target)
+        self.assertEqual(doc["rows"][1], ["Ada", "36", 'said "hi"'])
+        back = convert(self.work / "sylk.json", self.work / "back.sylk").target
+        self.assertEqual(self.csv_rows(convert(back, self.work / "back.csv").target), expected)
+
+        dif = convert(table, self.work / "table.dif").target
+        text = dif.read_text(encoding="utf-8")
+        self.assertTrue(text.startswith("TABLE\n0,1\n"))
+        self.assertIn("BOT", text)
+        self.assertIn("EOD", text)
+        self.assertEqual(sniff(dif), "dif")
+        self.assertEqual(self.csv_rows(convert(dif, self.work / "dif.csv").target), expected)
+        doc = self.load(convert(dif, self.work / "dif.json").target)
+        self.assertEqual(doc["rows"][2], ["Bob", "", "plain"])
+
+    def test_dbf_roundtrip(self) -> None:
+        table = self.write(
+            "table.csv",
+            'Name,Score,Note\n"Ada",36,"said ""hi"""\n"Bob",,plain\n',
+        )
+        dbf = convert(table, self.work / "table.dbf").target
+        self.assertEqual(dbf.read_bytes()[:1], b"\x03")
+        self.assertEqual(sniff(dbf), "dbf")
+        self.assertEqual(detect(dbf), "dbf")
+        doc = self.load(convert(dbf, self.work / "table.json").target)
+        self.assertEqual([field["type"] for field in doc["fields"]], ["C", "N", "C"])
+        self.assertEqual(doc["records"][0], {"NAME": "Ada", "SCORE": "36", "NOTE": 'said "hi"'})
+        rows = self.csv_rows(convert(dbf, self.work / "dbf.csv").target)
+        self.assertEqual(rows[0], ["NAME", "SCORE", "NOTE"])
+        self.assertEqual(rows[1], ["Ada", "36", 'said "hi"'])
+        rebuilt = convert(dbf, self.work / "rebuilt.csv").target
+        back = convert(rebuilt, self.work / "rebuilt.dbf").target
+        self.assertEqual(sniff(back), "dbf")
+        self.assertEqual(
+            self.load(convert(back, self.work / "rebuilt.json").target)["records"],
+            doc["records"],
+        )
+
+    def test_gnumeric_roundtrip(self) -> None:
+        import gzip
+
+        table = self.write("table.csv", "Name,Score\nAda,36\nBob,28\n")
+        gnumeric = convert(table, self.work / "table.gnumeric").target
+        raw = gnumeric.read_bytes()
+        self.assertEqual(raw[:2], b"\x1f\x8b")
+        self.assertIn(b"<gnumeric", gzip.decompress(raw))
+        self.assertEqual(sniff(gnumeric), "gnumeric")
+        self.assertEqual(detect(gnumeric), "gnumeric")
+        self.assertEqual(self.csv_rows(convert(gnumeric, self.work / "gnm.csv").target), self.csv_rows(table))
+        doc = self.load(convert(gnumeric, self.work / "gnm.json").target)
+        self.assertEqual(doc["sheets"][0]["name"], "Sheet1")
+        self.assertEqual(doc["sheets"][0]["rows"][1], ["Ada", "36"])
+
+        workbook = self.write(
+            "workbook.json",
+            json.dumps(
+                {
+                    "sheets": [
+                        {"name": "First", "rows": [["A", "B"], ["1", "2"]]},
+                        {"name": "Second", "rows": [["C"], ["3"]]},
+                    ]
+                }
+            ),
+        )
+        packed = convert(workbook, self.work / "workbook.gnumeric").target
+        self.assertEqual(
+            self.csv_rows(convert(packed, self.work / "second.csv", options={"sheet": "Second"}).target),
+            [["C"], ["3"]],
+        )
+
+    def test_vsdx_export(self) -> None:
+        vsdx = self.write(
+            "process.vsdx",
+            data=self.zip_bytes(
+                {
+                    "visio/document.xml": '<VisioDocument xmlns="http://schemas.microsoft.com/office/visio/2012/main"/>',
+                    "visio/pages/pages.xml": (
+                        '<Pages xmlns="http://schemas.microsoft.com/office/visio/2012/main" '
+                        'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+                        '<Page ID="0" Name="Flow"><Rel r:id="rId1"/></Page></Pages>'
+                    ),
+                    "visio/pages/_rels/pages.xml.rels": (
+                        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                        '<Relationship Id="rId1" Type="http://schemas.microsoft.com/visio/2010/relationships/page" '
+                        'Target="page1.xml"/></Relationships>'
+                    ),
+                    "visio/pages/page1.xml": (
+                        '<PageContents xmlns="http://schemas.microsoft.com/office/visio/2012/main"><Shapes>'
+                        '<Shape ID="1" NameU="Start" Type="Shape"><Text>Receive order</Text>'
+                        '<Cell N="PinX" V="2"/></Shape>'
+                        '<Shape ID="2" NameU="End" Type="Shape"><Text>Ship order</Text>'
+                        '<Cell N="PinX" V="5"/></Shape></Shapes><Connects>'
+                        '<Connect FromSheet="3" FromCell="BeginX" ToSheet="1" ToCell="PinX"/>'
+                        '<Connect FromSheet="3" FromCell="EndX" ToSheet="2" ToCell="PinX"/>'
+                        "</Connects></PageContents>"
+                    ),
+                }
+            ),
+        )
+        self.assertEqual(sniff(vsdx), "vsdx")
+        self.assertEqual(detect(vsdx), "vsdx")
+        doc = self.load(convert(vsdx, self.work / "process.json").target)
+        page = doc["pages"][0]
+        self.assertEqual(page["name"], "Flow")
+        self.assertEqual([shape["text"] for shape in page["shapes"]], ["Receive order", "Ship order"])
+        self.assertEqual(len(page["connects"]), 2)
+        text = convert(vsdx, self.work / "process.txt").target.read_text(encoding="utf-8")
+        self.assertIn("Receive order", text)
+        self.assertIn("Ship order", text)
+
+    def test_drawio_roundtrip_and_compressed_pages(self) -> None:
+        import base64
+        import urllib.parse
+        import zlib
+
+        drawio = self.write(
+            "flow.drawio",
+            '<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<mxfile host="app.diagrams.net"><diagram id="p1" name="Flow"><mxGraphModel><root>'
+            '<mxCell id="0"/><mxCell id="1" parent="0"/>'
+            '<mxCell id="2" value="Approve invoice" style="rounded=1;" vertex="1" parent="1">'
+            '<mxGeometry x="40" y="20" width="120" height="60" as="geometry"/></mxCell>'
+            '<mxCell id="3" value="Pay vendor" vertex="1" parent="1">'
+            '<mxGeometry x="220" y="20" width="120" height="60" as="geometry"/></mxCell>'
+            '<mxCell id="4" value="" edge="1" parent="1" source="2" target="3">'
+            '<mxGeometry relative="1" as="geometry"/></mxCell>'
+            "</root></mxGraphModel></diagram></mxfile>\n",
+        )
+        self.assertEqual(sniff(drawio), "drawio")
+        self.assertEqual(detect(drawio), "drawio")
+        doc = self.load(convert(drawio, self.work / "flow.json").target)
+        cells = doc["pages"][0]["cells"]
+        self.assertEqual(len(cells), 5)
+        self.assertEqual(cells[2]["value"], "Approve invoice")
+        self.assertEqual(cells[2]["geometry"]["width"], 120)
+        self.assertEqual((cells[4]["source"], cells[4]["target"]), ("2", "3"))
+        rebuilt = convert(self.work / "flow.json", self.work / "rebuilt.drawio").target
+        self.assertEqual(sniff(rebuilt), "drawio")
+        again = self.load(convert(rebuilt, self.work / "flow2.json").target)
+        self.assertEqual(len(again["pages"][0]["cells"]), 5)
+        self.assertIn("Approve invoice", convert(drawio, self.work / "flow.md").target.read_text(encoding="utf-8"))
+
+        model = (
+            '<mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>'
+            '<mxCell id="2" value="Compressed label" vertex="1" parent="1"/></root></mxGraphModel>'
+        )
+        compressor = zlib.compressobj(9, zlib.DEFLATED, -15)
+        payload = compressor.compress(urllib.parse.quote(model).encode("utf-8")) + compressor.flush()
+        packed = self.write(
+            "packed.drawio",
+            f'<mxfile><diagram name="Packed">{base64.b64encode(payload).decode("ascii")}</diagram></mxfile>',
+        )
+        self.assertIn("Compressed label", convert(packed, self.work / "packed.txt").target.read_text(encoding="utf-8"))
+
+    def test_outlook_msg_extraction(self) -> None:
+        msg = self.work / "mail.msg"
+        self.build_cfb(
+            msg,
+            [
+                ("__substg1.0_0037001F", "Quarterly report".encode("utf-16-le")),
+                ("__substg1.0_1000001F", "Please review the attached budget.".encode("utf-16-le")),
+            ],
+        )
+        self.assertEqual(sniff(msg), "msg")
+        self.assertEqual(detect(msg), "msg")
+        doc = self.load(convert(msg, self.work / "mail.json").target)
+        self.assertEqual(doc["subject"], "Quarterly report")
+        self.assertEqual(doc["body"], "Please review the attached budget.")
+        text = convert(msg, self.work / "mail.txt").target.read_text(encoding="utf-8")
+        self.assertIn("Subject: Quarterly report", text)
+        self.assertIn("Please review", text)
+        markdown = convert(msg, self.work / "mail.md").target.read_text(encoding="utf-8")
+        self.assertTrue(markdown.startswith("# Quarterly report"))
+
+    def build_cfb(self, path: Path, streams: list[tuple[str, bytes]]) -> None:
+        sector = 512
+        self.assertLessEqual(len(streams), 3)
+
+        def dir_entry(name: str, kind: int, start: int, size: int) -> bytes:
+            raw = bytearray(128)
+            encoded = name.encode("utf-16-le") + b"\x00\x00"
+            raw[: len(encoded)] = encoded
+            struct.pack_into("<H", raw, 64, len(encoded))
+            raw[66] = kind
+            struct.pack_into("<I", raw, 116, start)
+            struct.pack_into("<Q", raw, 120, size)
+            return bytes(raw)
+
+        entries = [dir_entry("Root Entry", 5, 0xFFFFFFFE, 0)]
+        start = 2
+        fat = [0xFFFFFFFE, 0xFFFFFFFD] + [0xFFFFFFFF] * 126
+        data_sectors: list[bytes] = []
+        for name, payload in streams:
+            padded_len = max(4096, ((len(payload) + sector - 1) // sector) * sector)
+            padded = payload + b"\x00" * (padded_len - len(payload))
+            count = padded_len // sector
+            for index in range(count):
+                fat[start + index] = start + index + 1 if index + 1 < count else 0xFFFFFFFE
+                data_sectors.append(padded[index * sector:(index + 1) * sector])
+            entries.append(dir_entry(name, 2, start, len(padded)))
+            start += count
+        while len(entries) < 4:
+            entries.append(bytes(128))
+        header = bytearray(sector)
+        header[:8] = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
+        struct.pack_into("<H", header, 24, 0x003E)
+        struct.pack_into("<H", header, 26, 0x0003)
+        struct.pack_into("<H", header, 28, 0xFFFE)
+        struct.pack_into("<H", header, 30, 9)
+        struct.pack_into("<H", header, 32, 6)
+        struct.pack_into("<I", header, 44, 1)
+        struct.pack_into("<I", header, 48, 0)
+        struct.pack_into("<I", header, 56, 4096)
+        struct.pack_into("<I", header, 60, 0xFFFFFFFE)
+        struct.pack_into("<I", header, 64, 0)
+        struct.pack_into("<I", header, 68, 0xFFFFFFFE)
+        struct.pack_into("<I", header, 72, 0)
+        for index in range(109):
+            struct.pack_into("<I", header, 76 + 4 * index, 0xFFFFFFFF)
+        struct.pack_into("<I", header, 76, 1)
+        fat_sector = struct.pack("<128I", *fat)
+        directory = b"".join(entries)
+        path.write_bytes(bytes(header) + directory + fat_sector + b"".join(data_sectors))
+
+    def test_new_formats_sniff_and_aliases(self) -> None:
+        samples = {
+            "fodt": (
+                '<office:document xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0">'
+                "<office:body><office:text><text:p>Hi</text:p></office:text></office:body></office:document>"
+            ),
+            "fods": (
+                '<office:document xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0">'
+                "<office:body><office:spreadsheet><table:table/></office:spreadsheet></office:body></office:document>"
+            ),
+            "fodp": (
+                '<office:document xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0">'
+                "<office:body><office:presentation><draw:page/></office:presentation></office:body></office:document>"
+            ),
+            "wordml": '<w:wordDocument xmlns:w="http://schemas.microsoft.com/office/word/2003/wordml"><w:body/></w:wordDocument>',
+            "spreadsheetml": (
+                '<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet"><Worksheet><Table/></Worksheet></Workbook>'
+            ),
+            "sylk": "ID;P\nC;Y1;X1;K1\nE\n",
+            "dif": "TABLE\n0,1\n\"Sheet1\"\nVECTORS\n0,1\n\"\"\nDATA\n0,0\n\"\"\n-1,0\nEOD\n",
+            "drawio": '<mxfile><diagram name="Page-1"><mxGraphModel><root/></mxGraphModel></diagram></mxfile>',
+        }
+        for expected, content in samples.items():
+            with self.subTest(format=expected):
+                path = self.write(f"sniff-{expected}.txt", content)
+                self.assertEqual(sniff(path), expected)
+
+        for alias, canonical in (
+            ("wordmacrotemplate", "dotm"), ("excelmacrotemplate", "xltm"), ("exceladdin", "xlam"),
+            ("powerpointmacrotemplate", "potm"), ("ppshow", "ppsx"), ("ppshowmacro", "ppsm"),
+            ("flatodt", "fodt"), ("flatoft", "fodt"), ("flatods", "fods"), ("flatodp", "fodp"),
+            ("word2003xml", "wordml"), ("wordprocessingml", "wordml"),
+            ("excel2003xml", "spreadsheetml"), ("excelxml", "spreadsheetml"),
+            ("oxps", "xps"), ("ofdx", "ofd"), ("slk", "sylk"), ("difdata", "dif"),
+            ("dbase", "dbf"), ("dbaseiv", "dbf"), ("gnm", "gnumeric"), ("dio", "drawio"),
+            ("diagramsnet", "drawio"), ("outlookmsg", "msg"), ("outlook", "msg"),
+        ):
+            with self.subTest(alias=alias):
+                self.assertEqual(normalize(alias), canonical)
+
+    def test_new_pairs_are_routable(self) -> None:
+        for source, target in (
+            ("dotm", "txt"), ("dotm", "json"), ("xltm", "csv"), ("xlam", "tsv"),
+            ("potm", "json"), ("ppsx", "txt"), ("ppsm", "md"),
+            ("fodt", "txt"), ("fodt", "md"), ("fodt", "json"),
+            ("fods", "csv"), ("fods", "tsv"), ("fods", "json"),
+            ("fodp", "txt"), ("fodp", "json"),
+            ("wordml", "txt"), ("wordml", "md"), ("wordml", "json"),
+            ("spreadsheetml", "csv"), ("spreadsheetml", "tsv"), ("spreadsheetml", "json"),
+            ("xps", "txt"), ("xps", "md"), ("xps", "json"),
+            ("ofd", "txt"), ("ofd", "md"), ("ofd", "json"),
+            ("sylk", "csv"), ("csv", "sylk"), ("sylk", "tsv"), ("tsv", "sylk"),
+            ("sylk", "json"), ("json", "sylk"), ("sylk", "md"),
+            ("dif", "csv"), ("csv", "dif"), ("dif", "tsv"), ("tsv", "dif"),
+            ("dif", "json"), ("json", "dif"), ("dif", "md"),
+            ("dbf", "csv"), ("csv", "dbf"), ("dbf", "tsv"), ("tsv", "dbf"),
+            ("dbf", "json"), ("json", "dbf"), ("dbf", "md"),
+            ("gnumeric", "csv"), ("csv", "gnumeric"), ("gnumeric", "tsv"), ("tsv", "gnumeric"),
+            ("gnumeric", "json"), ("json", "gnumeric"), ("gnumeric", "md"),
+            ("vsdx", "txt"), ("vsdx", "md"), ("vsdx", "json"),
+            ("drawio", "json"), ("json", "drawio"), ("drawio", "txt"), ("drawio", "md"),
+            ("msg", "txt"), ("msg", "md"), ("msg", "json"),
+        ):
+            with self.subTest(source=source, target=target):
+                self.assertTrue(find_route(source, target))
+
+
 if __name__ == "__main__":
     unittest.main()
