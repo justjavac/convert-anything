@@ -530,6 +530,26 @@ _CANONICAL_EXTENSIONS: dict[str, tuple[str, ...]] = {
     "edn": ("edn", "clojure", "clj", "cljs", "cljc"),
     "gml": ("gml", "gmlgraph", "graphmodeling"),
     "ntriples": ("ntriples", "nt", "ntriple", "rdfnt"),
+    "dotm": ("dotm", "wordmacrotemplate"),
+    "xltm": ("xltm", "excelmacrotemplate"),
+    "xlam": ("xlam", "exceladdin"),
+    "potm": ("potm", "powerpointmacrotemplate"),
+    "ppsx": ("ppsx", "ppshow"),
+    "ppsm": ("ppsm", "ppshowmacro"),
+    "fodt": ("fodt", "flatodt", "flatoft"),
+    "fods": ("fods", "flatods"),
+    "fodp": ("fodp", "flatodp"),
+    "wordml": ("wordml", "word2003xml", "wordprocessingml"),
+    "spreadsheetml": ("spreadsheetml", "excel2003xml", "excelxml"),
+    "xps": ("xps", "oxps"),
+    "ofd": ("ofd", "ofdx"),
+    "sylk": ("sylk", "slk"),
+    "dif": ("dif", "difdata"),
+    "dbf": ("dbf", "dbase", "dbase3", "dbaseiv"),
+    "gnumeric": ("gnumeric", "gnm"),
+    "vsdx": ("vsdx",),
+    "drawio": ("drawio", "dio", "diagramsnet"),
+    "msg": ("msg", "outlookmsg", "outlook"),
 }
 for _canonical, _tokens in _CANONICAL_EXTENSIONS.items():
     for _token in _tokens:
@@ -954,5 +974,7 @@ for _canonical in (
     "wig", "phylip", "cml", "sexp", "bencode", "jwt", "rdoc", "spdx", "po", "gedcom",
     "hcl", "nginx", "apacheconf", "gitconfig", "makefile", "debcontrol", "netrc", "resolv", "sysctl",
     "sshpubkey", "knownhosts", "leef", "zeek", "snort", "nexus", "mmcif", "smiles", "edn", "gml", "ntriples",
+    "dotm", "xltm", "xlam", "potm", "ppsx", "ppsm", "fodt", "fods", "fodp", "wordml", "spreadsheetml",
+    "xps", "ofd", "sylk", "dif", "dbf", "gnumeric", "vsdx", "drawio", "msg",
 ):
     EXTENSION_ALIASES[_canonical] = _canonical
