@@ -533,6 +533,161 @@ class DebConverter(Converter):
         _write_deb_report(target, _deb_info(source), ctx.target_ext(target))
 
 
+def _manifest_fields(text: str) -> dict[str, str]:
+    """Parse a JAR MANIFEST.MF with RFC-style continuation lines."""
+    fields: dict[str, str] = {}
+    current: str | None = None
+    for raw in text.splitlines():
+        if raw.startswith(" ") and current:
+            fields[current] += raw[1:]
+            continue
+        if ":" not in raw:
+            current = None
+            continue
+        key, value = raw.split(":", 1)
+        current = key.strip()
+        fields[current] = value.strip()
+    return fields
+
+
+def _package_info(path: Path, fmt: str) -> dict[str, object]:
+    """Extract metadata from a ZIP-based application package."""
+    try:
+        with zipfile.ZipFile(path) as archive:
+            infos = archive.infolist()
+            names = {info.filename for info in infos}
+            lowered = {name.lower(): name for name in names}
+            entries = [
+                {
+                    "name": info.filename,
+                    "size": info.file_size,
+                    "compressed_size": info.compress_size,
+                }
+                for info in infos[:10000]
+            ]
+            document: dict[str, object] = {
+                "format": fmt,
+                "entry_count": len(infos),
+                "total_size": sum(info.file_size for info in infos),
+                "entries": entries,
+            }
+            if fmt == "jar":
+                manifest_name = lowered.get("meta-inf/manifest.mf")
+                if manifest_name:
+                    document["manifest"] = _manifest_fields(
+                        archive.read(manifest_name)[:262144].decode(
+                            "utf-8", errors="replace"
+                        )
+                    )
+                document["classes"] = sum(
+                    1 for name in names if name.endswith(".class")
+                )
+            elif fmt == "apk":
+                markers = {
+                    "androidmanifest.xml": "androidmanifest.xml",
+                    "classes.dex": "classes.dex",
+                    "resources.arsc": "resources.arsc",
+                }
+                document["components"] = {
+                    label: marker in lowered for marker, label in markers.items()
+                }
+                document["dex_files"] = sum(
+                    1 for name in names if name.endswith(".dex")
+                )
+            else:
+                wheel_name = next(
+                    (name for name in names if name.lower().endswith(".dist-info/wheel")),
+                    None,
+                )
+                metadata_name = next(
+                    (name for name in names if name.lower().endswith(".dist-info/metadata")),
+                    None,
+                )
+                if wheel_name:
+                    document["wheel"] = _manifest_fields(
+                        archive.read(wheel_name)[:65536].decode(
+                            "utf-8", errors="replace"
+                        )
+                    )
+                if metadata_name:
+                    metadata = _manifest_fields(
+                        archive.read(metadata_name)[:262144].decode(
+                            "utf-8", errors="replace"
+                        )
+                    )
+                    document["metadata"] = {
+                        key: value
+                        for key, value in metadata.items()
+                        if key in {"Name", "Version", "Summary", "Requires-Python", "License"}
+                    }
+                document["packages"] = sorted(
+                    {
+                        name.split("/")[0]
+                        for name in names
+                        if "/" in name and not name.lower().endswith(".dist-info/wheel")
+                    }
+                )[:500]
+            return document
+    except (OSError, zipfile.BadZipFile, RuntimeError) as exc:
+        raise ConversionFailed(f"cannot read {fmt} package: {exc}") from exc
+
+
+def _write_package_report(target: Path, document: dict[str, object], fmt: str) -> None:
+    dst = target.suffix.lower().lstrip(".")
+    entries = document["entries"]
+    assert isinstance(entries, list)
+    if dst == "json":
+        target.write_text(
+            json.dumps(document, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+        )
+        return
+    lines = [
+        f"Format: {fmt}",
+        f"Entries: {document['entry_count']}",
+        f"Uncompressed size: {document['total_size']} bytes",
+    ]
+    for key in ("manifest", "components", "wheel", "metadata", "packages", "classes", "dex_files"):
+        if key not in document:
+            continue
+        value = document[key]
+        if isinstance(value, dict):
+            for name, item in value.items():
+                lines.append(f"{name}: {item}")
+        elif isinstance(value, list):
+            lines.append(f"{key}: {', '.join(str(item) for item in value[:20])}")
+        else:
+            lines.append(f"{key}: {value}")
+    lines.append("Members:")
+    for entry in entries[:100]:
+        assert isinstance(entry, dict)
+        lines.append(f"  {entry['name']} ({entry['size']} bytes)")
+    if dst == "md":
+        lines = [f"# {fmt.upper()} package", ""] + [
+            f"- **{line.strip()}**" if line.startswith("  ") else f"- {line}"
+            for line in lines[1:]
+        ]
+    target.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+class ZipPackageConverter(Converter):
+    name = "package-info"
+    sources = frozenset({"jar", "apk", "whl"})
+    targets = frozenset({"json", "md", "txt"})
+    cost = 5
+    note = "Inspect JAR, APK and Python Wheel packages: member list and package metadata"
+    pairs = frozenset(
+        (source, target)
+        for source in ("jar", "apk", "whl")
+        for target in ("json", "md", "txt")
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        fmt = ctx.source_ext(source)
+        if fmt not in {"jar", "apk", "whl"}:
+            raise ConversionFailed(f"unsupported package format: {fmt}")
+        _write_package_report(target, _package_info(source, fmt), fmt)
+
+
 class FileToZ(Converter):
     name = "compress-z"
     sources = frozenset(_SINGLE_FILES)
@@ -834,5 +989,6 @@ for _converter in (
     DebConverter(),
     FileToZ(),
     ZToFile(),
+    ZipPackageConverter(),
 ):
     register(_converter)

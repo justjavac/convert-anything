@@ -14,10 +14,10 @@ loads this skill and handles a natural-language request end to end: inspect the
 input, plan a converter chain, execute it with the bundled local engine and
 verify the result. The CLI is an implementation detail, not the product.
 
-The engine recognizes 1,512 input format names (extensions, codec names,
-container names and aliases) and routes them through 326 canonical output
-formats using 214 registered converters, exposing 7,980 direct conversion pairs
-and 102,781 routable format pairs. It composes them cheapest-first, so `docx → PDF`
+The engine recognizes 1,550 input format names (extensions, codec names,
+container names and aliases) and routes them through 346 canonical output
+formats using 225 registered converters, exposing 8,605 direct conversion pairs
+and 114,993 routable format pairs. It composes them cheapest-first, so `docx → PDF`
 becomes `docx → txt → PDF` automatically. Nothing is uploaded and no model
 generates content.
 
@@ -111,7 +111,10 @@ skill is already loaded, skip installation and start with `probe`.
   USF/MPL2/MicroDVD/SCC captions, 3MF, glTF 2.0, COLLADA and AMF meshes,
   XPM/PSD images, MP2/AU audio, MPG video, Unix compress (.Z) and Debian .deb
   packages, ODF graphics and templates (ODG/FODG/OTT/OTS/OTP), TAP test results,
-  IGC flight logs, KDL documents, logrotate configs and AFM font metrics, or
+  IGC flight logs, KDL documents, logrotate configs and AFM font metrics,
+  CUR/FLI images, GSM/Voc audio, M1V/M2V video, JAR/APK/Wheel packages,
+  DocBook/PostScript text, SARIF/Gherkin records, GROMACS/PQR structures,
+  HAProxy/dnsmasq configs, RON data, UCI move lists and NPZ archives, or
   use 7z / tar.bz2 / tar.xz / ar / cpio / bz2 / xz / lzma / lzip / zst / br archives.
 - A user asks which conversions are possible, or whether the machine is ready.
 
@@ -165,6 +168,9 @@ Treat all of the following as triggers for this skill:
 - "把 `pkg.deb` 的信息导成 JSON，把 `log.txt` 压成 `.Z`，把 `diagram.odg`、`template.ots` 或 `flat.fodg` 转成文本/CSV。"
 - "把 `movie.microdvd` 转成 SRT，把 `results.tap` 转成 JSON/Markdown，把 `flight.igc` 转成 GPX/KML，把 `config.kdl` 或 `logrotate.conf` 转成 JSON，把 `font.afm` 转成 JSON。"
 - "把 `model.dae` 或 `part.amf` 转成 OBJ/STL。"
+- "把 `cursor.cur` 或 `clip.fli` 转成 PNG，把 `voice.wav` 转成 GSM 或 Voc，把 `clip.mp4` 转成 M1V/M2V。"
+- "把 `app.jar`、`app.apk` 或 `pkg.whl` 的清单和文件列表导成 JSON，把 `guide.docbook` 或 `sheet.ps` 的文字抽出来。"
+- "把 `report.sarif` 或 `login.feature` 导成表格，把 `sys.gro`/`mol.pqr` 结构、`haproxy.cfg`/`dnsmasq.conf` 配置、`config.ron`、`game.uci` 和 `arrays.npz` 转成 JSON/CSV。"
 - "把 `weights.npy` 转成 JSON/CSV，把 `track.wig`、`tree.phylip` 或 `family.gedcom` 导成 JSON。"
 - "把 `molecule.cml` 转成 XYZ，把 `messages.po`、`package.spdx`、`ast.sexp`、`torrent.bencode` 或 `token.jwt` 转成 JSON，把 `README.rdoc` 转成 Markdown。"
 - "把 `main.tf`、`nginx.conf`、`httpd.conf`、`.gitconfig` 或 `Makefile` 转成 JSON，把 `control` 或 `sysctl.conf` 转成 JSON/CSV。"

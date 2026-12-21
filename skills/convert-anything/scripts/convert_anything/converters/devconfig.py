@@ -1996,6 +1996,232 @@ class LogrotateConverter(Converter):
             _write_text(target, _delimited(_logrotate_rows(document), "\t" if dst == "tsv" else ","))
 
 
+# -- HAProxy -------------------------------------------------------------
+
+_SECTION_STARTS = frozenset({"global", "defaults", "frontend", "backend", "listen", "peers", "resolvers", "mailers"})
+
+
+def _parse_haproxy(text: str) -> dict[str, object]:
+    sections: list[dict[str, object]] = []
+    current: dict[str, object] | None = None
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        tokens = line.split()
+        if tokens[0] in _SECTION_STARTS and (len(tokens) == 1 or current is None or True):
+            current = {"name": tokens[0], "value": " ".join(tokens[1:]), "directives": []}
+            sections.append(current)
+            continue
+        if current is None:
+            current = {"name": "global", "value": "", "directives": []}
+            sections.append(current)
+        directives = current["directives"]
+        assert isinstance(directives, list)
+        directives.append({"key": tokens[0], "value": " ".join(tokens[1:])})
+    if not sections:
+        raise ConversionFailed("no HAProxy configuration sections found")
+    return {"format": "haproxy", "sections": sections}
+
+
+def _haproxy_document(value: object) -> dict[str, object]:
+    if isinstance(value, list):
+        value = {"format": "haproxy", "sections": value}
+    if not isinstance(value, dict):
+        raise ConversionFailed("HAProxy document must be an object")
+    sections = value.get("sections")
+    if not isinstance(sections, list):
+        raise ConversionFailed("HAProxy document has no sections array")
+    normalized: list[dict[str, object]] = []
+    for section in sections:
+        if not isinstance(section, dict):
+            continue
+        directives = section.get("directives")
+        if not isinstance(directives, list):
+            continue
+        normalized.append(
+            {
+                "name": str(section.get("name", "defaults")),
+                "value": str(section.get("value", "")),
+                "directives": [
+                    {"key": str(item.get("key", "")), "value": str(item.get("value", ""))}
+                    for item in directives
+                    if isinstance(item, dict) and item.get("key")
+                ],
+            }
+        )
+    return {"format": "haproxy", "sections": normalized}
+
+
+def _haproxy_rows(document: dict[str, object]) -> list[dict[str, object]]:
+    sections = document.get("sections")
+    assert isinstance(sections, list)
+    rows: list[dict[str, object]] = []
+    for section in sections:
+        if not isinstance(section, dict):
+            continue
+        for directive in section.get("directives", []):
+            if not isinstance(directive, dict):
+                continue
+            rows.append(
+                {
+                    "section": section.get("name", ""),
+                    "section_value": section.get("value", ""),
+                    "key": directive.get("key", ""),
+                    "value": directive.get("value", ""),
+                }
+            )
+    return rows
+
+
+def _haproxy_from_rows(rows: list[dict[str, str]]) -> dict[str, object]:
+    sections: list[dict[str, object]] = []
+    current: dict[str, object] | None = None
+    for row in rows:
+        name = row.get("section", "defaults")
+        if current is None or current.get("name") != name:
+            current = {"name": name, "value": row.get("section_value", ""), "directives": []}
+            sections.append(current)
+        directives = current["directives"]
+        assert isinstance(directives, list)
+        directives.append({"key": row.get("key", ""), "value": row.get("value", "")})
+    return _haproxy_document({"format": "haproxy", "sections": sections})
+
+
+def _write_haproxy(document: dict[str, object]) -> str:
+    normalized = _haproxy_document(document)
+    sections = normalized["sections"]
+    assert isinstance(sections, list)
+    lines: list[str] = []
+    for section in sections:
+        assert isinstance(section, dict)
+        heading = section["name"] + ((" " + section["value"]) if section["value"] else "")
+        lines.append(heading)
+        for directive in section.get("directives", []):
+            assert isinstance(directive, dict)
+            value = directive["value"]
+            lines.append(f"    {directive['key']}" + (f" {value}" if value else ""))
+        lines.append("")
+    return "\n".join(lines).rstrip() + "\n"
+
+
+class HaproxyConverter(Converter):
+    name = "haproxy-convert"
+    sources = frozenset({"haproxy", "json", "csv", "tsv"})
+    targets = frozenset({"haproxy", "json", "csv", "tsv"})
+    cost = 3
+    note = "Convert HAProxy configuration sections to/from JSON, CSV and TSV"
+    pairs = frozenset(
+        (source, target)
+        for source in ("haproxy", "json", "csv", "tsv")
+        for target in ("haproxy", "json", "csv", "tsv")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "haproxy":
+            document = _parse_haproxy(_read_text(source))
+        elif src == "json":
+            try:
+                document = _haproxy_document(json.loads(_read_text(source)))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            document = _haproxy_from_rows(_from_delimited(_read_text(source), "\t" if src == "tsv" else ","))
+        if dst == "haproxy":
+            _write_text(target, _write_haproxy(document))
+        elif dst == "json":
+            _write_text(target, json.dumps(document, ensure_ascii=False, indent=2) + "\n")
+        else:
+            _write_text(target, _delimited(_haproxy_rows(document), "\t" if dst == "tsv" else ","))
+
+
+# -- dnsmasq -------------------------------------------------------------
+
+def _parse_dnsmasq(text: str) -> dict[str, object]:
+    settings: list[dict[str, str]] = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        settings.append({"key": key.strip(), "value": value.strip()})
+    if not settings:
+        raise ConversionFailed("no dnsmasq settings found")
+    return {"format": "dnsmasq", "settings": settings}
+
+
+def _dnsmasq_document(value: object) -> dict[str, object]:
+    if isinstance(value, list):
+        value = {"format": "dnsmasq", "settings": value}
+    if not isinstance(value, dict):
+        raise ConversionFailed("dnsmasq document must be an object")
+    settings = value.get("settings")
+    if not isinstance(settings, list):
+        raise ConversionFailed("dnsmasq document has no settings array")
+    return {
+        "format": "dnsmasq",
+        "settings": [
+            {"key": str(item.get("key", "")), "value": str(item.get("value", ""))}
+            for item in settings
+            if isinstance(item, dict) and item.get("key")
+        ],
+    }
+
+
+def _dnsmasq_rows(document: dict[str, object]) -> list[dict[str, object]]:
+    settings = document.get("settings")
+    assert isinstance(settings, list)
+    return [dict(item) for item in settings if isinstance(item, dict)]
+
+
+def _dnsmasq_from_rows(rows: list[dict[str, str]]) -> dict[str, object]:
+    return _dnsmasq_document({"format": "dnsmasq", "settings": rows})
+
+
+def _write_dnsmasq(document: dict[str, object]) -> str:
+    settings = document.get("settings")
+    assert isinstance(settings, list)
+    return "\n".join(
+        f"{item['key']}={item['value']}" for item in settings if isinstance(item, dict)
+    ) + "\n"
+
+
+class DnsmasqConverter(Converter):
+    name = "dnsmasq-convert"
+    sources = frozenset({"dnsmasq", "json", "csv", "tsv"})
+    targets = frozenset({"dnsmasq", "json", "csv", "tsv"})
+    cost = 3
+    note = "Convert dnsmasq configuration keys to/from JSON, CSV and TSV"
+    pairs = frozenset(
+        (source, target)
+        for source in ("dnsmasq", "json", "csv", "tsv")
+        for target in ("dnsmasq", "json", "csv", "tsv")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "dnsmasq":
+            document = _parse_dnsmasq(_read_text(source))
+        elif src == "json":
+            try:
+                document = _dnsmasq_document(json.loads(_read_text(source)))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            document = _dnsmasq_from_rows(_from_delimited(_read_text(source), "\t" if src == "tsv" else ","))
+        if dst == "dnsmasq":
+            _write_text(target, _write_dnsmasq(document))
+        elif dst == "json":
+            _write_text(target, json.dumps(document, ensure_ascii=False, indent=2) + "\n")
+        else:
+            _write_text(target, _delimited(_dnsmasq_rows(document), "\t" if dst == "tsv" else ","))
+
+
 for _converter in (
     HclConverter(),
     NginxConverter(),
@@ -2007,5 +2233,7 @@ for _converter in (
     ResolvConverter(),
     SysctlConverter(),
     LogrotateConverter(),
+    HaproxyConverter(),
+    DnsmasqConverter(),
 ):
     register(_converter)

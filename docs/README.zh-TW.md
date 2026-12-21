@@ -13,12 +13,12 @@
 
 <p align="center"><b>任意格式 → 任意格式。專為 AI Agent 設計的格式轉換 Skill。</b></p>
 
-<p align="center">可辨識 <b>1512 種格式／副檔名／容器名稱</b>，可路由到 326 種標準輸出格式（214 個轉換器），涵蓋文字、圖片、音訊、影片與壓縮檔；在本機執行，不下傳檔案。</p>
+<p align="center">可辨識 <b>1550 種格式／副檔名／容器名稱</b>，可路由到 346 種標準輸出格式（225 個轉換器），涵蓋文字、圖片、音訊、影片與壓縮檔；在本機執行，不下傳檔案。</p>
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/format-conversion-cover.zh-TW.dark.svg">
-    <img src="assets/format-conversion-cover.zh-TW.light.svg" alt="任意輸入到任意輸出：1512 種可辨識格式匯入本機 convert-anything Skill，再輸出為 326 種經驗證的格式；用 npx skills add justjavac/convert-anything 安裝">
+    <img src="assets/format-conversion-cover.zh-TW.light.svg" alt="任意輸入到任意輸出：1550 種可辨識格式匯入本機 convert-anything Skill，再輸出為 346 種經驗證的格式；用 npx skills add justjavac/convert-anything 安裝">
   </picture>
 </p>
 
@@ -41,7 +41,7 @@
 ## 它能做什麼
 
 - **任意格式互轉**：文字／資料、圖片、音訊、影片、壓縮檔之間互相轉換，必要時自動串接中間格式。
-- **辨識範圍**：1512 種可辨識輸入格式名（真實副檔名、編碼器名稱、容器格式與別名，含 ffmpeg demuxer 名稱）；路由層保留 326 種標準輸出格式，由 214 個轉換器執行，提供 7980 對直接轉換能力；在 105,950 個有序格式對中，有 102,781 對（97.0%）可經多步路由打通。
+- **辨識範圍**：1550 種可辨識輸入格式名（真實副檔名、編碼器名稱、容器格式與別名，含 ffmpeg demuxer 名稱）；路由層保留 346 種標準輸出格式，由 225 個轉換器執行，提供 8605 對直接轉換能力；在 119,370 個有序格式對中，有 114,993 對（96.3%）可經多步路由打通。
 - **跨類別橋接**：文字 → 圖片／SVG／PDF（拉丁文字可選取）；PDF → 圖片；圖片 → ASCII／選用 OCR；影片 → 音訊／單帧／GIF；音訊 → 波形圖；目錄 ↔ 壓縮檔。
 - **文件與文字**：用 pypdf 擷取 PDF 真實文字；擷取 DOCX/XLSX/PPTX（含啟用巨集與範本變體）、ODF（ODT/ODS/ODP）、EPUB、RTF、Jupyter Notebook 與 FB2 文字；工作表可匯出 CSV/TSV；SRT ↔ WebVTT、ASS/SSA、SBV、LRC 字幕互轉。
 - **應用程式格式**：SQLite 資料表、iCalendar 行程、vCard 聯絡人、GPX 軌跡與 eml/mbox 郵件可匯出 JSON/CSV；Apple plist 與 Java properties 可互轉；支援 TTML、SubViewer、SAMI 字幕。
@@ -57,6 +57,7 @@
 - **電子書、字型與文獻**：從 MOBI/AZW3 電子書、Apple Mail EMLX 郵件與 AbiWord ABW 文件擷取文字與中繼資料；將 TTF/OTF 字型重新封裝為 WOFF 並讀取字型中繼資料；在 CSL JSON、MEDLINE/NBIB、EndNote 與 MODS 文獻格式間互轉；轉換 PAF/GFA/EMBL 生物記錄、N-Quads/Turtle RDF、ASX/WPL 播放清單與 MPL2/SCC（CEA-608）字幕。
 - **舊版 Office、壓縮檔、3D 與更多格式**：從 Word/Excel/PowerPoint 97-2003 二進位檔案（DOC、XLS、PPT）擷取文字與表格；封裝與解開 ar/cpio 壓縮檔，並以 LZMA 或 lzip 壓縮單一檔案；往返轉換 3MF 與 glTF 2.0 三角網格；轉換 JSON5、Hjson 與 UBJSON 資料；交換 MDL MOL 與 AutoDock PDBQT 分子、西洋棋 FEN/EPD 局面、SMIL 播放清單與 USF 字幕；擷取 TTC 字型集合、讀取 BDF 點陣字型。
 - **圖片、影音與軟體套件格式**：讀取 XPM 與 PSD 圖片；轉碼 MP2、AU 音訊與 MPEG 節目串流（MPG）影片；以 Unix compress（`.Z`）壓縮單一檔案並解析 Debian `.deb` 套件；處理 ODF 圖形與範本（ODG、FODG、OTT、OTS、OTP）；轉換 MicroDVD 字幕、TAP 測試結果、COLLADA（DAE）與 AMF 網格、IGC 滑翔機飛行日誌、KDL 文件、logrotate 設定與 AFM 字型度量。
+- **圖像、媒體與交換格式**：讀取 CUR/FLI 影像；轉碼 GSM/Voc 音訊與原生 MPEG-1/2 影片（M1V/M2V）；檢查 JAR/APK/Wheel 套件；擷取 DocBook 與 PostScript 文字；交換 SARIF 結果、Gherkin 特性、GROMACS/PQR 結構、HAProxy/dnsmasq 設定、RON 資料、UCI 棋步列表與 NumPy NPZ 封存。
 - **跨平台可用**：Windows / macOS / Linux 行為一致；ffmpeg 與 Tesseract 可在 PATH 之外自動尋找，掃描系統字型（含中日韓），並強制 UTF-8 輸入輸出。
 - **失敗也說清楚**：明確區分「不支援」「缺少依賴」「編碼失敗」，並給出下一步建議。
 
@@ -116,32 +117,32 @@ Skill 採用漸進式載入：Agent 一開始只讀取 `SKILL.md` 中繼資料�
 | 類別 | 標準格式 |
 | --- | --- |
 | 文字／資料 | `txt` `md` `html` `xml` `json` `jsonc` `csv` `tsv` `yaml` `ini` `base64` `hex` `url` `log` `jsonl` `toml` `plist` `properties` |
-| 圖片 | `png` `jpg` `webp` `avif` `heic` `bmp` `gif` `tiff` `ico` `icns` `jp2` `qoi` `pcx` `sgi` `dds` `ppm` `pgm` `pbm` `tga` `svg` `pdf` `eps` `xbm` `xpm` `psd` |
-| 音訊 | `mp3` `wav` `flac` `aac` `m4a` `m4b` `ogg` `opus` `wma` `aiff` `ac3` `eac3` `caf` `amr` `wv` `mka` `tta` `mp2` `au` |
-| 影片 | `mp4` `mkv` `webm` `avi` `mov` `flv` `wmv` `m4v` `ts` `m2ts` `ogv` `3gp` `vob` `asf` `f4v` `mpg` |
-| 壓縮檔 | `zip` `tar` `tar.gz` `tar.bz2` `tar.xz` `7z` `gz` `bz2` `xz` `zst` `br` `ar` `cpio` `lzma` `lzip` `z` `deb`、目錄 |
-| 文件 | `docx` `docm` `dotx` `dotm` `xlsx` `xlsm` `xltx` `xltm` `xlam` `pptx` `pptm` `potx` `potm` `ppsx` `ppsm` `odt` `ods` `odp` `fodt` `fods` `fodp` `odg` `fodg` `ott` `ots` `otp` `wordml` `spreadsheetml` `xps` `ofd` `sylk` `dif` `dbf` `gnumeric` `vsdx` `drawio` `msg` `epub` `rtf` `ipynb` `fb2` `sqlite` `eml` `mbox` `ics` `vcf` `mobi` `azw3` `emlx` `abw` `doc` `xls` `ppt` |
+| 圖片 | `png` `jpg` `webp` `avif` `heic` `bmp` `gif` `tiff` `ico` `icns` `jp2` `qoi` `pcx` `sgi` `dds` `ppm` `pgm` `pbm` `tga` `svg` `pdf` `eps` `xbm` `xpm` `psd` `cur` `fli` |
+| 音訊 | `mp3` `wav` `flac` `aac` `m4a` `m4b` `ogg` `opus` `wma` `aiff` `ac3` `eac3` `caf` `amr` `wv` `mka` `tta` `mp2` `au` `gsm` `voc` |
+| 影片 | `mp4` `mkv` `webm` `avi` `mov` `flv` `wmv` `m4v` `ts` `m2ts` `ogv` `3gp` `vob` `asf` `f4v` `mpg` `m1v` `m2v` |
+| 壓縮檔 | `zip` `tar` `tar.gz` `tar.bz2` `tar.xz` `7z` `gz` `bz2` `xz` `zst` `br` `ar` `cpio` `lzma` `lzip` `z` `deb` `jar` `apk` `whl`、目錄 |
+| 文件 | `docx` `docm` `dotx` `dotm` `xlsx` `xlsm` `xltx` `xltm` `xlam` `pptx` `pptm` `potx` `potm` `ppsx` `ppsm` `odt` `ods` `odp` `fodt` `fods` `fodp` `odg` `fodg` `ott` `ots` `otp` `docbook` `ps` `wordml` `spreadsheetml` `xps` `ofd` `sylk` `dif` `dbf` `gnumeric` `vsdx` `drawio` `msg` `epub` `rtf` `ipynb` `fb2` `sqlite` `eml` `mbox` `ics` `vcf` `mobi` `azw3` `emlx` `abw` `doc` `xls` `ppt` |
 | 字幕 | `srt` `vtt` `ass` `ssa` `sbv` `lrc` `ttml` `sub` `smi` `scc` `mpl2` `usf` `microdvd` |
 | 地理空間 | `gpx` `kml` `geojson` `wkt` `osm` `tcx` `nmea` `igc` |
-| 結構化資料 | `rss` `atom` `sitemap` `opml` `har` `junit` `dot` `dotenv` `mermaid` `qif` `ofx` `patch` `mt940` `po` `spdx` `gedcom` `debcontrol` `tap` |
+| 結構化資料 | `rss` `atom` `sitemap` `opml` `har` `junit` `dot` `dotenv` `mermaid` `qif` `ofx` `patch` `mt940` `po` `spdx` `gedcom` `debcontrol` `tap` `sarif` `cucumber` |
 | 生物序列 | `fasta` `fastq` `bed` `gff` `gtf` `genbank` `pdb` `sam` `newick` `clustal` `stockholm` `phylip` `wig` `nexus` `mmcif` `paf` `gfa` `embl` |
 | 財務資料 | `qif` `ofx` `mt940` `ledger` `camt` `beancount` `fix` |
 | 標記 / 圖表 | `rst` `org` `adoc` `mediawiki` `tex` `bbcode` `man` `textile` `creole` `pod` `rdoc` |
 | 維運日誌 | `syslog` `accesslog` `hosts` `errorlog` `w3clog` `netflow` `nmap` `zeek` `snort` |
-| 機器學習 | `arff` `libsvm` `npy` |
+| 機器學習 | `arff` `libsvm` `npy` `npz` |
 | 3D 網格 | `obj` `stl` `ply` `off` `gcode` `3mf` `gltf` `dae` `amf` |
 | 文獻引用 | `bib` `ris` `csljson` `nbib` `endnote` `mods` |
-| 二進位序列化 | `cbor` `msgpack` `bson` `pbtxt` `sexp` `bencode` `edn` `gml` `ntriples` `nquads` `turtle` `json5` `hjson` `ubjson` `kdl` |
-| 系統設定 | `crontab` `fstab` `ldif` `desktop` `systemd` `sshconfig` `dns` `reg` `xresources` `dockerfile` `pkgconfig` `wireguard` `robots` `hcl` `nginx` `apacheconf` `gitconfig` `makefile` `netrc` `resolv` `sysctl` `logrotate` |
+| 二進位序列化 | `cbor` `msgpack` `bson` `pbtxt` `sexp` `bencode` `edn` `gml` `ntriples` `nquads` `turtle` `json5` `hjson` `ubjson` `kdl` `ron` |
+| 系統設定 | `crontab` `fstab` `ldif` `desktop` `systemd` `sshconfig` `dns` `reg` `xresources` `dockerfile` `pkgconfig` `wireguard` `robots` `hcl` `nginx` `apacheconf` `gitconfig` `makefile` `netrc` `resolv` `sysctl` `logrotate` `haproxy` `dnsmasq` |
 | 遙測 / 封包擷取 | `prometheus` `pcap` `logfmt` `influx` `statsd` `graphite` `cef` `ltsv` `pcapng` `leef` |
-| 化學結構 | `sdf` `xyz` `mol2` `cml` `smiles` `mol` `pdbqt` |
-| 遊戲棋譜 | `pgn` `sgf` `fen` `epd` |
+| 化學結構 | `sdf` `xyz` `mol2` `cml` `smiles` `mol` `pdbqt` `gro` `pqr` |
+| 遊戲棋譜 | `pgn` `sgf` `fen` `epd` `uci` |
 | 網頁封存 | `mhtml` `warc` |
 | 憑證 / 金鑰 | `pem` `der` `jwt` `sshpubkey` `knownhosts` |
 | 播放清單 | `m3u` `pls` `xspf` `cue` `asx` `wpl` `smil` |
 | 字型 | `ttf` `otf` `woff` `ttc` `bdf` `afm` |
 
-1512 個輸入名稱（標準格式名與別名，例如 `jpeg`、`tif`、`mk3d`、`apng`、`flac`、`docx`、
+1550 個輸入名稱（標準格式名與別名，例如 `jpeg`、`tif`、`mk3d`、`apng`、`flac`、`docx`、
 `bashrc`、`h265`、`matroska`）會先正規化為上述標準格式再進入路由圖。
 如此一來可接受大量真實格式名稱，又不致讓路由圖無限制膨脹。標準格式名優先於別名，
 因此 `docm`、`avif`、`mka` 不會被改寫成其他格式。編碼器層級輸出以選項表達：
@@ -213,14 +214,14 @@ register(MyConverter())
 python -m unittest discover -s tests -v
 ```
 
-192 個端到端測試涵蓋文字／資料互轉、Markdown/HTML、文字渲染、圖片轉換與現代圖片格式
+204 個端到端測試涵蓋文字／資料互轉、Markdown/HTML、文字渲染、圖片轉換與現代圖片格式
 （AVIF、JPEG 2000、QOI、PCX、SGI、DDS、ICNS、HEIC）、音訊／影片轉換（有 ffmpeg 時）、
 文件與 PDF 文字擷取、工作表匯出 CSV、PDF 頁面渲染、文字轉 PDF（拉丁文字可選取、中日韓柵格化）、
 字幕互轉、壓縮檔與單檔壓縮往返（含 7z、bz2、xz）、SVG 柵格化、路由守衛、自訂轉換器、
 字型探索與 CLI。
 
 - 跨領域轉換依賴中間格式，可能有損（例如 `video → ASCII` 只保留亮度結構）。
-- 1512 指的是可辨識的輸入格式名稱總數（去重後的標準格式名、副檔名、編碼器名稱、容器名稱與別名）；實際解碼能力取決於 Pillow／ffmpeg／選用依賴。
+- 1550 指的是可辨識的輸入格式名稱總數（去重後的標準格式名、副檔名、編碼器名稱、容器名稱與別名）；實際解碼能力取決於 Pillow／ffmpeg／選用依賴。
 - SVG 柵格化需要 resvg-py 或 CairoSVG；OCR 需要本機 Tesseract；PDF 頁面渲染用 pypdfium2，PDF 文字用 pypdf。
 - 文字轉 PDF 以內建 Helvetica 輸出可選取文字；超出 Latin-1 的字元（中日韓、emoji）會渲染為無損頁面影像，並在結果中提示。
 - 7z 依賴 py7zr；HEIC/HEIF 依賴 pillow-heif；Office/ODF/EPUB/RTF/Notebook/FB2 以標準庫擷取文字，不保留版面。

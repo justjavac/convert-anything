@@ -818,5 +818,136 @@ class EpdConverter(Converter):
             _write_text(target, _delimited(_fen_rows(docs), "\t" if dst == "tsv" else ","))
 
 
-for _converter in (PgnConverter(), SgfConverter(), FenConverter(), EpdConverter()):
+_UCI_MOVE = re.compile(r"[a-h][1-8][a-h][1-8][qrbn]?")
+
+
+def _parse_uci(text: str) -> dict[str, object]:
+    moves: list[str] = []
+    fen = ""
+    startpos = True
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("position "):
+            tokens = line.split()
+            if "fen" in tokens:
+                index = tokens.index("fen")
+                end = tokens.index("moves") if "moves" in tokens else len(tokens)
+                fen = " ".join(tokens[index + 1:end])
+                startpos = False
+            if "moves" in tokens:
+                moves.extend(
+                    token for token in tokens[tokens.index("moves") + 1:] if _UCI_MOVE.fullmatch(token)
+                )
+            continue
+        if line in {"go", "stop", "quit", "uci", "isready", "ucinewgame", "readyok"}:
+            continue
+        for token in line.split():
+            token = token.strip(".,;")
+            if _UCI_MOVE.fullmatch(token):
+                moves.append(token)
+    if not moves and not fen:
+        raise ConversionFailed("no UCI moves found")
+    return {"format": "uci", "startpos": startpos, "fen": fen, "moves": moves}
+
+
+def _uci_document(value: object) -> dict[str, object]:
+    if isinstance(value, list):
+        value = {"format": "uci", "startpos": True, "fen": "", "moves": value}
+    if not isinstance(value, dict):
+        raise ConversionFailed("UCI document must be an object")
+    moves = value.get("moves")
+    if not isinstance(moves, list):
+        raise ConversionFailed("UCI document has no moves array")
+    normalized = [str(move) for move in moves if _UCI_MOVE.fullmatch(str(move))]
+    if not normalized:
+        raise ConversionFailed("UCI document has no valid moves")
+    return {
+        "format": "uci",
+        "startpos": bool(value.get("startpos", True)),
+        "fen": str(value.get("fen", "")),
+        "moves": normalized,
+    }
+
+
+def _uci_rows(document: dict[str, object]) -> list[dict[str, object]]:
+    moves = document.get("moves")
+    assert isinstance(moves, list)
+    rows: list[dict[str, object]] = []
+    for index, move in enumerate(moves, 1):
+        rows.append(
+            {
+                "ply": index,
+                "move": move,
+                "startpos": document.get("startpos", True),
+                "fen": document.get("fen", ""),
+            }
+        )
+    return rows
+
+
+def _uci_from_rows(rows: list[dict[str, str]]) -> dict[str, object]:
+    moves = [row["move"] for row in rows if row.get("move")]
+    first = rows[0] if rows else {}
+    return _uci_document(
+        {
+            "format": "uci",
+            "startpos": str(first.get("startpos", "true")).lower() != "false",
+            "fen": first.get("fen", ""),
+            "moves": moves,
+        }
+    )
+
+
+def _write_uci(document: dict[str, object]) -> str:
+    normalized = _uci_document(document)
+    position = (
+        "position startpos"
+        if normalized["startpos"] or not normalized["fen"]
+        else f"position fen {normalized['fen']}"
+    )
+    moves = " ".join(normalized["moves"])
+    return f"{position} moves {moves}\n"
+
+
+class UciConverter(Converter):
+    name = "uci-convert"
+    sources = frozenset({"uci", "json", "csv", "tsv"})
+    targets = frozenset({"uci", "json", "csv", "tsv", "md"})
+    cost = 3
+    note = "Convert UCI engine move lists to/from JSON, CSV, TSV and Markdown"
+    pairs = frozenset(
+        (source, target)
+        for source in ("uci", "json", "csv", "tsv")
+        for target in ("uci", "json", "csv", "tsv", "md")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "uci":
+            document = _parse_uci(_read_text(source))
+        elif src == "json":
+            try:
+                document = _uci_document(json.loads(_read_text(source)))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            document = _uci_from_rows(_from_delimited(_read_text(source), "\t" if src == "tsv" else ","))
+        if dst == "uci":
+            _write_text(target, _write_uci(document))
+        elif dst == "json":
+            _write_text(target, json.dumps(document, ensure_ascii=False, indent=2) + "\n")
+        elif dst == "md":
+            moves = document["moves"]
+            assert isinstance(moves, list)
+            lines = ["# UCI moves", "", "| Ply | Move |", "| --- | --- |"]
+            lines.extend(f"| {index} | {move} |" for index, move in enumerate(moves, 1))
+            _write_text(target, "\n".join(lines) + "\n")
+        else:
+            _write_text(target, _delimited(_uci_rows(document), "\t" if dst == "tsv" else ","))
+
+
+for _converter in (PgnConverter(), SgfConverter(), FenConverter(), EpdConverter(), UciConverter()):
     register(_converter)

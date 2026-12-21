@@ -1187,7 +1187,361 @@ class TapConverter(Converter):
             _write_text(target, _delimited(_tap_rows(document), "\t" if dst == "tsv" else ","))
 
 
+# -- SARIF ---------------------------------------------------------------
+
+_SARIF_FIELDS = ("rule_id", "level", "message", "file", "line", "column", "tool")
+
+
+def _sarif_results(document: dict[str, object]) -> list[dict[str, object]]:
+    results = document.get("results")
+    if not isinstance(results, list):
+        raise ConversionFailed("SARIF document has no results array")
+    rows: list[dict[str, object]] = []
+    for index, item in enumerate(results):
+        if not isinstance(item, dict):
+            continue
+        location = item.get("locations")
+        place: dict[str, object] = {}
+        if isinstance(location, list) and location and isinstance(location[0], dict):
+            physical = location[0].get("physicalLocation")
+            if isinstance(physical, dict):
+                address = physical.get("artifactLocation")
+                if isinstance(address, dict):
+                    place["file"] = address.get("uri", "")
+                region = physical.get("region")
+                if isinstance(region, dict):
+                    place["line"] = region.get("startLine", "")
+                    place["column"] = region.get("startColumn", "")
+        message = item.get("message")
+        rows.append(
+            {
+                "rule_id": item.get("ruleId", f"result-{index + 1}"),
+                "level": item.get("level", "warning"),
+                "message": message.get("text", "") if isinstance(message, dict) else str(message or ""),
+                "file": place.get("file", ""),
+                "line": place.get("line", ""),
+                "column": place.get("column", ""),
+                "tool": str(document.get("tool", "")),
+            }
+        )
+    return rows
+
+
+def _sarif_document(value: object) -> dict[str, object]:
+    if isinstance(value, list):
+        value = {"format": "sarif", "version": "2.1.0", "results": value}
+    if not isinstance(value, dict):
+        raise ConversionFailed("SARIF document must be an object")
+    document = dict(value)
+    document.setdefault("format", "sarif")
+    document.setdefault("version", "2.1.0")
+    if "results" not in document:
+        raise ConversionFailed("SARIF document has no results array")
+    return document
+
+
+def _sarif_from_rows(rows: list[dict[str, str]]) -> dict[str, object]:
+    results: list[dict[str, object]] = []
+    tool = ""
+    for row in rows:
+        tool = tool or str(row.get("tool", ""))
+        location: dict[str, object] = {}
+        if row.get("file"):
+            location["artifactLocation"] = {"uri": row["file"]}
+        region: dict[str, object] = {}
+        if row.get("line"):
+            region["startLine"] = int(row["line"])
+        if row.get("column"):
+            region["startColumn"] = int(row["column"])
+        if region:
+            location["region"] = region
+        result: dict[str, object] = {
+            "ruleId": row.get("rule_id") or "unknown",
+            "level": row.get("level") or "warning",
+            "message": {"text": row.get("message", "")},
+        }
+        if location:
+            result["locations"] = [{"physicalLocation": location}]
+        results.append(result)
+    return _sarif_document(
+        {
+            "format": "sarif",
+            "version": "2.1.0",
+            "tool": tool,
+            "results": results,
+        }
+    )
+
+
+def _write_sarif_text(document: dict[str, object]) -> str:
+    lines = [f"SARIF {document.get('version', '2.1.0')}"]
+    if document.get("tool"):
+        lines.append(f"Tool: {document['tool']}")
+    lines.append("")
+    for row in _sarif_results(document):
+        location = f"{row['file']}:{row['line']}" if row["file"] else "-"
+        lines.append(
+            f"[{str(row['level']).upper()}] {row['rule_id']} {location} - {row['message']}"
+        )
+    return "\n".join(lines) + "\n"
+
+
+def _write_sarif_markdown(document: dict[str, object]) -> str:
+    lines = ["# SARIF results", ""]
+    rows = _sarif_results(document)
+    if not rows:
+        return "\n".join(lines) + "\n"
+    lines.append("| Level | Rule | Location | Message |")
+    lines.append("| --- | --- | --- | --- |")
+    for row in rows:
+        location = f"{row['file']}:{row['line']}" if row["file"] else "-"
+        message = str(row["message"]).replace("|", "\\|")
+        lines.append(
+            f"| {row['level']} | {row['rule_id']} | {location} | {message} |"
+        )
+    return "\n".join(lines) + "\n"
+
+
+class SarifConverter(Converter):
+    name = "sarif-convert"
+    sources = frozenset({"sarif", "json", "csv", "tsv"})
+    targets = frozenset({"sarif", "json", "csv", "tsv", "md", "txt"})
+    cost = 3
+    note = "Convert SARIF static-analysis results to/from JSON, CSV, TSV and Markdown"
+    pairs = frozenset(
+        (source, target)
+        for source in ("sarif", "json", "csv", "tsv")
+        for target in ("sarif", "json", "csv", "tsv", "md", "txt")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src in {"sarif", "json"}:
+            try:
+                document = _sarif_document(json.loads(_read_text(source)))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            document = _sarif_from_rows(
+                _from_delimited(_read_text(source), "\t" if src == "tsv" else ",")
+            )
+        if dst == "sarif":
+            _write_text(target, json.dumps(document, ensure_ascii=False, indent=2) + "\n")
+        elif dst == "json":
+            _write_text(target, json.dumps(_sarif_results(document), ensure_ascii=False, indent=2) + "\n")
+        elif dst == "md":
+            _write_text(target, _write_sarif_markdown(document))
+        elif dst == "txt":
+            _write_text(target, _write_sarif_text(document))
+        else:
+            _write_text(target, _delimited(_sarif_results(document), "\t" if dst == "tsv" else ","))
+
+
+# -- Gherkin / Cucumber ---------------------------------------------------
+
+_CUCUMBER_KEYWORDS = ("Feature", "Rule", "Background", "Scenario", "Scenario Outline", "Examples", "Given", "When", "Then", "And", "But")
+
+
+def _parse_cucumber(text: str) -> dict[str, object]:
+    document: dict[str, object] = {
+        "format": "cucumber",
+        "feature": "",
+        "description": [],
+        "scenarios": [],
+    }
+    scenario: dict[str, object] | None = None
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("@"):
+            continue
+        step_keywords = {"Given", "When", "Then", "And", "But"}
+        matched = next(
+            (
+                keyword
+                for keyword in _CUCUMBER_KEYWORDS
+                if line == keyword
+                or line.startswith(keyword + ":")
+                or (keyword in step_keywords and line.startswith(keyword + " "))
+            ),
+            None,
+        )
+        if matched is None:
+            if scenario is not None:
+                steps = scenario.get("steps")
+                assert isinstance(steps, list) and steps
+                last = steps[-1]
+                assert isinstance(last, dict)
+                last["docstring"] = str(last.get("docstring", "")) + line + "\n"
+            else:
+                assert isinstance(document["description"], list)
+                document["description"].append(line)
+            continue
+        if line.startswith(matched + ":"):
+            value = line.split(":", 1)[1].strip()
+        elif matched in {"Given", "When", "Then", "And", "But"}:
+            value = line[len(matched):].strip()
+        else:
+            value = ""
+        if matched == "Feature":
+            document["feature"] = value or "Feature"
+        elif matched in {"Scenario", "Scenario Outline"}:
+            scenario = {"keyword": matched, "name": value, "steps": []}
+            assert isinstance(document["scenarios"], list)
+            document["scenarios"].append(scenario)
+        elif matched in {"Given", "When", "Then", "And", "But"}:
+            if scenario is None:
+                scenario = {"keyword": "Scenario", "name": "", "steps": []}
+                assert isinstance(document["scenarios"], list)
+                document["scenarios"].append(scenario)
+            steps = scenario["steps"]
+            assert isinstance(steps, list)
+            steps.append({"keyword": matched, "text": value, "docstring": ""})
+        elif matched == "Rule" and scenario is not None:
+            scenario["rule"] = value
+    return document
+
+
+def _cucumber_document(value: object) -> dict[str, object]:
+    if isinstance(value, list):
+        value = {"format": "cucumber", "feature": "Features", "scenarios": value}
+    if not isinstance(value, dict):
+        raise ConversionFailed("Cucumber document must be an object")
+    document = dict(value)
+    document.setdefault("format", "cucumber")
+    scenarios = document.get("scenarios")
+    if not isinstance(scenarios, list):
+        raise ConversionFailed("Cucumber document has no scenarios array")
+    return document
+
+
+def _cucumber_rows(document: dict[str, object]) -> list[dict[str, object]]:
+    scenarios = document.get("scenarios")
+    assert isinstance(scenarios, list)
+    rows: list[dict[str, object]] = []
+    for scenario in scenarios:
+        if not isinstance(scenario, dict):
+            continue
+        for step in scenario.get("steps", []):
+            if not isinstance(step, dict):
+                continue
+            rows.append(
+                {
+                    "feature": document.get("feature", ""),
+                    "scenario": scenario.get("name", ""),
+                    "keyword": step.get("keyword", ""),
+                    "step": step.get("text", ""),
+                    "docstring": step.get("docstring", ""),
+                }
+            )
+    return rows
+
+
+def _cucumber_from_rows(rows: list[dict[str, str]]) -> dict[str, object]:
+    scenarios: list[dict[str, object]] = []
+    current: dict[str, object] | None = None
+    feature = ""
+    for row in rows:
+        feature = feature or row.get("feature", "")
+        if not current or current.get("name") != row.get("scenario"):
+            current = {"keyword": "Scenario", "name": row.get("scenario", ""), "steps": []}
+            scenarios.append(current)
+        steps = current["steps"]
+        assert isinstance(steps, list)
+        steps.append(
+            {
+                "keyword": row.get("keyword") or "Given",
+                "text": row.get("step", ""),
+                "docstring": row.get("docstring", ""),
+            }
+        )
+    return _cucumber_document({"format": "cucumber", "feature": feature or "Features", "scenarios": scenarios})
+
+
+def _write_cucumber(document: dict[str, object]) -> str:
+    lines = [f"Feature: {document.get('feature', 'Features')}"]
+    description = document.get("description")
+    if isinstance(description, list):
+        lines.extend(str(item) for item in description if item)
+    scenarios = document.get("scenarios")
+    assert isinstance(scenarios, list)
+    for scenario in scenarios:
+        if not isinstance(scenario, dict):
+            continue
+        lines.append("")
+        keyword = scenario.get("keyword") or "Scenario"
+        name = scenario.get("name", "")
+        lines.append(f"{keyword}: {name}" if name else f"{keyword}:")
+        if scenario.get("rule"):
+            lines.append(f"  Rule: {scenario['rule']}")
+        for step in scenario.get("steps", []):
+            if not isinstance(step, dict):
+                continue
+            lines.append(f"  {step.get('keyword', 'Given')} {step.get('text', '')}")
+            if step.get("docstring"):
+                lines.append('    """')
+                lines.append(str(step["docstring"]).rstrip("\n"))
+                lines.append('    """')
+    return "\n".join(lines) + "\n"
+
+
+def _write_cucumber_markdown(document: dict[str, object]) -> str:
+    lines = [f"# {document.get('feature', 'Features')}", ""]
+    scenarios = document.get("scenarios")
+    assert isinstance(scenarios, list)
+    for scenario in scenarios:
+        if not isinstance(scenario, dict):
+            continue
+        lines.append(f"## {scenario.get('name') or 'Scenario'}")
+        for step in scenario.get("steps", []):
+            if isinstance(step, dict):
+                lines.append(f"- **{step.get('keyword', 'Given')}** {step.get('text', '')}")
+        lines.append("")
+    return "\n".join(lines) + "\n"
+
+
+class CucumberConverter(Converter):
+    name = "cucumber-convert"
+    sources = frozenset({"cucumber", "json", "csv", "tsv"})
+    targets = frozenset({"cucumber", "json", "csv", "tsv", "md"})
+    cost = 3
+    note = "Convert Gherkin feature files to/from JSON, CSV, TSV and Markdown"
+    pairs = frozenset(
+        (source, target)
+        for source in ("cucumber", "json", "csv", "tsv")
+        for target in ("cucumber", "json", "csv", "tsv", "md")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "cucumber":
+            document = _parse_cucumber(_read_text(source))
+        elif src == "json":
+            try:
+                document = _cucumber_document(json.loads(_read_text(source)))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            document = _cucumber_from_rows(
+                _from_delimited(_read_text(source), "\t" if src == "tsv" else ",")
+            )
+        if dst == "cucumber":
+            _write_text(target, _write_cucumber(document))
+        elif dst == "json":
+            _write_text(target, json.dumps(document, ensure_ascii=False, indent=2) + "\n")
+        elif dst == "md":
+            _write_text(target, _write_cucumber_markdown(document))
+        elif dst in {"csv", "tsv"}:
+            _write_text(target, _delimited(_cucumber_rows(document), "\t" if dst == "tsv" else ","))
+        else:
+            raise ConversionFailed(f"unsupported target format: {dst}")
+
+
 for _converter in (
     DockerfileConverter(), PkgConfigConverter(), PoConverter(), SpdxConverter(), TapConverter(),
+    SarifConverter(), CucumberConverter(),
 ):
     register(_converter)

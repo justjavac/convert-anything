@@ -6210,5 +6210,353 @@ class RoundNineFormatTests(unittest.TestCase):
                     self.assertTrue(find_route(source, target))
 
 
+class RoundTenFormatTests(unittest.TestCase):
+    """CUR/FLI, GSM/Voc, raw MPEG video, ZIP packages, DocBook/PostScript, SARIF/Gherkin, GRO/PQR, HAProxy/dnsmasq, RON, UCI and NPZ."""
+
+    def setUp(self) -> None:
+        self.temp = tempfile.TemporaryDirectory(prefix="ca-round10-test-")
+        self.work = Path(self.temp.name)
+
+    def tearDown(self) -> None:
+        self.temp.cleanup()
+
+    def write(self, name: str, text: str | None = None, data: bytes | None = None) -> Path:
+        path = self.work / name
+        if data is not None:
+            path.write_bytes(data)
+        else:
+            path.write_text(text or "", encoding="utf-8")
+        return path
+
+    def load(self, path: Path) -> object:
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    def test_cursor_and_fli_images(self) -> None:
+        from PIL import Image
+
+        dib = bytearray(40)
+        struct.pack_into("<IiiHHIIiiII", dib, 0, 40, 1, 2, 1, 32, 0, 0, 0, 0, 0, 0)
+        dib += bytes([0, 0, 255, 255]) + bytes(4)
+        cursor = self.write(
+            "icon.cur",
+            data=struct.pack("<HHH", 0, 2, 1)
+            + struct.pack("<BBBBHHII", 1, 1, 0, 0, 1, 32, len(dib), 22)
+            + bytes(dib),
+        )
+        self.assertEqual(sniff(cursor), "cur")
+        png = convert(cursor, self.work / "cursor.png").target
+        with Image.open(png) as image:
+            self.assertEqual(image.size, (1, 1))
+            self.assertEqual(image.convert("RGB").getpixel((0, 0)), (255, 0, 0))
+
+        fli = self.write(
+            "clip.fli",
+            data=struct.pack("<I", 1000) + b"\xaf\x12"
+            + struct.pack("<HHHHHH", 1, 16, 16, 8, 0, 10) + bytes(100),
+        )
+        self.assertEqual(sniff(fli), "fli")
+        self.assertTrue(find_route("fli", "png"))
+        self.assertTrue(find_route("cur", "jpg"))
+
+    def test_gsm_voc_and_raw_mpeg_video(self) -> None:
+        import shutil
+        import wave
+
+        if not shutil.which("ffmpeg"):
+            self.skipTest("ffmpeg is not available")
+        wav = self.work / "tone.wav"
+        with wave.open(str(wav), "wb") as handle:
+            handle.setnchannels(1)
+            handle.setsampwidth(2)
+            handle.setframerate(8000)
+            handle.writeframes(b"\x00\x00" * 800)
+
+        voc = convert(wav, self.work / "tone.voc").target
+        self.assertEqual(voc.stat().st_size > 0, True)
+        self.assertEqual(sniff(voc), "voc")
+        back = convert(voc, self.work / "back.wav").target
+        with wave.open(str(back), "rb") as handle:
+            self.assertEqual(handle.getframerate(), 8000)
+
+        if _ffmpeg_has_encoder("libgsm"):
+            gsm = convert(wav, self.work / "tone.gsm").target
+            self.assertGreater(gsm.stat().st_size, 0)
+            self.assertTrue(find_route("gsm", "wav"))
+        else:
+            self.assertTrue(find_route("wav", "gsm"))
+
+        if not (_ffmpeg_has_encoder("mpeg1video") and _ffmpeg_has_encoder("mpeg2video")):
+            self.skipTest("raw MPEG video encoders are not available")
+        source = subprocess.run(
+            [
+                shutil.which("ffmpeg") or "ffmpeg", "-hide_banner", "-loglevel", "error",
+                "-y", "-f", "lavfi", "-i", "testsrc=size=64x64:rate=25:duration=0.4",
+                "-c:v", "libx264", "-pix_fmt", "yuv420p", str(self.work / "clip.mp4"),
+            ],
+            capture_output=True,
+        )
+        self.assertEqual(source.returncode, 0, source.stderr.decode("utf-8", "replace"))
+        mp4 = self.work / "clip.mp4"
+        for ext in ("m1v", "m2v"):
+            with self.subTest(ext=ext):
+                elementary = convert(mp4, self.work / f"clip.{ext}").target
+                self.assertGreater(elementary.stat().st_size, 0)
+                self.assertIn(sniff(elementary), {"m1v", "m2v"})
+                decoded = convert(elementary, self.work / f"back_{ext}.mp4").target
+                self.assertGreater(decoded.stat().st_size, 0)
+
+    def test_zip_based_package_metadata(self) -> None:
+        import zipfile
+
+        packages = {
+            "jar": {
+                "META-INF/MANIFEST.MF": "Manifest-Version: 1.0\nMain-Class: Main\n",
+                "Main.class": b"cafe",
+            },
+            "apk": {
+                "AndroidManifest.xml": b'<manifest package="demo"/>',
+                "classes.dex": b"dex\n035\x00",
+            },
+            "whl": {
+                "demo-1.0.dist-info/WHEEL": "Wheel-Version: 1.0\nGenerator: test\n",
+                "demo-1.0.dist-info/METADATA": "Name: demo\nVersion: 1.0\n",
+                "demo/__init__.py": b"",
+            },
+        }
+        for fmt, members in packages.items():
+            with self.subTest(fmt=fmt):
+                path = self.work / f"app.{fmt}"
+                with zipfile.ZipFile(path, "w") as archive:
+                    for name, value in members.items():
+                        archive.writestr(name, value)
+                self.assertEqual(sniff(path), fmt)
+                report = self.load(convert(path, self.work / f"app_{fmt}.json").target)
+                self.assertEqual(report["format"], fmt)
+                self.assertEqual(report["entry_count"], len(members))
+                text = convert(path, self.work / f"app_{fmt}.txt").target
+                self.assertIn("Entries:", text.read_text(encoding="utf-8"))
+
+    def test_docbook_and_postscript(self) -> None:
+        book = self.write(
+            "guide.docbook",
+            '<?xml version="1.0"?><!DOCTYPE article PUBLIC "-//OASIS//DTD DocBook XML V4.5//EN" '
+            '"http://www.oasis-open.org/docbook/xml/4.5/docbookx.dtd">'
+            "<article><title>Guide</title><section><title>Intro</title>"
+            "<para>Hello &amp; welcome.</para></section></article>",
+        )
+        self.assertEqual(sniff(book), "docbook")
+        document = self.load(convert(book, self.work / "guide.json").target)
+        self.assertEqual(document["title"], "Guide")
+        self.assertEqual(document["sections"][0]["title"], "Intro")
+        md = convert(book, self.work / "guide.md").target
+        self.assertIn("# Guide", md.read_text(encoding="utf-8"))
+
+        ps = self.write(
+            "sheet.ps",
+            "%!PS-Adobe-3.0\n%%Title: Sample\n"
+            "/Times-Roman findfont 12 scalefont setfont\n72 720 moveto (Hello world) show\nshowpage\n",
+        )
+        self.assertEqual(sniff(ps), "ps")
+        document = self.load(convert(ps, self.work / "sheet.json").target)
+        self.assertEqual(document["title"], "Sample")
+        self.assertIn("Hello world", document["lines"])
+        rebuilt = convert(self.work / "sheet.json", self.work / "rebuilt.ps").target
+        self.assertTrue(rebuilt.read_text(encoding="utf-8").startswith("%!PS-Adobe-3.0"))
+
+    def test_sarif_results(self) -> None:
+        report = self.write(
+            "report.sarif",
+            json.dumps(
+                {
+                    "version": "2.1.0",
+                    "tool": "semgrep",
+                    "results": [
+                        {
+                            "ruleId": "r1", "level": "error",
+                            "message": {"text": "bad call"},
+                            "locations": [
+                                {
+                                    "physicalLocation": {
+                                        "artifactLocation": {"uri": "a.py"},
+                                        "region": {"startLine": 7},
+                                    }
+                                }
+                            ],
+                        }
+                    ],
+                }
+            ),
+        )
+        self.assertEqual(sniff(report), "sarif")
+        rows = self.load(convert(report, self.work / "report.json").target)
+        self.assertEqual(rows[0]["rule_id"], "r1")
+        self.assertEqual(rows[0]["file"], "a.py")
+        csv = convert(report, self.work / "report.csv").target
+        self.assertIn("rule_id,level,message", csv.read_text(encoding="utf-8"))
+        full = self.write(
+            "full.json",
+            json.dumps(
+                {
+                    "version": "2.1.0", "tool": "semgrep",
+                    "results": [{"ruleId": "r2", "level": "warning", "message": {"text": "note"}}],
+                }
+            ),
+        )
+        rebuilt = convert(full, self.work / "rebuilt.sarif").target
+        document = self.load(rebuilt)
+        self.assertEqual(document["results"][0]["ruleId"], "r2")
+
+    def test_gherkin_features(self) -> None:
+        feature = self.write(
+            "login.feature",
+            "Feature: Login\n  As a user\n  Scenario: Success\n"
+            "    Given a valid user\n    When I sign in\n    Then I see the dashboard\n",
+        )
+        self.assertEqual(sniff(feature), "cucumber")
+        document = self.load(convert(feature, self.work / "login.json").target)
+        self.assertEqual(document["feature"], "Login")
+        scenario = document["scenarios"][0]
+        self.assertEqual(scenario["name"], "Success")
+        self.assertEqual([step["keyword"] for step in scenario["steps"]], ["Given", "When", "Then"])
+        rows = convert(feature, self.work / "login_rows.csv").target
+        self.assertIn("a valid user", rows.read_text(encoding="utf-8"))
+        md = convert(feature, self.work / "login.md").target
+        self.assertIn("## Success", md.read_text(encoding="utf-8"))
+        rebuilt = convert(self.work / "login.json", self.work / "rebuilt.feature").target
+        self.assertIn("Given a valid user", rebuilt.read_text(encoding="utf-8"))
+
+    def test_gromacs_and_pqr_structures(self) -> None:
+        gro = self.write(
+            "sys.gro",
+            "Water box\n    2\n"
+            "    1MET    O  1   1   0.000   0.000   0.000\n"
+            "    2MET    C  2   2   0.100   0.100   0.100\nEND\n",
+        )
+        self.assertEqual(sniff(gro), "gro")
+        document = self.load(convert(gro, self.work / "sys.json").target)
+        self.assertEqual(len(document["atoms"]), 2)
+        self.assertEqual(document["atoms"][0]["residue"], "MET")
+        rebuilt = convert(self.work / "sys.json", self.work / "rebuilt.gro").target
+        self.assertIn("Water box", rebuilt.read_text(encoding="utf-8"))
+
+        pqr = self.write(
+            "mol.pqr",
+            "ATOM      1  O   MET A   1      11.104  13.207  16.255 -0.3000 1.4000\n"
+            "ATOM      2  C   MET A   1      11.500  13.500  16.500  0.1000 1.7000\nEND\n",
+        )
+        self.assertEqual(sniff(pqr), "pqr")
+        document = self.load(convert(pqr, self.work / "mol.json").target)
+        self.assertEqual(document["atoms"][0]["charge"], -0.3)
+        rows = convert(pqr, self.work / "mol.csv").target
+        self.assertIn("charge,radius", rows.read_text(encoding="utf-8"))
+        rebuilt = convert(self.work / "mol.json", self.work / "rebuilt.pqr").target
+        self.assertIn("-0.3000", rebuilt.read_text(encoding="utf-8"))
+
+    def test_haproxy_and_dnsmasq_configs(self) -> None:
+        config = self.write(
+            "haproxy.cfg",
+            "global\n    maxconn 4096\n    daemon\ndefaults\n    mode http\n"
+            "frontend web\n    bind *:80\n    default_backend app\n"
+            "backend app\n    server s1 127.0.0.1:8080 check\n",
+        )
+        self.assertEqual(sniff(config), "haproxy")
+        document = self.load(convert(config, self.work / "haproxy.json").target)
+        sections = [section["name"] for section in document["sections"]]
+        self.assertEqual(sections[:3], ["global", "defaults", "frontend"])
+        rows = convert(config, self.work / "haproxy.csv").target
+        self.assertIn("section,section_value,key,value", rows.read_text(encoding="utf-8"))
+        rebuilt = convert(self.work / "haproxy.json", self.work / "rebuilt.haproxy").target
+        self.assertIn("maxconn 4096", rebuilt.read_text(encoding="utf-8"))
+
+        dns = self.write(
+            "dnsmasq.conf",
+            "interface=lo\naddress=/example.test/127.0.0.1\nserver=1.1.1.1\n"
+            "dhcp-range=192.168.1.10,192.168.1.100,12h\n",
+        )
+        self.assertEqual(sniff(dns), "dnsmasq")
+        document = self.load(convert(dns, self.work / "dnsmasq.json").target)
+        self.assertEqual(document["settings"][0], {"key": "interface", "value": "lo"})
+        rebuilt = convert(self.work / "dnsmasq.json", self.work / "rebuilt.dnsmasq").target
+        self.assertIn("address=/example.test/127.0.0.1", rebuilt.read_text(encoding="utf-8"))
+
+    def test_ron_documents(self) -> None:
+        ron = self.write(
+            "config.ron",
+            'Config(\n    name: "demo",\n    enabled: true,\n'
+            "    values: [1, 2, 3],\n    nested: (alpha: 1.5, beta: None),\n)\n",
+        )
+        self.assertEqual(sniff(ron), "ron")
+        document = self.load(convert(ron, self.work / "config.json").target)
+        fields = document["fields"]
+        self.assertEqual(fields["name"], "demo")
+        self.assertEqual(fields["values"], [1, 2, 3])
+        self.assertIsNone(fields["nested"]["beta"])
+        rebuilt = convert(self.work / "config.json", self.work / "rebuilt.ron").target
+        self.assertIn("Config(", rebuilt.read_text(encoding="utf-8"))
+
+    def test_uci_move_lists(self) -> None:
+        uci = self.write("game.uci", "position startpos moves e2e4 e7e5 g1f3 b8c6\n")
+        self.assertEqual(sniff(uci), "uci")
+        document = self.load(convert(uci, self.work / "game.json").target)
+        self.assertEqual(document["moves"], ["e2e4", "e7e5", "g1f3", "b8c6"])
+        rows = convert(uci, self.work / "game.csv").target
+        self.assertIn("ply,move,startpos,fen", rows.read_text(encoding="utf-8"))
+        md = convert(uci, self.work / "game.md").target
+        self.assertIn("| 4 | b8c6 |", md.read_text(encoding="utf-8"))
+        rebuilt = convert(self.work / "game.json", self.work / "rebuilt.uci").target
+        self.assertEqual(
+            rebuilt.read_text(encoding="utf-8").strip(),
+            "position startpos moves e2e4 e7e5 g1f3 b8c6",
+        )
+
+    def test_npz_archives(self) -> None:
+        source = self.write(
+            "arrays.json",
+            json.dumps(
+                {
+                    "format": "npz",
+                    "arrays": {
+                        "x": {
+                            "dtype": "<i4", "shape": [2, 2],
+                            "fortran_order": False, "data": [[1, 2], [3, 4]],
+                        }
+                    },
+                }
+            ),
+        )
+        archive = convert(source, self.work / "arrays.npz").target
+        self.assertEqual(sniff(archive), "npz")
+        document = self.load(convert(archive, self.work / "back.json").target)
+        self.assertEqual(document["arrays"]["x"]["data"], [[1, 2], [3, 4]])
+        csv = convert(archive, self.work / "arrays.csv").target
+        self.assertIn("array,index,value", csv.read_text(encoding="utf-8"))
+
+    def test_round10_aliases_and_routes(self) -> None:
+        expected = {
+            "cur": "cur", "fli": "flic", "gsm": "gsm610", "voc": "creativevoice",
+            "m1v": "rawmpeg1", "m2v": "mpeg2video", "jar": "javaarchive",
+            "apk": "androidpackage", "whl": "pythonwheel", "docbook": "dbk",
+            "ps": "postscript", "sarif": "sarifjson", "cucumber": "gherkin",
+            "gro": "gromacs", "pqr": "pqr", "haproxy": "haproxyconf",
+            "dnsmasq": "dnsmasqconf", "ron": "rustyobjectnotation",
+            "uci": "ucimoves", "npz": "numpyarchive",
+        }
+        for canonical, alias in expected.items():
+            with self.subTest(alias=alias):
+                self.assertEqual(normalize(canonical), canonical)
+                self.assertEqual(normalize(alias), canonical)
+        pairs = [
+            ("cur", "png"), ("fli", "png"), ("gsm", "wav"), ("voc", "wav"),
+            ("m1v", "mp4"), ("m2v", "mp4"), ("jar", "json"), ("apk", "md"),
+            ("whl", "json"), ("docbook", "md"), ("ps", "txt"),
+            ("sarif", "csv"), ("cucumber", "md"), ("gro", "tsv"),
+            ("pqr", "json"), ("haproxy", "csv"), ("dnsmasq", "json"),
+            ("ron", "json"), ("uci", "md"), ("npz", "csv"),
+        ]
+        for source, target in pairs:
+            with self.subTest(source=source, target=target):
+                self.assertTrue(find_route(source, target))
+
+
 if __name__ == "__main__":
     unittest.main()

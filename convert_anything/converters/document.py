@@ -508,6 +508,227 @@ class PdfRender(Converter):
             )
 
 
+def _strip_ns(tag: str) -> str:
+    return tag.rsplit("}", 1)[-1].lower()
+
+
+def _docbook_text(element: ET.Element) -> str:
+    return " ".join("".join(element.itertext()).split())
+
+
+def _parse_docbook(text: str) -> dict[str, object]:
+    try:
+        root = ET.fromstring(text)
+    except ET.ParseError as exc:
+        raise ConversionFailed(f"invalid DocBook XML: {exc}") from exc
+    document: dict[str, object] = {
+        "format": "docbook",
+        "root": _strip_ns(root.tag),
+        "title": "",
+        "sections": [],
+        "paragraphs": [],
+    }
+    for child in root.iter():
+        name = _strip_ns(child.tag)
+        value = _docbook_text(child)
+        if not value:
+            continue
+        if name == "title" and not document["title"]:
+            document["title"] = value
+        elif name in {"para", "simpara"}:
+            assert isinstance(document["paragraphs"], list)
+            document["paragraphs"].append(value)
+        elif name in {"sect1", "sect2", "sect3", "section"}:
+            title = ""
+            for node in child:
+                if _strip_ns(node.tag) == "title":
+                    title = _docbook_text(node)
+                    break
+            paragraphs = [
+                _docbook_text(node)
+                for node in child.iter()
+                if _strip_ns(node.tag) in {"para", "simpara"}
+            ]
+            assert isinstance(document["sections"], list)
+            document["sections"].append({"title": title, "paragraphs": paragraphs})
+    return document
+
+
+def _write_docbook(document: dict[str, object]) -> str:
+    def escape(value: object) -> str:
+        return (
+            str(value)
+            .replace("&", "&amp;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;")
+        )
+
+    lines = [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        '<!DOCTYPE article PUBLIC "-//OASIS//DTD DocBook XML V4.5//EN" '
+        '"http://www.oasis-open.org/docbook/xml/4.5/docbookx.dtd">',
+        '<article>',
+    ]
+    if document.get("title"):
+        lines.append(f"  <title>{escape(document['title'])}</title>")
+    sections = document.get("sections")
+    if isinstance(sections, list):
+        for section in sections:
+            if not isinstance(section, dict):
+                continue
+            lines.append("  <section>")
+            if section.get("title"):
+                lines.append(f"    <title>{escape(section['title'])}</title>")
+            for paragraph in section.get("paragraphs", []):
+                lines.append(f"    <para>{escape(paragraph)}</para>")
+            lines.append("  </section>")
+    paragraphs = document.get("paragraphs")
+    if isinstance(paragraphs, list):
+        for paragraph in paragraphs:
+            lines.append(f"  <para>{escape(paragraph)}</para>")
+    lines.append("</article>")
+    return "\n".join(lines) + "\n"
+
+
+_PS_SHOW = re.compile(rb"\((?:\\.|[^\\)])*\)\s*(?:show|Tj)", re.DOTALL)
+_PS_TITLE = re.compile(rb"^%%Title:\s*(.+)$", re.MULTILINE)
+
+
+def _ps_unescape(raw: bytes) -> str:
+    text = raw.decode("latin-1", errors="replace")
+    result: list[str] = []
+    index = 0
+    while index < len(text):
+        char = text[index]
+        if char == "\\" and index + 1 < len(text):
+            index += 1
+            escaped = text[index]
+            result.append(
+                {"n": "\n", "r": "\r", "t": "\t", "b": "\b", "f": "\f"}.get(
+                    escaped, escaped
+                )
+            )
+        elif char in "()":
+            index += 1
+        else:
+            result.append(char)
+        index += 1
+    return "".join(result)
+
+
+def _parse_postscript(data: bytes) -> dict[str, object]:
+    if not data.startswith(b"%!PS"):
+        raise ConversionFailed("not a PostScript document")
+    data = data[:4 * 1024 * 1024]
+    title_match = _PS_TITLE.search(data)
+    title = title_match.group(1).decode("latin-1", errors="replace").strip() if title_match else ""
+    lines: list[str] = []
+    for match in _PS_SHOW.finditer(data):
+        token = match.group(0)
+        opening = token.index(b"(")
+        closing = token.rindex(b")")
+        value = _ps_unescape(token[opening + 1:closing]).strip()
+        if value:
+            lines.append(value)
+    return {
+        "format": "ps",
+        "title": title,
+        "lines": lines,
+    }
+
+
+def _ps_quote(value: object) -> str:
+    text = str(value)
+    for source, target in (("\\", "\\\\"), ("(", "\\("), (")", "\\)")):
+        text = text.replace(source, target)
+    return f"({text})"
+
+
+def _write_postscript(document: dict[str, object]) -> str:
+    lines = ["%!PS-Adobe-3.0"]
+    if document.get("title"):
+        lines.append(f"%%Title: {document['title']}")
+    lines += [
+        "%%Pages: 1",
+        "%%EndComments",
+        "/Times-Roman findfont 12 scalefont setfont",
+        "72 720 moveto",
+    ]
+    text_lines = document.get("lines")
+    if isinstance(text_lines, list):
+        for index, value in enumerate(text_lines):
+            if index:
+                lines.append("0 -16 rmoveto")
+            lines.append(f"{_ps_quote(value)} show")
+    lines += ["showpage", "%%EOF"]
+    return "\n".join(lines) + "\n"
+
+
+class MarkupDocumentConverter(Converter):
+    name = "markup-document"
+    sources = frozenset({"docbook", "ps", "json"})
+    targets = frozenset({"docbook", "ps", "json", "txt", "md"})
+    cost = 5
+    note = "Extract DocBook/PostScript text to JSON, TXT and MD; write DocBook/PostScript from JSON"
+    pairs = frozenset(
+        {
+            ("docbook", "json"), ("docbook", "txt"), ("docbook", "md"),
+            ("ps", "json"), ("ps", "txt"), ("ps", "md"),
+            ("json", "docbook"), ("json", "ps"),
+        }
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "json":
+            try:
+                document = json.loads(source.read_text(encoding="utf-8-sig", errors="replace"))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+            if not isinstance(document, dict):
+                raise ConversionFailed("JSON document must be an object")
+        elif src == "docbook":
+            document = _parse_docbook(
+                source.read_text(encoding="utf-8-sig", errors="replace")
+            )
+        elif src == "ps":
+            document = _parse_postscript(source.read_bytes())
+        else:
+            raise ConversionFailed(f"unsupported source format: {src}")
+        if dst == "json":
+            target.write_text(
+                json.dumps(document, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+            )
+        elif dst == "docbook":
+            target.write_text(_write_docbook(document), encoding="utf-8")
+        elif dst == "ps":
+            target.write_text(_write_postscript(document), encoding="utf-8")
+        elif dst in {"txt", "md"}:
+            if src == "docbook":
+                parts = [str(document.get("title", ""))]
+                paragraphs = document.get("paragraphs")
+                assert isinstance(paragraphs, list)
+                parts.extend(str(item) for item in paragraphs)
+                sections = document.get("sections")
+                assert isinstance(sections, list)
+                for section in sections:
+                    assert isinstance(section, dict)
+                    parts.append(str(section.get("title", "")))
+                    parts.extend(str(item) for item in section.get("paragraphs", []))
+            else:
+                parts = [str(document.get("title", ""))]
+                lines = document.get("lines")
+                assert isinstance(lines, list)
+                parts.extend(str(item) for item in lines)
+            parts = [item for item in parts if item]
+            if dst == "md":
+                parts = ["# " + parts[0]] + ["", *parts[1:]] if parts else []
+            target.write_text("\n\n".join(parts) + "\n", encoding="utf-8")
+        else:
+            raise ConversionFailed(f"unsupported target format: {dst}")
+
+
+register(MarkupDocumentConverter())
 register(DocumentTextConverter())
 register(PdfTextConverter())
 register(SheetTableConverter())
