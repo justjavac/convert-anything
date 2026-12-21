@@ -1875,9 +1875,161 @@ class JournalConverter(Converter):
             _write_text(target, _delimited(entries, "\t" if dst == "tsv" else ","))
 
 
+# -- GELF and OpenTelemetry ------------------------------------------------
+
+def _parse_gelf(text: str) -> list[dict[str, object]]:
+    entries: list[dict[str, object]] = []
+    for raw in text.splitlines():
+        if not raw.strip():
+            continue
+        try:
+            value = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            raise ConversionFailed(f"invalid GELF JSON line: {exc}") from exc
+        if not isinstance(value, dict):
+            raise ConversionFailed("GELF message must be a JSON object")
+        if "short_message" not in value and "full_message" not in value:
+            raise ConversionFailed("GELF message is missing short_message/full_message")
+        entry: dict[str, object] = {
+            "version": value.get("version", "1.1"),
+            "host": value.get("host", ""),
+            "short_message": value.get("short_message", ""),
+            "timestamp": value.get("timestamp", ""),
+            "level": value.get("level", ""),
+            "facility": value.get("facility", ""),
+        }
+        if "full_message" in value:
+            entry["full_message"] = value["full_message"]
+        for key, item in value.items():
+            if key.startswith("_"):
+                entry[key] = item
+        entries.append(entry)
+    if not entries:
+        raise ConversionFailed("no GELF messages found")
+    return entries
+
+
+def _parse_otel(value: object) -> list[dict[str, object]]:
+    if not isinstance(value, dict):
+        raise ConversionFailed("OpenTelemetry JSON must be an object")
+    rows: list[dict[str, object]] = []
+    # OTLP/JSON trace, metrics and logs shapes.
+    for group in value.get("resourceSpans", []) or []:
+        if not isinstance(group, dict):
+            continue
+        for scope in group.get("scopeSpans", []) or []:
+            if not isinstance(scope, dict):
+                continue
+            for span in scope.get("spans", []) or []:
+                if not isinstance(span, dict):
+                    continue
+                rows.append({
+                    "signal": "span",
+                    "name": span.get("name", ""),
+                    "trace_id": span.get("traceId", ""),
+                    "span_id": span.get("spanId", ""),
+                    "kind": span.get("kind", ""),
+                    "start_time": span.get("startTimeUnixNano", ""),
+                    "end_time": span.get("endTimeUnixNano", ""),
+                    "status": (span.get("status") or {}).get("code", "") if isinstance(span.get("status"), dict) else "",
+                })
+    for group in value.get("resourceMetrics", []) or []:
+        if not isinstance(group, dict):
+            continue
+        for scope in group.get("scopeMetrics", []) or []:
+            if not isinstance(scope, dict):
+                continue
+            for metric in scope.get("metrics", []) or []:
+                if not isinstance(metric, dict):
+                    continue
+                rows.append({
+                    "signal": "metric", "name": metric.get("name", ""),
+                    "description": metric.get("description", ""), "unit": metric.get("unit", ""),
+                })
+    for group in value.get("resourceLogs", []) or []:
+        if not isinstance(group, dict):
+            continue
+        for scope in group.get("scopeLogs", []) or []:
+            if not isinstance(scope, dict):
+                continue
+            for record in scope.get("logRecords", []) or []:
+                if not isinstance(record, dict):
+                    continue
+                body = record.get("body") or {}
+                rows.append({
+                    "signal": "log",
+                    "name": str(body.get("stringValue", "")) if isinstance(body, dict) else str(body),
+                    "trace_id": record.get("traceId", ""),
+                    "span_id": record.get("spanId", ""),
+                    "severity": record.get("severityText", ""),
+                    "start_time": record.get("timeUnixNano", ""),
+                })
+    if not rows:
+        raise ConversionFailed("no OpenTelemetry signals found")
+    return rows
+
+
+class GelfConverter(Converter):
+    name = "gelf-convert"
+    sources = frozenset({"gelf", "json", "csv", "tsv"})
+    targets = frozenset({"gelf", "json", "csv", "tsv"})
+    cost = 3
+    note = "Convert GELF log messages to/from JSON, CSV and TSV"
+    pairs = frozenset(
+        (source, target)
+        for source in ("gelf", "json", "csv", "tsv")
+        for target in ("gelf", "json", "csv", "tsv")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "gelf":
+            entries = _parse_gelf(_read_text(source))
+        elif src == "json":
+            value = json.loads(_read_text(source))
+            entries = value if isinstance(value, list) else [value]
+        else:
+            entries = _from_delimited(_read_text(source), "\t" if src == "tsv" else ",")
+        if dst == "gelf":
+            _write_text(target, "\n".join(json.dumps(e, ensure_ascii=False) for e in entries) + "\n")
+        elif dst == "json":
+            _write_text(target, json.dumps(entries, ensure_ascii=False, indent=2) + "\n")
+        else:
+            _write_text(target, _delimited(entries, "\t" if dst == "tsv" else ","))
+
+
+class OtelConverter(Converter):
+    name = "otel-convert"
+    sources = frozenset({"otel", "json"})
+    targets = frozenset({"otel", "json", "csv", "tsv"})
+    cost = 3
+    note = "Convert OpenTelemetry OTLP/JSON traces, metrics and logs to JSON, CSV and TSV"
+    pairs = frozenset(
+        (source, target)
+        for source in ("otel", "json")
+        for target in ("otel", "json", "csv", "tsv")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        try:
+            value = json.loads(_read_text(source))
+        except json.JSONDecodeError as exc:
+            raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        rows = _parse_otel(value)
+        if dst == "json":
+            _write_text(target, json.dumps(rows, ensure_ascii=False, indent=2) + "\n")
+        elif dst == "otel":
+            _write_text(target, json.dumps(value, ensure_ascii=False, indent=2) + "\n")
+        else:
+            _write_text(target, _delimited(rows, "\t" if dst == "tsv" else ","))
+
+
 for _converter in (
     PrometheusConverter(), PcapConverter(), LogfmtConverter(), InfluxConverter(),
     StatsdConverter(), GraphiteConverter(), CefConverter(), LtsvConverter(),
-    PcapngConverter(), JournalConverter(),
+    PcapngConverter(), JournalConverter(), GelfConverter(), OtelConverter(),
 ):
     register(_converter)

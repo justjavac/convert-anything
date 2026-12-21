@@ -770,6 +770,114 @@ def _egg_info(path: Path) -> dict[str, object]:
         raise ConversionFailed(f"cannot read egg package: {exc}") from exc
 
 
+_RPM_TAGS = {
+    1000: "name", 1001: "version", 1002: "release", 1004: "summary",
+    1005: "description", 1006: "buildtime", 1007: "buildhost", 1009: "size",
+    1014: "license", 1015: "packager", 1016: "group", 1020: "url",
+    1022: "payloadformat", 1028: "arch", 1029: "os", 1095: "payloadflags",
+    1047: "requires", 1048: "provides", 1112: "requires_versions",
+}
+
+
+def _rpm_header(data: bytes, offset: int) -> tuple[dict[str, object], int]:
+    """Parse one RPM header structure starting at *offset*."""
+    if offset + 16 > len(data) or data[offset : offset + 3] != b"\x8e\xad\xe8":
+        raise ConversionFailed("invalid RPM header magic")
+    nindex = struct.unpack(">I", data[offset + 8 : offset + 12])[0]
+    hsize = struct.unpack(">I", data[offset + 12 : offset + 16])[0]
+    index_start = offset + 16
+    store_start = index_start + nindex * 16
+    if store_start + hsize > len(data) or nindex > 100000:
+        raise ConversionFailed("invalid RPM header size")
+    store = data[store_start : store_start + hsize]
+    result: dict[str, object] = {}
+    for i in range(nindex):
+        entry = data[index_start + i * 16 : index_start + (i + 1) * 16]
+        tag, kind, pos, count = struct.unpack(">IIII", entry)
+        name = _RPM_TAGS.get(tag)
+        if name is None:
+            continue
+        try:
+            if kind == 6:  # STRING
+                end = store.find(b"\x00", pos)
+                value: object = store[pos : end if end >= 0 else len(store)].decode("utf-8", "replace")
+            elif kind == 4:  # INT32
+                value = list(struct.unpack(">" + "I" * min(count, 256), store[pos : pos + count * 4]))
+            elif kind == 5:  # I64
+                value = list(struct.unpack(">" + "Q" * min(count, 256), store[pos : pos + count * 8]))
+            elif kind == 8:  # STRING_ARRAY
+                values: list[str] = []
+                cursor = pos
+                for _ in range(min(count, 256)):
+                    end = store.find(b"\x00", cursor)
+                    if end < 0:
+                        break
+                    values.append(store[cursor:end].decode("utf-8", "replace"))
+                    cursor = end + 1
+                value = values
+            elif kind == 9:  # BIN
+                value = f"<{count} bytes>"
+            else:
+                continue
+        except (struct.error, ValueError):
+            continue
+        result[name] = value
+    return result, store_start + hsize
+
+
+def _rpm_info(path: Path) -> dict[str, object]:
+    """Extract metadata from an RPM package (lead + signature + main headers)."""
+    try:
+        data = path.read_bytes()
+    except OSError as exc:
+        raise ConversionFailed(f"cannot read RPM package: {exc}") from exc
+    if len(data) < 96 or data[:4] != b"\xed\xab\xee\xdb":
+        raise ConversionFailed("not an RPM package (bad lead magic)")
+    offset = 96
+    # Signature header is padded to 8-byte boundary after parsing.
+    _, offset = _rpm_header(data, offset)
+    offset = (offset + 7) & ~7
+    main, _ = _rpm_header(data, offset)
+    major = data[6]
+    minor = data[7]
+    return {
+        "format": "rpm",
+        "lead_version": f"{major}.{minor}",
+        "metadata": main,
+    }
+
+
+def _write_rpm_report(target: Path, document: dict[str, object], dst: str) -> None:
+    if dst == "json":
+        target.write_text(
+            json.dumps(document, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+        )
+        return
+    metadata = document["metadata"]
+    assert isinstance(metadata, dict)
+    lines = ["Format: RPM", f"Lead version: {document['lead_version']}"]
+    for key, value in metadata.items():
+        if isinstance(value, list):
+            lines.append(f"{key}: {', '.join(str(item) for item in value[:20])}")
+        else:
+            lines.append(f"{key}: {value}")
+    if dst == "md":
+        lines = ["# RPM package", ""] + [f"- {line}" for line in lines[2:]]
+    target.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+class RpmConverter(Converter):
+    name = "rpm-info"
+    sources = frozenset({"rpm"})
+    targets = frozenset({"json", "md", "txt"})
+    cost = 5
+    note = "Inspect RPM packages: header tags such as name, version, release and license"
+    pairs = frozenset(("rpm", target) for target in ("json", "md", "txt"))
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        _write_rpm_report(target, _rpm_info(source), ctx.target_ext(target))
+
+
 class IsoConverter(Converter):
     name = "iso-info"
     sources = frozenset({"iso"})
@@ -1111,5 +1219,6 @@ for _converter in (
     ZipPackageConverter(),
     IsoConverter(),
     EggConverter(),
+    RpmConverter(),
 ):
     register(_converter)

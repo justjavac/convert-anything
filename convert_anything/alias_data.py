@@ -1,7 +1,7 @@
 """Extension aliases recognized by convert-anything.
 
 These aliases map real-world file extensions onto the canonical formats in
-``formats.GROUPS``. They make the skill accept 1,583 input format names while
+``formats.GROUPS``. They make the skill accept 1,631 input format names while
 keeping the routing graph small: every alias is resolved to one canonical
 format before conversion. Text-style aliases are read as UTF-8 text; media
 aliases are decoded by content sniffing in ffmpeg/Pillow.
@@ -1068,6 +1068,34 @@ for _canonical, _names in _EXTRA_ALIASES.items():
     for _name in _names:
         EXTENSION_ALIASES[_name] = _canonical
 
+# Round 12 aliases: Speex, H.264/HEVC, RPM, code-quality and coverage reports,
+# GFF3/BEDPE, ignore/npm/CMake/Kubernetes configs, OpenTelemetry/GELF and PlantUML.
+_EXTRA_ALIASES = {
+    "spx": ("spx", "speex", "speexaudio"),
+    "h264": ("h264", "avc", "h264video", "mpeg4avc"),
+    "hevc": ("hevc", "h265", "hevcvideo", "h265video"),
+    "rpm": ("rpm", "rpmpackage", "redhatpackage"),
+    "cobertura": ("cobertura", "coberturacoverage", "coberturaxml"),
+    "trx": ("trx", "visualstudioresults", "mstestresults"),
+    "xunit": ("xunit", "xunitresults", "dotnettestresults"),
+    "checkstyle": ("checkstyle", "checkstylexml"),
+    "pmd": ("pmd", "pmdreport", "pmdxml"),
+    "lcov": ("lcov", "lcovcoverage", "lcovinfo"),
+    "clover": ("clover", "clovercoverage", "cloverxml"),
+    "gff3": ("gff3", "gffversion3"),
+    "bedpe": ("bedpe", "pairedendbed"),
+    "gitignore": ("gitignore", "gitIgnore"),
+    "npmrc": ("npmrc", "npmconfig"),
+    "cmake": ("cmake", "cmakelists"),
+    "k8s": ("k8s", "kubernetes", "k8smanifest"),
+    "otel": ("otel", "opentelemetry", "oteltrace"),
+    "gelf": ("gelf", "graylog", "graylogextendedlogformat"),
+    "plantuml": ("plantuml", "puml", "plantumldiagram", "umltext"),
+}
+for _canonical, _names in _EXTRA_ALIASES.items():
+    for _name in _names:
+        EXTENSION_ALIASES[_name] = _canonical
+
 # Keep canonical names authoritative even if they appeared in a blob above.
 for _canonical in (
     "txt", "md", "html", "xml", "json", "csv", "tsv", "yaml", "ini",
@@ -1117,5 +1145,8 @@ for _canonical in (
     "im", "msp", "alac", "g722", "h261", "h263", "iso", "egg",
     "odc", "odm", "testng", "nunit", "bedgraph", "maf", "gjf",
     "sudoers", "squid", "journal", "arc", "jwk",
+    "spx", "h264", "hevc", "rpm", "cobertura", "trx", "xunit",
+    "checkstyle", "pmd", "lcov", "clover", "gff3", "bedpe",
+    "gitignore", "npmrc", "cmake", "k8s", "otel", "gelf", "plantuml",
 ):
     EXTENSION_ALIASES[_canonical] = _canonical
