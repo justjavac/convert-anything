@@ -13,12 +13,12 @@
 
 <p align="center"><b>Jedes Format → jedes Format. Ein Format-Konvertierungs-Skill für KI-Agenten.</b></p>
 
-<p align="center">Erkennt <b>1.583 Formate, Dateiendungen und Container-Namen</b> für Text, Bilder, Audio, Video und Archive und routet sie mit 237 Konvertern in 366 kanonische Ausgabeformate. Läuft lokal; keine Dateien werden hochgeladen.</p>
+<p align="center">Erkennt <b>1.631 Formate, Dateiendungen und Container-Namen</b> für Text, Bilder, Audio, Video und Archive und routet sie mit 248 Konvertern in 386 kanonische Ausgabeformate. Läuft lokal; keine Dateien werden hochgeladen.</p>
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/format-conversion-cover.de.dark.svg">
-    <img src="assets/format-conversion-cover.de.light.svg" alt="Von beliebigen Eingaben zu beliebigen Ausgaben: 1.583 erkannte Formate laufen in einem lokalen convert-anything Skill zusammen und werden als 366 verifizierte Formate ausgegeben; installieren mit npx skills add justjavac/convert-anything">
+    <img src="assets/format-conversion-cover.de.light.svg" alt="Von beliebigen Eingaben zu beliebigen Ausgaben: 1.631 erkannte Formate laufen in einem lokalen convert-anything Skill zusammen und werden als 386 verifizierte Formate ausgegeben; installieren mit npx skills add justjavac/convert-anything">
   </picture>
 </p>
 
@@ -41,7 +41,7 @@ Keine Befehlssyntax, Parameter oder Format-Aliase nötig. Der Agent erkennt die 
 ## Was es leistet
 
 - **Konvertierung zwischen beliebigen Formaten**: Text/Daten, Bilder, Audio, Video und Archive, bei Bedarf mit automatisch verketteten Zwischenformaten.
-- **Erkennungsumfang**: 1.583 erkennbare Eingabeformatnamen (echte Dateiendungen, Codec-Namen, Container-Formate und Aliase, einschließlich ffmpeg-Demuxer-Namen); der Router behält 366 kanonische Ausgabeformate, ausgeführt von 237 Konvertern, mit 9.309 direkten Konvertierungspaaren. Von 133.590 geordneten Formatpaaren sind 128.601 (96,3 %) über mehrstufiges Routing erreichbar.
+- **Erkennungsumfang**: 1.631 erkennbare Eingabeformatnamen (echte Dateiendungen, Codec-Namen, Container-Formate und Aliase, einschließlich ffmpeg-Demuxer-Namen); der Router behält 386 kanonische Ausgabeformate, ausgeführt von 248 Konvertern, mit 9.915 direkten Konvertierungspaaren. Von 148.610 geordneten Formatpaaren sind 142.964 (96,2 %) über mehrstufiges Routing erreichbar.
 - **Brücken zwischen Bereichen**: Text → Bild / SVG / PDF (lateinischer Text selektierbar); PDF → Bild; Bild → ASCII / optionales OCR; Video → Audio / Frame / GIF; Audio → Wellenform; Verzeichnis ↔ Archiv.
 - **Dokumente und Text**: echter PDF-Text über pypdf, Text aus DOCX/XLSX/PPTX (auch Makro- und Vorlagenvarianten), ODF (ODT/ODS/ODP), EPUB, RTF, Jupyter-Notebooks und FB2, Export von Arbeitsblättern nach CSV/TSV, SRT ↔ WebVTT, ASS/SSA, SBV und LRC.
 - **Anwendungsformate**: Export von SQLite-Tabellen, iCalendar-Terminen, vCard-Kontakten, GPX-Tracks und eml/mbox-Postfächern nach JSON/CSV; Konvertierung von Apple-plist und Java-properties; TTML-/SubViewer-/SAMI-Untertitel.
@@ -119,23 +119,23 @@ Skills nutzen progressives Laden: Der Agent sieht zuerst nur die Metadaten von
 | --- | --- |
 | Text / Daten | `txt` `md` `html` `xml` `json` `jsonc` `csv` `tsv` `yaml` `ini` `base64` `hex` `url` `log` `jsonl` `toml` `plist` `properties` |
 | Bild | `png` `jpg` `webp` `avif` `heic` `bmp` `gif` `tiff` `ico` `icns` `jp2` `qoi` `pcx` `sgi` `dds` `ppm` `pgm` `pbm` `tga` `svg` `pdf` `eps` `xbm` `xpm` `psd` `cur` `fli` `im` `msp` |
-| Audio | `mp3` `wav` `flac` `aac` `m4a` `m4b` `ogg` `opus` `wma` `aiff` `ac3` `eac3` `caf` `amr` `wv` `mka` `tta` `mp2` `au` `gsm` `voc` `alac` `g722` |
-| Video | `mp4` `mkv` `webm` `avi` `mov` `flv` `wmv` `m4v` `ts` `m2ts` `ogv` `3gp` `vob` `asf` `f4v` `mpg` `m1v` `m2v` `h261` `h263` |
-| Archiv | `zip` `tar` `tar.gz` `tar.bz2` `tar.xz` `7z` `gz` `bz2` `xz` `zst` `br` `ar` `cpio` `lzma` `lzip` `z` `deb` `jar` `apk` `whl` `iso` `egg`, Verzeichnisse |
+| Audio | `mp3` `wav` `flac` `aac` `m4a` `m4b` `ogg` `opus` `wma` `aiff` `ac3` `eac3` `caf` `amr` `wv` `mka` `tta` `mp2` `au` `gsm` `voc` `alac` `g722` `spx` |
+| Video | `mp4` `mkv` `webm` `avi` `mov` `flv` `wmv` `m4v` `ts` `m2ts` `ogv` `3gp` `vob` `asf` `f4v` `mpg` `m1v` `m2v` `h261` `h263` `h264` `hevc` |
+| Archiv | `zip` `tar` `tar.gz` `tar.bz2` `tar.xz` `7z` `gz` `bz2` `xz` `zst` `br` `ar` `cpio` `lzma` `lzip` `z` `deb` `jar` `apk` `whl` `iso` `egg` `rpm`, Verzeichnisse |
 | Dokument | `docx` `docm` `dotx` `dotm` `xlsx` `xlsm` `xltx` `xltm` `xlam` `pptx` `pptm` `potx` `potm` `ppsx` `ppsm` `odt` `ods` `odp` `fodt` `fods` `fodp` `odg` `fodg` `ott` `ots` `otp` `docbook` `ps` `wordml` `spreadsheetml` `xps` `ofd` `sylk` `dif` `dbf` `gnumeric` `vsdx` `drawio` `msg` `epub` `rtf` `ipynb` `fb2` `sqlite` `eml` `mbox` `ics` `vcf` `mobi` `azw3` `emlx` `abw` `doc` `xls` `ppt` `odc` `odm` |
 | Untertitel | `srt` `vtt` `ass` `ssa` `sbv` `lrc` `ttml` `sub` `smi` `scc` `mpl2` `usf` `microdvd` |
 | Geospatial | `gpx` `kml` `geojson` `wkt` `osm` `tcx` `nmea` `igc` |
-| Strukturierte Daten | `rss` `atom` `sitemap` `opml` `har` `junit` `dot` `dotenv` `mermaid` `qif` `ofx` `patch` `mt940` `po` `spdx` `gedcom` `debcontrol` `tap` `sarif` `cucumber` `testng` `nunit` |
-| Bio / Sequenzen | `fasta` `fastq` `bed` `gff` `gtf` `genbank` `pdb` `sam` `newick` `clustal` `stockholm` `phylip` `wig` `nexus` `mmcif` `paf` `gfa` `embl` `bedgraph` `maf` |
+| Strukturierte Daten | `rss` `atom` `sitemap` `opml` `har` `junit` `dot` `dotenv` `mermaid` `qif` `ofx` `patch` `mt940` `po` `spdx` `gedcom` `debcontrol` `tap` `sarif` `cucumber` `testng` `nunit` `cobertura` `trx` `xunit` `checkstyle` `pmd` `lcov` `clover` |
+| Bio / Sequenzen | `fasta` `fastq` `bed` `gff` `gtf` `genbank` `pdb` `sam` `newick` `clustal` `stockholm` `phylip` `wig` `nexus` `mmcif` `paf` `gfa` `embl` `bedgraph` `maf` `gff3` `bedpe` |
 | Finanzen | `qif` `ofx` `mt940` `ledger` `camt` `beancount` `fix` |
-| Markup / Diagramme | `rst` `org` `adoc` `mediawiki` `tex` `bbcode` `man` `textile` `creole` `pod` `rdoc` |
+| Markup / Diagramme | `rst` `org` `adoc` `mediawiki` `tex` `bbcode` `man` `textile` `creole` `pod` `rdoc` `plantuml` |
 | Betrieb | `syslog` `accesslog` `hosts` `errorlog` `w3clog` `netflow` `nmap` `zeek` `snort` |
 | Maschinelles Lernen | `arff` `libsvm` `npy` `npz` |
 | 3D-Mesh | `obj` `stl` `ply` `off` `gcode` `3mf` `gltf` `dae` `amf` |
 | Literatur | `bib` `ris` `csljson` `nbib` `endnote` `mods` |
 | Serialisierung | `cbor` `msgpack` `bson` `pbtxt` `sexp` `bencode` `edn` `gml` `ntriples` `nquads` `turtle` `json5` `hjson` `ubjson` `kdl` `ron` |
-| Systemkonfiguration | `crontab` `fstab` `ldif` `desktop` `systemd` `sshconfig` `dns` `reg` `xresources` `dockerfile` `pkgconfig` `wireguard` `robots` `hcl` `nginx` `apacheconf` `gitconfig` `makefile` `netrc` `resolv` `sysctl` `logrotate` `haproxy` `dnsmasq` `sudoers` `squid` |
-| Telemetrie | `prometheus` `pcap` `logfmt` `influx` `statsd` `graphite` `cef` `ltsv` `pcapng` `leef` `journal` |
+| Systemkonfiguration | `crontab` `fstab` `ldif` `desktop` `systemd` `sshconfig` `dns` `reg` `xresources` `dockerfile` `pkgconfig` `wireguard` `robots` `hcl` `nginx` `apacheconf` `gitconfig` `makefile` `netrc` `resolv` `sysctl` `logrotate` `haproxy` `dnsmasq` `sudoers` `squid` `gitignore` `npmrc` `cmake` `k8s` |
+| Telemetrie | `prometheus` `pcap` `logfmt` `influx` `statsd` `graphite` `cef` `ltsv` `pcapng` `leef` `journal` `otel` `gelf` |
 | Chemie | `sdf` `xyz` `mol2` `cml` `smiles` `mol` `pdbqt` `gro` `pqr` `gjf` |
 | Spiele | `pgn` `sgf` `fen` `epd` `uci` |
 | Webarchive | `mhtml` `warc` `arc` |
@@ -143,7 +143,7 @@ Skills nutzen progressives Laden: Der Agent sieht zuerst nur die Metadaten von
 | Playlists | `m3u` `pls` `xspf` `cue` `asx` `wpl` `smil` |
 | Schrift | `ttf` `otf` `woff` `ttc` `bdf` `afm` |
 
-1.583 Eingabenamen (kanonische Formate und Aliase wie z. B. `jpeg`, `tif`, `mk3d`, `apng`, `flac`, `docx`,
+1.631 Eingabenamen (kanonische Formate und Aliase wie z. B. `jpeg`, `tif`, `mk3d`, `apng`, `flac`, `docx`,
 `bashrc`, `h265`, `matroska`) werden vor dem Routing auf diese kanonischen
 Formate normalisiert. So werden viele echte Formatnamen akzeptiert, ohne den
 Routing-Graph unkontrolliert wachsen zu lassen. Ein kanonischer Name hat immer
@@ -217,7 +217,7 @@ an der Laufzeit die eingebettete Kopie synchronisieren. Siehe [AGENTS.md](../AGE
 python -m unittest discover -s tests -v
 ```
 
-216 End-to-End-Tests decken Text/Daten, Markdown/HTML, Textrendering, Bilder und
+228 End-to-End-Tests decken Text/Daten, Markdown/HTML, Textrendering, Bilder und
 ASCII, moderne Bildformate (AVIF, JPEG 2000, QOI, PCX, SGI, DDS, ICNS, HEIC), Audio/Video
 (mit ffmpeg), Dokument- und PDF-Textextraktion, Arbeitsblatt-Export nach CSV, PDF-Seiten-
 rendering, Text → PDF (lateinischer Text selektierbar, CJK rasterisiert), Untertitel-
@@ -225,7 +225,7 @@ Konvertierung, Archiv- und Einzeldatei-Komprimierung (inkl. 7z, bz2, xz), SVG-Ra
 Routing-Schutz, eigene Converter, Schrifterkennung und die CLI ab.
 
 - Bereichsübergreifende Konvertierungen nutzen Zwischenformate und können verlustbehaftet sein (z. B. `video → ASCII` behält nur Helligkeitsstruktur).
-- 1.583 ist die Zahl der eindeutigen erkennbaren Eingabeformatnamen (kanonische Formate, Dateiendungen, Codec- und Container-Namen sowie Aliase); tatsächliches Decoding hängt von Pillow / ffmpeg / optionalen Abhängigkeiten ab.
+- 1.631 ist die Zahl der eindeutigen erkennbaren Eingabeformatnamen (kanonische Formate, Dateiendungen, Codec- und Container-Namen sowie Aliase); tatsächliches Decoding hängt von Pillow / ffmpeg / optionalen Abhängigkeiten ab.
 - SVG-Rasterisierung braucht resvg-py oder CairoSVG, OCR Tesseract; PDF-Seitenrendering nutzt pypdfium2, PDF-Text pypdf.
 - Text → PDF schreibt selektierbaren Text mit integriertem Helvetica; Zeichen außerhalb von Latin-1 (CJK, Emoji) werden als verlustfreie Seitenbilder gerendert und im Ergebnis vermerkt.
 - 7z nutzt py7zr, HEIC/HEIF pillow-heif; Office/ODF/EPUB/RTF/Notebook/FB2-Text wird mit der Standardbibliothek extrahiert, ohne Layout zu erhalten.

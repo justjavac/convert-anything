@@ -1649,8 +1649,190 @@ class XmlTestReportConverter(Converter):
         _write_text(target, _write_xml_test_report(document, dst))
 
 
+# -- Code-quality and coverage reports ------------------------------------
+
+_QUALITY_XML_FORMATS = frozenset({"cobertura", "trx", "xunit", "checkstyle", "pmd", "clover"})
+
+
+def _quality_case(fmt: str, node: "ET.Element") -> dict[str, object]:
+    """Flatten one checkstyle testcase / violation / coverage metric node."""
+    local = _local_xml(node.tag)
+    if fmt == "checkstyle":
+        return {
+            "kind": "file" if local == "file" else "error",
+            "name": node.attrib.get("name", ""),
+            "status": node.attrib.get("severity", ""),
+            "detail": node.attrib.get("message", ""),
+            "line": node.attrib.get("line", ""),
+            "source": node.attrib.get("source", ""),
+        }
+    if fmt == "pmd":
+        return {
+            "kind": "file" if local == "file" else "violation",
+            "name": node.attrib.get("name", ""),
+            "status": node.attrib.get("priority", ""),
+            "detail": "".join(node.itertext()).strip()[:500],
+            "line": node.attrib.get("beginline", ""),
+            "source": node.attrib.get("rule", ""),
+        }
+    if fmt == "cobertura":
+        return {
+            "kind": local,
+            "name": node.attrib.get("name", node.attrib.get("filename", "")),
+            "status": "",
+            "detail": "",
+            "line": node.attrib.get("line-rate", node.attrib.get("branch-rate", "")),
+            "source": node.attrib.get("hits", ""),
+        }
+    if fmt == "clover":
+        return {
+            "kind": local,
+            "name": node.attrib.get("name", ""),
+            "status": "",
+            "detail": "",
+            "line": node.attrib.get("num", ""),
+            "source": node.attrib.get("count", ""),
+        }
+    if fmt == "trx":
+        return {
+            "kind": local,
+            "name": node.attrib.get("testName", node.attrib.get("name", "")),
+            "status": node.attrib.get("outcome", ""),
+            "detail": _first_child_text(node, "Message"),
+            "line": "",
+            "source": node.attrib.get("className", ""),
+        }
+    # xunit
+    return {
+        "kind": local,
+        "name": node.attrib.get("name", ""),
+        "status": node.attrib.get("result", ""),
+        "detail": _first_child_text(node, "failure"),
+        "line": "",
+        "source": node.attrib.get("type", ""),
+    }
+
+
+def _quality_rows_from_xml(fmt: str, root: "ET.Element") -> list[dict[str, object]]:
+    rows: list[dict[str, object]] = []
+    if fmt == "checkstyle":
+        targets = ("file", "error")
+    elif fmt == "pmd":
+        targets = ("file", "violation")
+    elif fmt in {"cobertura", "clover"}:
+        targets = ("class", "line", "package", "method", "project", "file", "metrics")
+    elif fmt == "trx":
+        targets = ("UnitTestResult",)
+    else:
+        targets = ("test", "testcase", "collection", "assembly")
+    for node in root.iter():
+        if _local_xml(node.tag) in targets:
+            rows.append(_quality_case(fmt, node))
+    return rows
+
+
+def _parse_lcov(text: str) -> list[dict[str, object]]:
+    rows: list[dict[str, object]] = []
+    current: dict[str, object] = {}
+    for raw in text.splitlines():
+        line = raw.strip()
+        if line == "end_of_record":
+            if current:
+                rows.append(current)
+                current = {}
+            continue
+        if ":" not in line:
+            continue
+        key, value = line.split(":", 1)
+        if key == "SF":
+            current["source"] = value
+        elif key == "FN":
+            current.setdefault("functions", []).append(value)  # type: ignore[union-attr]
+        elif key == "FNDA":
+            parts = value.split(",", 1)
+            current.setdefault("function_hits", []).append(  # type: ignore[union-attr]
+                {"name": parts[0], "hits": parts[1] if len(parts) > 1 else ""}
+            )
+        elif key == "DA":
+            parts = value.split(",")
+            current.setdefault("lines", []).append(  # type: ignore[union-attr]
+                {"line": parts[0], "hits": parts[1] if len(parts) > 1 else ""}
+            )
+        elif key == "BRDA":
+            parts = value.split(",")
+            current.setdefault("branches", []).append(  # type: ignore[union-attr]
+                {"line": parts[0] if parts else "", "taken": parts[-1] if parts else ""}
+            )
+        elif key in {"LF", "LH", "FNF", "FNH", "BRF", "BRH"}:
+            current[key.lower()] = value
+    if current:
+        rows.append(current)
+    if not rows:
+        raise ConversionFailed("no LCOV records found")
+    return rows
+
+
+def _quality_document(fmt: str, rows: list[dict[str, object]]) -> dict[str, object]:
+    counts: dict[str, int] = {}
+    for row in rows:
+        status = str(row.get("status", "")).lower() or "record"
+        counts[status] = counts.get(status, 0) + 1
+    return {"format": fmt, "total": len(rows), "counts": counts, "cases": rows}
+
+
+def _write_quality_report(document: dict[str, object], dst: str) -> str:
+    cases = document.get("cases", [])
+    assert isinstance(cases, list)
+    if dst == "json":
+        return json.dumps(document, ensure_ascii=False, indent=2) + "\n"
+    if dst in {"csv", "tsv"}:
+        return _delimited(cases, "\t" if dst == "tsv" else ",")
+    lines = [f"Format: {document['format']}", f"Total: {document['total']}"]
+    for row in cases[:500]:
+        assert isinstance(row, dict)
+        lines.append(
+            f"  [{row.get('status','')}] {row.get('name','')} "
+            f"{row.get('detail','')} (line {row.get('line','')})"
+        )
+    if dst == "md":
+        lines = [f"# {str(document['format']).upper()} report", ""] + [
+            f"- **{line.strip()}**" if line.startswith("  ") else f"- {line}" for line in lines[1:]
+        ]
+    return "\n".join(lines) + "\n"
+
+
+class QualityReportConverter(Converter):
+    name = "quality-report"
+    sources = frozenset(_QUALITY_XML_FORMATS | {"lcov"})
+    targets = frozenset({"json", "csv", "tsv", "md", "txt"})
+    cost = 4
+    note = "Convert Cobertura/TRX/xUnit/Checkstyle/PMD/LCOV/Clover reports to JSON, CSV, TSV and Markdown"
+    pairs = frozenset(
+        (source, target)
+        for source in (_QUALITY_XML_FORMATS | {"lcov"})
+        for target in ("json", "csv", "tsv", "md", "txt")
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        from xml.etree import ElementTree as ET
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "lcov":
+            rows = _parse_lcov(_read_text(source))
+        elif src in _QUALITY_XML_FORMATS:
+            try:
+                root = ET.parse(source).getroot()
+            except ET.ParseError as exc:
+                raise ConversionFailed(f"invalid XML: {exc}") from exc
+            rows = _quality_rows_from_xml(src, root)
+            if not rows:
+                raise ConversionFailed(f"no {src} records found")
+        else:
+            raise ConversionFailed(f"unsupported source format: {src}")
+        _write_text(target, _write_quality_report(_quality_document(src, rows), dst))
+
+
 for _converter in (
     DockerfileConverter(), PkgConfigConverter(), PoConverter(), SpdxConverter(), TapConverter(),
-    SarifConverter(), CucumberConverter(), XmlTestReportConverter(),
+    SarifConverter(), CucumberConverter(), XmlTestReportConverter(), QualityReportConverter(),
 ):
     register(_converter)

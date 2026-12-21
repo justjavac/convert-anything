@@ -6855,5 +6855,293 @@ class RoundElevenFormatTests(unittest.TestCase):
             with self.subTest(source=source, target=target):
                 self.assertTrue(find_route(source, target))
 
+class RoundTwelveFormatTests(unittest.TestCase):
+    """Speex/H.264/HEVC, RPM, code-quality reports, GFF3/BEDPE, ignore/npm/CMake/K8s configs, OpenTelemetry/GELF and PlantUML."""
+
+    def setUp(self) -> None:
+        self.temp = tempfile.TemporaryDirectory(prefix="ca-round12-test-")
+        self.work = Path(self.temp.name)
+
+    def tearDown(self) -> None:
+        self.temp.cleanup()
+
+    def write(self, name: str, text: str | None = None, data: bytes | None = None) -> Path:
+        path = self.work / name
+        if data is not None:
+            path.write_bytes(data)
+        else:
+            path.write_text(text or "", encoding="utf-8")
+        return path
+
+    def load(self, path: Path) -> object:
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    def test_speex_audio(self) -> None:
+        import shutil
+        import wave
+
+        if not shutil.which("ffmpeg"):
+            self.skipTest("ffmpeg is not available")
+        wav = self.work / "tone.wav"
+        with wave.open(str(wav), "wb") as handle:
+            handle.setnchannels(1)
+            handle.setsampwidth(2)
+            handle.setframerate(16000)
+            handle.writeframes(b"\x00\x00" * 16000)
+        out = convert(wav, self.work / "out.spx").target
+        self.assertGreater(out.stat().st_size, 0)
+        self.assertEqual(detect(out), "spx")
+        back = convert(out, self.work / "back.wav").target
+        with wave.open(str(back), "rb") as handle:
+            self.assertEqual(handle.getframerate(), 8000)
+            self.assertEqual(handle.getnchannels(), 1)
+
+    def test_h264_and_hevc_video(self) -> None:
+        import shutil
+        import subprocess
+
+        binary = shutil.which("ffmpeg")
+        if not binary:
+            self.skipTest("ffmpeg is not available")
+        source = subprocess.run(
+            [binary, "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi",
+             "-i", "testsrc=size=176x144:rate=25:duration=0.4",
+             "-c:v", "libx264", "-pix_fmt", "yuv420p", str(self.work / "clip.mp4")],
+            capture_output=True,
+        )
+        self.assertEqual(source.returncode, 0, source.stderr.decode("utf-8", "replace"))
+        mp4 = self.work / "clip.mp4"
+        for ext in ("h264", "hevc"):
+            with self.subTest(ext=ext):
+                elementary = convert(mp4, self.work / f"clip.{ext}").target
+                self.assertGreater(elementary.stat().st_size, 0)
+                self.assertEqual(detect(elementary), ext)
+                self.assertIn(sniff(elementary), {"h264", "hevc"})
+                decoded = convert(elementary, self.work / f"back_{ext}.mp4").target
+                self.assertGreater(decoded.stat().st_size, 0)
+
+    def test_rpm_metadata(self) -> None:
+        import struct
+
+        def header(tags: list[tuple[int, int, bytes, int]]) -> bytes:
+            index = b""
+            store = b""
+            for tag, kind, value, count in tags:
+                index += struct.pack(">IIII", tag, kind, len(store), count)
+                store += value + (b"\x00" if kind == 6 else b"")
+            return b"\x8e\xad\xe8\x01\x00\x00\x00\x00" + struct.pack(">II", len(tags), len(store)) + index + store
+
+        def string_tag(tag: int, value: str) -> tuple[int, int, bytes, int]:
+            return (tag, 6, value.encode("utf-8"), 1)
+
+        lead = bytearray(96)
+        lead[:4] = b"\xed\xab\xee\xdb"
+        lead[6] = 3
+        lead[7] = 0
+        main = header([
+            string_tag(1000, "demo"), string_tag(1001, "1.2"),
+            string_tag(1002, "3"), string_tag(1014, "MIT"),
+        ])
+        rpm = self.write("demo.rpm", data=bytes(lead) + header([]) + main)
+        self.assertEqual(sniff(rpm), "rpm")
+        document = self.load(convert(rpm, self.work / "rpm.json").target)
+        self.assertEqual(document["metadata"]["name"], "demo")
+        self.assertEqual(document["metadata"]["version"], "1.2")
+        self.assertEqual(document["metadata"]["license"], "MIT")
+
+    def test_cobertura_and_clover_reports(self) -> None:
+        cobertura = self.write(
+            "coverage.xml",
+            text='<?xml version="1.0"?><coverage line-rate="0.8"><packages><package name="p">'
+                 '<classes><class name="C" filename="c.py" line-rate="0.8"/></classes>'
+                 '</package></packages></coverage>',
+        )
+        self.assertEqual(sniff(cobertura), "cobertura")
+        document = self.load(convert(cobertura, self.work / "cobertura.json").target)
+        self.assertGreaterEqual(document["total"], 1)
+        csv = convert(cobertura, self.work / "cobertura.csv").target
+        self.assertIn("class", csv.read_text(encoding="utf-8"))
+
+        clover = self.write(
+            "clover.xml",
+            text='<?xml version="1.0"?><coverage generated="1" clover="3.2">'
+                 '<project name="P"><file name="a.py"><line num="1" count="2"/></file></project></coverage>',
+        )
+        self.assertEqual(sniff(clover), "clover")
+        document = self.load(convert(clover, self.work / "clover.json").target)
+        self.assertGreaterEqual(document["total"], 1)
+
+    def test_trx_and_xunit_reports(self) -> None:
+        trx = self.write(
+            "results.trx",
+            text='<?xml version="1.0"?><TestRun id="1"><Results>'
+                 '<UnitTestResult testName="Test1" outcome="Passed"/>'
+                 '<UnitTestResult testName="Test2" outcome="Failed"/>'
+                 '</Results></TestRun>',
+        )
+        self.assertEqual(sniff(trx), "trx")
+        document = self.load(convert(trx, self.work / "trx.json").target)
+        self.assertEqual(document["total"], 2)
+        md = convert(trx, self.work / "trx.md").target
+        self.assertIn("Test1", md.read_text(encoding="utf-8"))
+
+        xunit = self.write(
+            "results.xunit",
+            text='<?xml version="1.0"?><assemblies><assembly name="A">'
+                 '<collection name="C"><test name="T1" result="Pass"/></collection>'
+                 '</assembly></assemblies>',
+        )
+        self.assertEqual(sniff(xunit), "xunit")
+        document = self.load(convert(xunit, self.work / "xunit.json").target)
+        self.assertGreaterEqual(document["total"], 1)
+
+    def test_checkstyle_pmd_and_lcov_reports(self) -> None:
+        checkstyle = self.write(
+            "checkstyle.xml",
+            text='<?xml version="1.0"?><checkstyle version="8.0">'
+                 '<file name="a.py"><error line="3" severity="error" message="bad" source="Style"/></file>'
+                 '</checkstyle>',
+        )
+        self.assertEqual(sniff(checkstyle), "checkstyle")
+        document = self.load(convert(checkstyle, self.work / "checkstyle.json").target)
+        self.assertGreaterEqual(document["total"], 1)
+
+        pmd = self.write(
+            "pmd.xml",
+            text='<?xml version="1.0"?><pmd version="6.0">'
+                 '<file name="a.java"><violation beginline="5" priority="2" rule="Rule1">msg</violation></file>'
+                 '</pmd>',
+        )
+        self.assertEqual(sniff(pmd), "pmd")
+        document = self.load(convert(pmd, self.work / "pmd.json").target)
+        self.assertGreaterEqual(document["total"], 1)
+
+        lcov = self.write(
+            "coverage.lcov",
+            text="TN:\nSF:src/a.py\nDA:1,2\nDA:2,0\nLF:2\nLH:1\nend_of_record\n",
+        )
+        self.assertEqual(sniff(lcov), "lcov")
+        document = self.load(convert(lcov, self.work / "lcov.json").target)
+        self.assertEqual(document["cases"][0]["source"], "src/a.py")
+
+    def test_gff3_and_bedpe(self) -> None:
+        gff3 = self.write(
+            "a.gff3",
+            text="##gff-version 3\nchr1\tsrc\tgene\t1\t100\t.\t+\t.\tID=g1;Name=test\n",
+        )
+        self.assertEqual(sniff(gff3), "gff3")
+        document = self.load(convert(gff3, self.work / "gff3.json").target)
+        self.assertEqual(document[0]["attributes"], {"ID": "g1", "Name": "test"})
+        roundtrip = convert(self.work / "gff3.json", self.work / "back.gff3").target
+        self.assertIn("##gff-version 3", roundtrip.read_text(encoding="utf-8"))
+
+        bedpe = self.write("a.bedpe", text="chr1\t100\t200\tchr2\t300\t400\tpair1\t30\t+\t-\n")
+        self.assertEqual(sniff(bedpe), "bedpe")
+        document = self.load(convert(bedpe, self.work / "bedpe.json").target)
+        self.assertEqual(document[0]["chrom1"], "chr1")
+        self.assertEqual(document[0]["chrom2"], "chr2")
+
+    def test_gitignore_npmrc_and_cmake(self) -> None:
+        gitignore = self.write(
+            "rules.gitignore",
+            text="# comment\n*.pyc\nbuild/\n!important.pyc\n",
+        )
+        document = self.load(convert(gitignore, self.work / "gitignore.json").target)
+        self.assertEqual(len(document["rules"]), 4)
+        self.assertEqual(document["rules"][1]["action"], "ignore")
+        self.assertEqual(document["rules"][3]["action"], "include")
+
+        npmrc = self.write("config.npmrc", text="registry=https://registry.npmjs.org/\nprefix=/usr/local\n")
+        document = self.load(convert(npmrc, self.work / "npmrc.json").target)
+        self.assertEqual(len(document["settings"]), 2)
+        roundtrip = convert(self.work / "npmrc.json", self.work / "back.npmrc").target
+        self.assertIn("registry=https://registry.npmjs.org/", roundtrip.read_text(encoding="utf-8"))
+
+        cmake = self.write(
+            "CMakeLists.txt",
+            text="cmake_minimum_required(VERSION 3.10)\nproject(demo)\nadd_executable(app main.cpp)\n",
+        )
+        self.assertEqual(sniff(cmake), "cmake")
+        document = self.load(convert(cmake, self.work / "cmake.json").target)
+        self.assertEqual(len(document["commands"]), 3)
+        self.assertEqual(document["commands"][0]["command"], "cmake_minimum_required")
+
+    def test_k8s_manifest(self) -> None:
+        manifest = self.write(
+            "deploy.yaml",
+            text="apiVersion: v1\nkind: Pod\nmetadata:\n  name: demo\nspec:\n  containers:\n  - name: app\n",
+        )
+        self.assertEqual(sniff(manifest), "k8s")
+        document = self.load(convert(manifest, self.work / "k8s.json").target)
+        self.assertEqual(document["kind"], "Pod")
+        self.assertEqual(document["apiVersion"], "v1")
+        roundtrip = convert(self.work / "k8s.json", self.work / "back.k8s").target
+        self.assertIn("kind:", roundtrip.read_text(encoding="utf-8"))
+        self.assertIn("Pod", roundtrip.read_text(encoding="utf-8"))
+
+    def test_gelf_and_otel(self) -> None:
+        gelf = self.write(
+            "app.log",
+            text='{"version":"1.1","host":"h1","short_message":"hello","timestamp":123.4}\n'
+                 '{"version":"1.1","host":"h2","short_message":"world"}\n',
+        )
+        self.assertEqual(sniff(gelf), "gelf")
+        entries = self.load(convert(gelf, self.work / "gelf.json").target)
+        self.assertEqual(len(entries), 2)
+        self.assertEqual(entries[0]["short_message"], "hello")
+
+        otel = self.write(
+            "trace.json",
+            text='{"resourceSpans":[{"scopeSpans":[{"spans":['
+                 '{"name":"op1","traceId":"abc","spanId":"s1","kind":1,'
+                 '"startTimeUnixNano":"1","endTimeUnixNano":"2","status":{"code":1}}'
+                 ']}]}]}',
+        )
+        self.assertEqual(sniff(otel), "otel")
+        rows = self.load(convert(otel, self.work / "otel.json").target)
+        self.assertEqual(rows[0]["name"], "op1")
+        csv = convert(otel, self.work / "otel.csv").target
+        self.assertIn("op1", csv.read_text(encoding="utf-8"))
+
+    def test_plantuml_diagram(self) -> None:
+        diagram = self.write(
+            "flow.puml",
+            text="@startuml\nclass A\nclass B\nA --> B : uses\n@enduml\n",
+        )
+        self.assertEqual(sniff(diagram), "plantuml")
+        document = self.load(convert(diagram, self.work / "plantuml.json").target)
+        self.assertEqual(document["diagram"], "class")
+        self.assertEqual(len(document["edges"]), 1)
+        self.assertEqual(document["edges"][0]["label"], "uses")
+        roundtrip = convert(self.work / "plantuml.json", self.work / "back.puml").target
+        self.assertIn("A --> B", roundtrip.read_text(encoding="utf-8"))
+
+    def test_round12_aliases_and_routes(self) -> None:
+        expected = {
+            "spx": "speex", "h264": "avc", "hevc": "h265", "rpm": "rpmpackage",
+            "cobertura": "coberturaxml", "trx": "mstestresults", "xunit": "xunitresults",
+            "checkstyle": "checkstylexml", "pmd": "pmdreport", "lcov": "lcovinfo",
+            "clover": "clovercoverage", "gff3": "gffversion3", "bedpe": "pairedendbed",
+            "gitignore": "gitignore", "npmrc": "npmconfig", "cmake": "cmakelists",
+            "k8s": "kubernetes", "otel": "opentelemetry", "gelf": "graylog",
+            "plantuml": "plantumldiagram",
+        }
+        for canonical, alias in expected.items():
+            with self.subTest(alias=alias):
+                self.assertEqual(normalize(canonical), canonical)
+                self.assertEqual(normalize(alias), canonical)
+        pairs = [
+            ("wav", "spx"), ("mp4", "h264"), ("mp4", "hevc"), ("rpm", "json"),
+            ("cobertura", "json"), ("trx", "csv"), ("xunit", "md"),
+            ("checkstyle", "json"), ("pmd", "csv"), ("lcov", "json"),
+            ("clover", "json"), ("gff3", "json"), ("bedpe", "json"),
+            ("gitignore", "json"), ("npmrc", "json"), ("cmake", "json"),
+            ("k8s", "json"), ("otel", "json"), ("gelf", "json"),
+            ("plantuml", "json"),
+        ]
+        for source, target in pairs:
+            with self.subTest(source=source, target=target):
+                self.assertTrue(find_route(source, target))
+
 if __name__ == "__main__":
     unittest.main()

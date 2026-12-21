@@ -974,7 +974,7 @@ License. It is embedded in the analysis page and runs only when Atlas 3D is
 opened. The complete license is preserved in
 `modules/code-analysis/overlay/vendor/THREE-LICENSE.txt` in the packaged Skill.</metadata>
         <title id="archify-diagram-title">Jedes Format → jedes Format</title>
-        <desc id="archify-diagram-description">Ein lokaler Konvertierungs-Skill für KI-Agenten. 1.583 Eingabeformatnamen, 366 kanonische Ausgaben, kein Upload.</desc>
+        <desc id="archify-diagram-description">Ein lokaler Konvertierungs-Skill für KI-Agenten. 1.631 Eingabeformatnamen, 386 kanonische Ausgaben, kein Upload.</desc>
         <!-- Definitions -->
         <defs>
           <marker id="arrowhead" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
@@ -1020,13 +1020,13 @@ opened. The complete license is preserved in
 
         <!-- Swimlanes -->
         <rect data-graph-role="structural-frame" data-composition-frame-kind="lane" data-composition-frame-id="lane-0" x="40" y="52" width="848" height="106" rx="10" class="c-lane" stroke-width="1"/>
-        <text x="54" y="74" class="t-muted" font-size="10" font-weight="600">01 / BELIEBIGE EINGABEN — 1.583 FORMATNAMEN</text>
+        <text x="54" y="74" class="t-muted" font-size="10" font-weight="600">01 / BELIEBIGE EINGABEN — 1.631 FORMATNAMEN</text>
 
         <rect data-graph-role="structural-frame" data-composition-frame-kind="lane" data-composition-frame-id="lane-1" x="40" y="178" width="848" height="106" rx="10" class="c-lane" stroke-width="1"/>
         <text x="54" y="200" class="t-muted" font-size="10" font-weight="600">02 / EIN LOKALER SKILL — EINFACH FRAGEN</text>
 
         <rect data-graph-role="structural-frame" data-composition-frame-kind="lane" data-composition-frame-id="lane-2" x="40" y="304" width="848" height="106" rx="10" class="c-lane" stroke-width="1"/>
-        <text x="54" y="326" class="t-muted" font-size="10" font-weight="600">03 / BELIEBIGE AUSGABEN — 366 FORMATNAMEN</text>
+        <text x="54" y="326" class="t-muted" font-size="10" font-weight="600">03 / BELIEBIGE AUSGABEN — 386 FORMATNAMEN</text>
 
         <!-- Phase headers -->
 
@@ -1045,8 +1045,8 @@ opened. The complete license is preserved in
         <path data-edge-from="hub" data-edge-to="out-doc" data-edge-key="7" data-edge-id="e8" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="560,212;560,162;824,162;824,346" d="M 560 212 L 560 170 Q 560 162 568 162 L 816 162 Q 824 162 824 170 L 824 346" class="a-default" data-animate="edge" style="--step: 10;" stroke-width="1.4" marker-end="url(#arrowhead)"/>
 
         <!-- Nodes -->
-        <g id="node-src-data" data-node-id="src-data" data-node-label="Text / Daten" tabindex="0" role="button" aria-label="Focus Text / Daten, JSON · CSV · MD, BELIEBIGE EINGABEN — 1.583 FORMATNAMEN" aria-pressed="false" data-node-kind="external" data-node-sublabel="JSON · CSV · MD" data-node-context="BELIEBIGE EINGABEN — 1.583 FORMATNAMEN">
-          <title>Text / Daten · JSON · CSV · MD · BELIEBIGE EINGABEN — 1.583 FORMATNAMEN</title>
+        <g id="node-src-data" data-node-id="src-data" data-node-label="Text / Daten" tabindex="0" role="button" aria-label="Focus Text / Daten, JSON · CSV · MD, BELIEBIGE EINGABEN — 1.631 FORMATNAMEN" aria-pressed="false" data-node-kind="external" data-node-sublabel="JSON · CSV · MD" data-node-context="BELIEBIGE EINGABEN — 1.631 FORMATNAMEN">
+          <title>Text / Daten · JSON · CSV · MD · BELIEBIGE EINGABEN — 1.631 FORMATNAMEN</title>
           <rect x="48" y="94" width="112" height="52" rx="8" class="c-mask"/>
           <rect x="48" y="94" width="112" height="52" rx="8" class="c-external" data-animate="node" style="--step: 3; --flow-node-name: archify-relay-node-0;" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-external" transform="translate(54 100) scale(0.6875)">
@@ -1057,8 +1057,8 @@ opened. The complete license is preserved in
           <text x="104" y="132" class="t-muted" font-size="8" text-anchor="middle">JSON · CSV · MD</text>
         </g>
 
-        <g id="node-src-image" data-node-id="src-image" data-node-label="Bilder" tabindex="0" role="button" aria-label="Focus Bilder, PNG · JPG · SVG, BELIEBIGE EINGABEN — 1.583 FORMATNAMEN" aria-pressed="false" data-node-kind="external" data-node-sublabel="PNG · JPG · SVG" data-node-context="BELIEBIGE EINGABEN — 1.583 FORMATNAMEN">
-          <title>Bilder · PNG · JPG · SVG · BELIEBIGE EINGABEN — 1.583 FORMATNAMEN</title>
+        <g id="node-src-image" data-node-id="src-image" data-node-label="Bilder" tabindex="0" role="button" aria-label="Focus Bilder, PNG · JPG · SVG, BELIEBIGE EINGABEN — 1.631 FORMATNAMEN" aria-pressed="false" data-node-kind="external" data-node-sublabel="PNG · JPG · SVG" data-node-context="BELIEBIGE EINGABEN — 1.631 FORMATNAMEN">
+          <title>Bilder · PNG · JPG · SVG · BELIEBIGE EINGABEN — 1.631 FORMATNAMEN</title>
           <rect x="192" y="94" width="112" height="52" rx="8" class="c-mask"/>
           <rect x="192" y="94" width="112" height="52" rx="8" class="c-external" data-animate="node" style="--step: 0; --flow-node-name: archify-relay-node-1;" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="frontend" class="semantic-sigil s-external" transform="translate(198 100) scale(0.6875)">
@@ -1071,8 +1071,8 @@ opened. The complete license is preserved in
           <text x="248" y="132" class="t-muted" font-size="8" text-anchor="middle">PNG · JPG · SVG</text>
         </g>
 
-        <g id="node-src-media" data-node-id="src-media" data-node-label="Audio / Video" tabindex="0" role="button" aria-label="Focus Audio / Video, MP3 · MP4 · WAV, BELIEBIGE EINGABEN — 1.583 FORMATNAMEN" aria-pressed="false" data-node-kind="external" data-node-sublabel="MP3 · MP4 · WAV" data-node-context="BELIEBIGE EINGABEN — 1.583 FORMATNAMEN">
-          <title>Audio / Video · MP3 · MP4 · WAV · BELIEBIGE EINGABEN — 1.583 FORMATNAMEN</title>
+        <g id="node-src-media" data-node-id="src-media" data-node-label="Audio / Video" tabindex="0" role="button" aria-label="Focus Audio / Video, MP3 · MP4 · WAV, BELIEBIGE EINGABEN — 1.631 FORMATNAMEN" aria-pressed="false" data-node-kind="external" data-node-sublabel="MP3 · MP4 · WAV" data-node-context="BELIEBIGE EINGABEN — 1.631 FORMATNAMEN">
+          <title>Audio / Video · MP3 · MP4 · WAV · BELIEBIGE EINGABEN — 1.631 FORMATNAMEN</title>
           <rect x="336" y="94" width="112" height="52" rx="8" class="c-mask"/>
           <rect x="336" y="94" width="112" height="52" rx="8" class="c-external" data-animate="node" style="--step: 5; --flow-node-name: archify-relay-node-2;" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="active" class="semantic-sigil s-external" transform="translate(342 100) scale(0.6875)">
@@ -1082,8 +1082,8 @@ opened. The complete license is preserved in
           <text x="392" y="132" class="t-muted" font-size="8" text-anchor="middle">MP3 · MP4 · WAV</text>
         </g>
 
-        <g id="node-src-doc" data-node-id="src-doc" data-node-label="Doku / Archive" tabindex="0" role="button" aria-label="Focus Doku / Archive, PDF · DOCX · ZIP, BELIEBIGE EINGABEN — 1.583 FORMATNAMEN" aria-pressed="false" data-node-kind="external" data-node-sublabel="PDF · DOCX · ZIP" data-node-context="BELIEBIGE EINGABEN — 1.583 FORMATNAMEN">
-          <title>Doku / Archive · PDF · DOCX · ZIP · BELIEBIGE EINGABEN — 1.583 FORMATNAMEN</title>
+        <g id="node-src-doc" data-node-id="src-doc" data-node-label="Doku / Archive" tabindex="0" role="button" aria-label="Focus Doku / Archive, PDF · DOCX · ZIP, BELIEBIGE EINGABEN — 1.631 FORMATNAMEN" aria-pressed="false" data-node-kind="external" data-node-sublabel="PDF · DOCX · ZIP" data-node-context="BELIEBIGE EINGABEN — 1.631 FORMATNAMEN">
+          <title>Doku / Archive · PDF · DOCX · ZIP · BELIEBIGE EINGABEN — 1.631 FORMATNAMEN</title>
           <rect x="480" y="94" width="112" height="52" rx="8" class="c-mask"/>
           <rect x="480" y="94" width="112" height="52" rx="8" class="c-external" data-animate="node" style="--step: 6; --flow-node-name: archify-relay-node-3;" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="briefcase" class="semantic-sigil s-external" transform="translate(486 100) scale(0.6875)">
@@ -1093,8 +1093,8 @@ opened. The complete license is preserved in
           <text x="536" y="141.1" class="t-muted" font-size="8" text-anchor="middle">PDF · DOCX · ZIP</text>
         </g>
 
-        <g id="node-hub" data-node-id="hub" data-node-label="convert-anything" tabindex="0" role="button" aria-label="Focus convert-anything, npx skills add justjavac/convert-anything, EIN LOKALER SKILL — EINFACH FRAGEN" aria-pressed="false" data-node-kind="backend" data-node-sublabel="npx skills add justjavac/convert-anything" data-node-tag="lokal · kein Upload · 237 Konverter" data-node-context="EIN LOKALER SKILL — EINFACH FRAGEN" data-emphasis="">
-          <title>convert-anything · npx skills add justjavac/convert-anything · EIN LOKALER SKILL — EINFACH FRAGEN · lokal · kein Upload · 237 Konverter</title>
+        <g id="node-hub" data-node-id="hub" data-node-label="convert-anything" tabindex="0" role="button" aria-label="Focus convert-anything, npx skills add justjavac/convert-anything, EIN LOKALER SKILL — EINFACH FRAGEN" aria-pressed="false" data-node-kind="backend" data-node-sublabel="npx skills add justjavac/convert-anything" data-node-tag="lokal · kein Upload · 248 Konverter" data-node-context="EIN LOKALER SKILL — EINFACH FRAGEN" data-emphasis="">
+          <title>convert-anything · npx skills add justjavac/convert-anything · EIN LOKALER SKILL — EINFACH FRAGEN · lokal · kein Upload · 248 Konverter</title>
           <rect x="428" y="212" width="216" height="68" rx="8" class="c-mask"/>
           <rect x="428" y="212" width="216" height="68" rx="8" class="c-backend" data-animate="node" style="--step: 1; --flow-node-name: archify-relay-node-4;" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="active" class="semantic-sigil s-backend" transform="translate(434 218) scale(0.6875)">
@@ -1102,7 +1102,7 @@ opened. The complete license is preserved in
           </g>
           <text data-node-label="" x="536" y="233" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">convert-anything</text>
           <text x="536" y="250" class="t-muted" font-size="8" text-anchor="middle">npx skills add justjavac/convert-anything</text>
-        <text x="536" y="268" class="t-backend" font-size="7" text-anchor="middle">lokal · kein Upload · 237 Konverter</text>
+        <text x="536" y="268" class="t-backend" font-size="7" text-anchor="middle">lokal · kein Upload · 248 Konverter</text>
         </g>
 
         <g id="node-out-data" data-node-id="out-data" data-node-label="Daten / TXT" tabindex="0" role="button" aria-label="Focus Daten / TXT, JSON · CSV · MD, BELIEBIGE AUSGABEN — 105 FORMATNAMEN" aria-pressed="false" data-node-kind="external" data-node-sublabel="JSON · CSV · MD" data-node-context="BELIEBIGE AUSGABEN — 105 FORMATNAMEN">

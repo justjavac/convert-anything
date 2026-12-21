@@ -2366,6 +2366,243 @@ class SquidConverter(Converter):
             _write_text(target, json.dumps(document, ensure_ascii=False, indent=2) + "\n")
 
 
+# -- gitignore, npmrc, CMake and Kubernetes -------------------------------
+
+def _parse_gitignore(text: str) -> dict[str, object]:
+    rules: list[dict[str, str]] = []
+    for raw in text.splitlines():
+        line = raw.rstrip()
+        if not line.strip():
+            continue
+        if line.lstrip().startswith("#"):
+            rules.append({"kind": "comment", "pattern": line.strip(), "action": "ignore"})
+            continue
+        negate = line.startswith("!")
+        pattern = line[1:] if negate else line
+        directory = pattern.endswith("/")
+        rules.append({
+            "kind": "directory" if directory else "pattern",
+            "pattern": pattern.rstrip("/"),
+            "action": "include" if negate else "ignore",
+        })
+    if not rules:
+        raise ConversionFailed("no gitignore rules found")
+    return {"format": "gitignore", "rules": rules}
+
+
+def _write_gitignore(document: dict[str, object]) -> str:
+    rules = document.get("rules", [])
+    assert isinstance(rules, list)
+    lines: list[str] = []
+    for rule in rules:
+        assert isinstance(rule, dict)
+        pattern = str(rule.get("pattern", ""))
+        if rule.get("kind") == "comment":
+            lines.append(pattern if pattern.startswith("#") else "# " + pattern)
+        elif rule.get("action") == "include":
+            lines.append("!" + pattern)
+        elif rule.get("kind") == "directory":
+            lines.append(pattern + "/")
+        else:
+            lines.append(pattern)
+    return "\n".join(lines) + "\n"
+
+
+def _parse_npmrc(text: str) -> dict[str, object]:
+    settings: list[dict[str, str]] = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith(("#", ";")):
+            continue
+        if "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        settings.append({"key": key.strip(), "value": value.strip()})
+    if not settings:
+        raise ConversionFailed("no npmrc settings found")
+    return {"format": "npmrc", "settings": settings}
+
+
+def _write_npmrc(document: dict[str, object]) -> str:
+    settings = document.get("settings", [])
+    assert isinstance(settings, list)
+    return "\n".join(
+        f"{item['key']}={item['value']}" for item in settings if isinstance(item, dict)
+    ) + "\n"
+
+
+def _parse_cmake(text: str) -> dict[str, object]:
+    commands: list[dict[str, object]] = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        match = re.match(r"^([A-Za-z_][\w]*)\s*\((.*)\)\s*$", line)
+        if not match:
+            continue
+        args = [arg.strip().strip('"') for arg in match.group(2).split() if arg.strip()]
+        commands.append({"command": match.group(1), "args": args})
+    if not commands:
+        raise ConversionFailed("no CMake commands found")
+    return {"format": "cmake", "commands": commands}
+
+
+def _write_cmake(document: dict[str, object]) -> str:
+    commands = document.get("commands", [])
+    assert isinstance(commands, list)
+    lines: list[str] = []
+    for item in commands:
+        assert isinstance(item, dict)
+        args = item.get("args", [])
+        assert isinstance(args, list)
+        lines.append(f"{item.get('command','')}({' '.join(str(arg) for arg in args)})")
+    return "\n".join(lines) + "\n"
+
+
+def _write_k8s_manifest(value: object) -> str:
+    from .text import obj_to_yaml
+    return obj_to_yaml(value)
+
+
+class GitignoreConverter(Converter):
+    name = "gitignore-convert"
+    sources = frozenset({"gitignore", "json", "csv", "tsv"})
+    targets = frozenset({"gitignore", "json", "csv", "tsv"})
+    cost = 3
+    note = "Convert .gitignore rules to/from JSON, CSV and TSV"
+    pairs = frozenset(
+        (source, target)
+        for source in ("gitignore", "json", "csv", "tsv")
+        for target in ("gitignore", "json", "csv", "tsv")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "gitignore":
+            document = _parse_gitignore(_read_text(source))
+        elif src == "json":
+            try:
+                document = json.loads(_read_text(source))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            rows = _from_delimited(_read_text(source), "\t" if src == "tsv" else ",")
+            document = {"format": "gitignore", "rules": rows}
+        if dst == "gitignore":
+            _write_text(target, _write_gitignore(document))
+        elif dst in {"csv", "tsv"}:
+            rules = document.get("rules", [])
+            assert isinstance(rules, list)
+            _write_text(target, _delimited(rules, "\t" if dst == "tsv" else ","))
+        else:
+            _write_text(target, json.dumps(document, ensure_ascii=False, indent=2) + "\n")
+
+
+class NpmrcConverter(Converter):
+    name = "npmrc-convert"
+    sources = frozenset({"npmrc", "json", "csv", "tsv"})
+    targets = frozenset({"npmrc", "json", "csv", "tsv"})
+    cost = 3
+    note = "Convert .npmrc settings to/from JSON, CSV and TSV"
+    pairs = frozenset(
+        (source, target)
+        for source in ("npmrc", "json", "csv", "tsv")
+        for target in ("npmrc", "json", "csv", "tsv")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "npmrc":
+            document = _parse_npmrc(_read_text(source))
+        elif src == "json":
+            try:
+                document = json.loads(_read_text(source))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            rows = _from_delimited(_read_text(source), "\t" if src == "tsv" else ",")
+            document = {"format": "npmrc", "settings": rows}
+        if dst == "npmrc":
+            _write_text(target, _write_npmrc(document))
+        elif dst in {"csv", "tsv"}:
+            settings = document.get("settings", [])
+            assert isinstance(settings, list)
+            _write_text(target, _delimited(settings, "\t" if dst == "tsv" else ","))
+        else:
+            _write_text(target, json.dumps(document, ensure_ascii=False, indent=2) + "\n")
+
+
+class CmakeConverter(Converter):
+    name = "cmake-convert"
+    sources = frozenset({"cmake", "json", "csv", "tsv"})
+    targets = frozenset({"cmake", "json", "csv", "tsv"})
+    cost = 3
+    note = "Convert CMakeLists commands to/from JSON, CSV and TSV"
+    pairs = frozenset(
+        (source, target)
+        for source in ("cmake", "json", "csv", "tsv")
+        for target in ("cmake", "json", "csv", "tsv")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "cmake":
+            document = _parse_cmake(_read_text(source))
+        elif src == "json":
+            try:
+                document = json.loads(_read_text(source))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            rows = _from_delimited(_read_text(source), "\t" if src == "tsv" else ",")
+            document = {"format": "cmake", "commands": rows}
+        if dst == "cmake":
+            _write_text(target, _write_cmake(document))
+        elif dst in {"csv", "tsv"}:
+            commands = document.get("commands", [])
+            assert isinstance(commands, list)
+            _write_text(target, _delimited(commands, "\t" if dst == "tsv" else ","))
+        else:
+            _write_text(target, json.dumps(document, ensure_ascii=False, indent=2) + "\n")
+
+
+class K8sConverter(Converter):
+    name = "k8s-convert"
+    sources = frozenset({"k8s", "json", "yaml"})
+    targets = frozenset({"k8s", "json", "yaml"})
+    cost = 3
+    note = "Convert Kubernetes manifests between YAML and JSON"
+    pairs = frozenset(
+        (source, target)
+        for source in ("k8s", "json", "yaml")
+        for target in ("k8s", "json", "yaml")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        from .text import yaml_to_obj
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src in {"k8s", "yaml"}:
+            try:
+                value = yaml_to_obj(_read_text(source))
+            except Exception as exc:
+                raise ConversionFailed(f"invalid YAML: {exc}") from exc
+        else:
+            try:
+                value = json.loads(_read_text(source))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        if not isinstance(value, dict):
+            raise ConversionFailed("Kubernetes manifest must be a YAML/JSON mapping")
+        if dst == "json":
+            _write_text(target, json.dumps(value, ensure_ascii=False, indent=2) + "\n")
+        else:
+            _write_text(target, _write_k8s_manifest(value))
+
+
 for _converter in (
     HclConverter(),
     NginxConverter(),
@@ -2381,5 +2618,9 @@ for _converter in (
     DnsmasqConverter(),
     SudoersConverter(),
     SquidConverter(),
+    GitignoreConverter(),
+    NpmrcConverter(),
+    CmakeConverter(),
+    K8sConverter(),
 ):
     register(_converter)

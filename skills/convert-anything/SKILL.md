@@ -14,10 +14,10 @@ loads this skill and handles a natural-language request end to end: inspect the
 input, plan a converter chain, execute it with the bundled local engine and
 verify the result. The CLI is an implementation detail, not the product.
 
-The engine recognizes 1,583 input format names (extensions, codec names,
-container names and aliases) and routes them through 366 canonical output
-formats using 237 registered converters, exposing 9,309 direct conversion pairs
-and 128,601 routable format pairs. It composes them cheapest-first, so `docx → PDF`
+The engine recognizes 1,631 input format names (extensions, codec names,
+container names and aliases) and routes them through 386 canonical output
+formats using 248 registered converters, exposing 9,915 direct conversion pairs
+and 142,964 routable format pairs. It composes them cheapest-first, so `docx → PDF`
 becomes `docx → txt → PDF` automatically. Nothing is uploaded and no model
 generates content.
 
@@ -192,6 +192,10 @@ Treat all of the following as triggers for this skill:
 - "把 `disk.iso` 的卷信息或 `pkg.egg` 的清单和依赖导成 JSON，把 `chart.odc` 的图表数据导成 CSV，把 `master.odm` 的文字抽出来。"
 - "把 `results.testng` 或 `results.nunit` 的测试用例导成表格，把 `track.bedgraph` 或 `align.maf` 转成 JSON，把 `mol.gjf` 转成 XYZ/JSON。"
 - "把 `sudoers` 规则、`squid.conf` 指令或 `journal` 导出条目转成 JSON/CSV，把 `data.arc` 的记录或 `key.jwk` 的密钥信息导成 JSON/表格。"
+- "把 `song.wav` 转成 Speex，把 `clip.mp4` 转成 H.264/HEVC 裸流，把 `pkg.rpm` 的包信息导成 JSON。"
+- "把 `coverage.xml`、`results.trx`、`results.xunit`、`checkstyle.xml`、`pmd.xml`、`coverage.lcov` 或 `clover.xml` 的测试/覆盖率结果导成表格。"
+- "把 `genes.gff3` 或 `pairs.bedpe` 转成 JSON/CSV，把 `.gitignore`、`.npmrc`、`CMakeLists.txt` 或 `deploy.yaml` 的配置转成 JSON。"
+- "把 `trace.json` 的 OpenTelemetry 跨度或 `app.log` 的 GELF 日志导成表格，把 `flow.puml` 的 PlantUML 图导成 JSON/Markdown。"
 
 Do not ask the user to remember command syntax or format aliases. Translate the
 request into engine calls internally and report the outcome in plain language.

@@ -3008,6 +3008,125 @@ class MafConverter(Converter):
             _write_text(target, "\n".join(lines) + "\n")
 
 
+# -- GFF3 and BEDPE -------------------------------------------------------
+
+def _parse_gff3(text: str) -> list[dict[str, object]]:
+    rows: list[dict[str, object]] = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split("\t")
+        if len(parts) < 9:
+            continue
+        attributes: dict[str, str] = {}
+        for field in parts[8].split(";"):
+            if "=" in field:
+                key, value = field.split("=", 1)
+                attributes[key] = value
+        rows.append({
+            "seqid": parts[0], "source": parts[1], "type": parts[2],
+            "start": parts[3], "end": parts[4], "score": parts[5],
+            "strand": parts[6], "phase": parts[7], "attributes": attributes,
+        })
+    return rows
+
+
+def _write_gff3(rows: list[dict[str, object]]) -> str:
+    lines = ["##gff-version 3"]
+    for row in rows:
+        attrs = row.get("attributes", {})
+        attr_text = ";".join(f"{k}={v}" for k, v in attrs.items()) if isinstance(attrs, dict) else str(attrs)
+        lines.append("\t".join([
+            str(row.get("seqid", "")), str(row.get("source", ".")), str(row.get("type", ".")),
+            str(row.get("start", "1")), str(row.get("end", "1")), str(row.get("score", ".")),
+            str(row.get("strand", ".")), str(row.get("phase", ".")), attr_text,
+        ]))
+    return "\n".join(lines) + "\n"
+
+
+class Gff3Converter(Converter):
+    name = "gff3-convert"
+    sources = frozenset({"gff3", "json", "csv", "tsv"})
+    targets = frozenset({"gff3", "json", "csv", "tsv"})
+    cost = 3
+    note = "Convert GFF3 annotations to/from JSON, CSV and TSV"
+    pairs = frozenset(
+        (source, target)
+        for source in ("gff3", "json", "csv", "tsv")
+        for target in ("gff3", "json", "csv", "tsv")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "gff3":
+            rows = _parse_gff3(_read_text(source))
+        elif src == "json":
+            value = json.loads(_read_text(source))
+            rows = value if isinstance(value, list) else [value]
+        else:
+            rows = _from_delimited(_read_text(source), "\t" if src == "tsv" else ",")
+        if dst == "gff3":
+            _write_text(target, _write_gff3(rows))
+        else:
+            _emit(rows, dst, target)
+
+
+def _parse_bedpe(text: str) -> list[dict[str, object]]:
+    rows: list[dict[str, object]] = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith(("#", "track", "browser")):
+            continue
+        parts = line.split("\t")
+        if len(parts) < 6:
+            continue
+        row: dict[str, object] = {
+            "chrom1": parts[0], "start1": parts[1], "end1": parts[2],
+            "chrom2": parts[3], "start2": parts[4], "end2": parts[5],
+        }
+        names = ["name", "score", "strand1", "strand2"]
+        for index, name in enumerate(names):
+            if len(parts) > 6 + index:
+                row[name] = parts[6 + index]
+        rows.append(row)
+    return rows
+
+
+class BedpeConverter(Converter):
+    name = "bedpe-convert"
+    sources = frozenset({"bedpe", "json", "csv", "tsv"})
+    targets = frozenset({"bedpe", "json", "csv", "tsv"})
+    cost = 3
+    note = "Convert paired-end BED (BEDPE) records to/from JSON, CSV and TSV"
+    pairs = frozenset(
+        (source, target)
+        for source in ("bedpe", "json", "csv", "tsv")
+        for target in ("bedpe", "json", "csv", "tsv")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "bedpe":
+            rows = _parse_bedpe(_read_text(source))
+        elif src == "json":
+            value = json.loads(_read_text(source))
+            rows = value if isinstance(value, list) else [value]
+        else:
+            rows = _from_delimited(_read_text(source), "\t" if src == "tsv" else ",")
+        if dst == "bedpe":
+            columns = ["chrom1", "start1", "end1", "chrom2", "start2", "end2", "name", "score", "strand1", "strand2"]
+            lines = []
+            for row in rows:
+                assert isinstance(row, dict)
+                lines.append("\t".join(str(row.get(column, "")) for column in columns).rstrip())
+            _write_text(target, "\n".join(lines) + "\n")
+        else:
+            _emit(rows, dst, target)
+
+
 for _converter in (
     FastaConverter(),
     FastqConverter(),
@@ -3029,5 +3148,7 @@ for _converter in (
     EmblConverter(),
     BedgraphConverter(),
     MafConverter(),
+    Gff3Converter(),
+    BedpeConverter(),
 ):
     register(_converter)

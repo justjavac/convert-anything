@@ -1,8 +1,8 @@
 # Supported formats and options
 
-The routing graph uses 366 canonical output formats and 237 registered converters,
-exposing 9,309 direct conversion pairs and 128,601 routable format pairs.
-Recognition accepts 1,583 input names: real extensions, codec names, container
+The routing graph uses 386 canonical output formats and 248 registered converters,
+exposing 9,915 direct conversion pairs and 142,964 routable format pairs.
+Recognition accepts 1,631 input names: real extensions, codec names, container
 names and aliases from `alias_data.py`. Every alias is normalized to a canonical
 format before routing, and a canonical name always wins over an alias, so
 `docm`, `avif` or `mka` are never rewritten into another format.
@@ -13,22 +13,22 @@ format before routing, and a canonical name always wins over an alias, so
 | --- | --- |
 | text | `txt` `md` `html` `xml` `json` `jsonc` `csv` `tsv` `yaml` `ini` `base64` `hex` `url` `log` `jsonl` `toml` `plist` `properties` |
 | image | `png` `jpg` `webp` `avif` `heic` `bmp` `gif` `tiff` `ico` `icns` `jp2` `qoi` `pcx` `sgi` `dds` `ppm` `pgm` `pbm` `tga` `svg` `pdf` `eps` (output only) `xbm` `xpm` `psd` `cur` `fli` (input only) `im` `msp` |
-| audio | `mp3` `wav` `flac` `aac` `m4a` `m4b` `ogg` `opus` `wma` `aiff` `ac3` `eac3` `caf` `amr` `wv` `mka` `tta` `mp2` `au` `gsm` `voc` `alac` `g722` |
-| video | `mp4` `mkv` `webm` `avi` `mov` `flv` `wmv` `m4v` `ts` `m2ts` `ogv` `3gp` `vob` `asf` `f4v` `mpg` `m1v` `m2v` `h261` `h263` |
-| archive | `zip` `tar` `tar.gz` `tar.bz2` `tar.xz` `7z` `gz` `bz2` `xz` `zst` `br` `ar` `cpio` `lzma` `lzip` `z` `deb` `jar` `apk` `whl` `iso` `egg` plus directories (`dir`) |
+| audio | `mp3` `wav` `flac` `aac` `m4a` `m4b` `ogg` `opus` `wma` `aiff` `ac3` `eac3` `caf` `amr` `wv` `mka` `tta` `mp2` `au` `gsm` `voc` `alac` `g722` `spx` |
+| video | `mp4` `mkv` `webm` `avi` `mov` `flv` `wmv` `m4v` `ts` `m2ts` `ogv` `3gp` `vob` `asf` `f4v` `mpg` `m1v` `m2v` `h261` `h263` `h264` `hevc` |
+| archive | `zip` `tar` `tar.gz` `tar.bz2` `tar.xz` `7z` `gz` `bz2` `xz` `zst` `br` `ar` `cpio` `lzma` `lzip` `z` `deb` `jar` `apk` `whl` `iso` `egg` `rpm` plus directories (`dir`) |
 | document | `docx` `docm` `dotx` `dotm` `xlsx` `xlsm` `xltx` `xltm` `xlam` `pptx` `pptm` `potx` `potm` `ppsx` `ppsm` `odt` `ods` `odp` `fodt` `fods` `fodp` `odg` `fodg` `ott` `ots` `otp` `odc` `odm` `docbook` `ps` `wordml` `spreadsheetml` `xps` `ofd` `sylk` `dif` `dbf` `gnumeric` `vsdx` `drawio` `msg` `epub` `rtf` `ipynb` `fb2` `sqlite` `eml` `mbox` `ics` `vcf` `mobi` `azw3` `emlx` `abw` `doc` `xls` `ppt` |
 | subtitle | `srt` `vtt` `ass` `ssa` `sbv` `lrc` `ttml` `sub` `smi` `scc` `mpl2` `usf` `microdvd` |
 | geospatial | `gpx` `kml` `geojson` `wkt` `osm` `tcx` `nmea` `igc` |
-| structured | `rss` `atom` `sitemap` `opml` `har` `junit` `dot` `dotenv` `mermaid` `qif` `ofx` `patch` `mt940` `ledger` `camt` `beancount` `fix` `po` `spdx` `gedcom` `debcontrol` `tap` `sarif` `cucumber` `testng` `nunit` |
-| bio | `fasta` `fastq` `bed` `gff` `gtf` `genbank` `pdb` `sam` `newick` `clustal` `stockholm` `phylip` `wig` `nexus` `mmcif` `paf` `gfa` `embl` `bedgraph` `maf` |
-| markup | `rst` `org` `adoc` `mediawiki` `tex` `bbcode` `man` `textile` `creole` `pod` `rdoc` |
+| structured | `rss` `atom` `sitemap` `opml` `har` `junit` `dot` `dotenv` `mermaid` `qif` `ofx` `patch` `mt940` `ledger` `camt` `beancount` `fix` `po` `spdx` `gedcom` `debcontrol` `tap` `sarif` `cucumber` `testng` `nunit` `cobertura` `trx` `xunit` `checkstyle` `pmd` `lcov` `clover` |
+| bio | `fasta` `fastq` `bed` `gff` `gtf` `genbank` `pdb` `sam` `newick` `clustal` `stockholm` `phylip` `wig` `nexus` `mmcif` `paf` `gfa` `embl` `bedgraph` `maf` `gff3` `bedpe` |
+| markup | `rst` `org` `adoc` `mediawiki` `tex` `bbcode` `man` `textile` `creole` `pod` `rdoc` `plantuml` |
 | ops | `syslog` `accesslog` `hosts` `errorlog` `w3clog` `netflow` `nmap` `zeek` `snort` |
 | ml | `arff` `libsvm` `npy` `npz` |
 | mesh | `obj` `stl` `ply` `off` `gcode` `3mf` `gltf` `dae` `amf` |
 | citation | `bib` `ris` `csljson` `nbib` `endnote` `mods` |
 | serialization | `cbor` `msgpack` `bson` `pbtxt` `sexp` `bencode` `edn` `gml` `ntriples` `nquads` `turtle` `json5` `hjson` `ubjson` `kdl` `ron` |
-| config | `crontab` `fstab` `ldif` `desktop` `systemd` `sshconfig` `dns` `reg` `xresources` `dockerfile` `pkgconfig` `wireguard` `robots` `hcl` `nginx` `apacheconf` `gitconfig` `makefile` `netrc` `resolv` `sysctl` `logrotate` `haproxy` `dnsmasq` `sudoers` `squid` |
-| telemetry | `prometheus` `pcap` `logfmt` `influx` `statsd` `graphite` `cef` `ltsv` `pcapng` `leef` `journal` |
+| config | `crontab` `fstab` `ldif` `desktop` `systemd` `sshconfig` `dns` `reg` `xresources` `dockerfile` `pkgconfig` `wireguard` `robots` `hcl` `nginx` `apacheconf` `gitconfig` `makefile` `netrc` `resolv` `sysctl` `logrotate` `haproxy` `dnsmasq` `sudoers` `squid` `gitignore` `npmrc` `cmake` `k8s` |
+| telemetry | `prometheus` `pcap` `logfmt` `influx` `statsd` `graphite` `cef` `ltsv` `pcapng` `leef` `journal` `otel` `gelf` |
 | chemistry | `sdf` `xyz` `mol2` `cml` `smiles` `mol` `pdbqt` `gro` `pqr` `gjf` |
 | games | `pgn` `sgf` `fen` `epd` `uci` |
 | webarchive | `mhtml` `warc` `arc` |
@@ -79,7 +79,13 @@ Aliases: `jpeg → jpg`, `tif → tiff`, `htm → html`, `yml → yaml`, `tgz �
 `opendocumentchart → odc`, `opendocumentmaster → odm`, `testngresults → testng`,
 `nunitresults → nunit`, `bedgraphtrack → bedgraph`, `multiplealignment → maf`,
 `gaussianinput → gjf`, `sudoersfile → sudoers`, `squidconf → squid`,
-`systemdjournal → journal`, `internetarchivearc → arc`, `jsonwebkey → jwk`.
+`systemdjournal → journal`, `internetarchivearc → arc`, `jsonwebkey → jwk`,
+`speex → spx`, `avc → h264`, `h265 → hevc`, `rpmpackage → rpm`,
+`coberturaxml → cobertura`, `mstestresults → trx`, `xunitresults → xunit`,
+`checkstylexml → checkstyle`, `pmdreport → pmd`, `lcovinfo → lcov`,
+`clovercoverage → clover`, `gffversion3 → gff3`, `pairedendbed → bedpe`,
+`npmconfig → npmrc`, `cmakelists → cmake`, `kubernetes → k8s`,
+`opentelemetry → otel`, `graylog → gelf`, `puml → plantuml`.
 Office/ODF/EPUB names
 (`docx`, `xlsx`, `pptx`, `odt`, `ods`, `odp`, `epub`) are read as text/table
 containers, not rendered documents; macro-enabled, template and slideshow
@@ -102,8 +108,8 @@ magic bytes second; an explicit `--from` always wins.
 | --- | --- | --- |
 | text-transform | supported text pairs only (see below) | Python standard library |
 | pillow-image | raster image → raster image / PDF (XPM, PSD, CUR, FLI, IM and MSP are input-only) | Pillow (format list follows the installed build) |
-| ffmpeg-audio | audio → audio (including MP2, AU, GSM, Voc, ALAC and G722) | ffmpeg |
-| ffmpeg-video | video → video (including MPG, raw M1V/M2V, H.261 and H.263) | ffmpeg |
+| ffmpeg-audio | audio → audio (including MP2, AU, GSM, Voc, ALAC, G722 and Speex) | ffmpeg |
+| ffmpeg-video | video → video (including MPG, raw M1V/M2V/H.261/H.263/H.264/HEVC) | ffmpeg |
 | ffmpeg-extract-audio | video → audio | ffmpeg |
 | ffmpeg-frame | video → image (frame or GIF) | ffmpeg |
 | ffmpeg-image-to-video | image → video | ffmpeg |
@@ -119,6 +125,7 @@ magic bytes second; an explicit `--from` always wins.
 | deb-info | Debian .deb package → JSON/txt/md (control fields and member listing) | ar + tarfile |
 | package-info | JAR/APK/Wheel packages → JSON/txt/md (manifest, metadata and member listing) | zipfile |
 | iso-info | ISO 9660 images → JSON/txt/md (primary volume descriptor metadata) | standard library |
+| rpm-info | RPM packages → JSON/txt/md (header tags and metadata) | standard library |
 | egg-info | Python Eggs → JSON/txt/md (PKG-INFO, requirements and member listing) | zipfile |
 | document-text | DOCX/XLSX/PPTX/ODF (including templates, graphics and master documents)/EPUB/RTF/ipynb/FB2 → txt/md/json | Python standard library |
 | odf-chart | ODF chart documents → JSON/txt/md/csv/tsv chart data tables | Python standard library |
@@ -158,6 +165,8 @@ magic bytes second; an explicit `--from` always wins.
 | bed-convert | BED ↔ GFF/json/csv/tsv | Python standard library |
 | gff-convert | GFF ↔ BED/json/csv/tsv | Python standard library |
 | bedgraph-convert | bedGraph signal tracks ↔ JSON/CSV/TSV | Python standard library |
+| gff3-convert | GFF3 annotations ↔ JSON/CSV/TSV | Python standard library |
+| bedpe-convert | paired-end BED records ↔ JSON/CSV/TSV | Python standard library |
 | maf-convert | MAF multiple alignments ↔ JSON/txt/md | Python standard library |
 | gtf-convert | GTF ↔ GFF/json/csv/tsv | Python standard library |
 | genbank-convert | GenBank ↔ FASTA/json/csv/tsv | Python standard library |
@@ -242,6 +251,8 @@ magic bytes second; an explicit `--from` always wins.
 | stockholm-convert | Stockholm alignments ↔ JSON/CSV/TSV | Python standard library |
 | pcapng-convert | PCAPNG → JSON/CSV/TSV packet summaries | Python standard library |
 | journal-convert | systemd journal export entries ↔ JSON/CSV/TSV | Python standard library |
+| gelf-convert | GELF log messages ↔ JSON/CSV/TSV | Python standard library |
+| otel-convert | OpenTelemetry OTLP/JSON → JSON/CSV/TSV | Python standard library |
 | textile-convert | Textile ↔ Markdown/text | Python standard library |
 | creole-convert | Creole wiki markup ↔ Markdown/text | Python standard library |
 | pod-convert | Perl POD → Markdown/text | Python standard library |
@@ -261,6 +272,7 @@ magic bytes second; an explicit `--from` always wins.
 | sarif-convert | SARIF static-analysis results ↔ JSON/CSV/TSV, txt and Markdown | Python standard library |
 | cucumber-convert | Gherkin feature files ↔ JSON/CSV/TSV and Markdown | Python standard library |
 | xml-test-report | TestNG/NUnit XML test reports → JSON/CSV/TSV/txt/md | Python standard library |
+| quality-report | Cobertura/TRX/xUnit/Checkstyle/PMD/LCOV/Clover reports → JSON/CSV/TSV/txt/md | Python standard library |
 | xresources-convert | X resources ↔ JSON/CSV/TSV | Python standard library |
 | wireguard-convert | WireGuard configs ↔ JSON/CSV/TSV | Python standard library |
 | robots-convert | robots.txt ↔ JSON | Python standard library |
@@ -270,6 +282,7 @@ magic bytes second; an explicit `--from` always wins.
 | wig-convert | WIG tracks ↔ JSON/CSV/TSV | Python standard library |
 | cml-convert | CML molecules ↔ JSON/CSV/TSV/XYZ | xml.etree |
 | rdoc-convert | RDoc → Markdown/text | Python standard library |
+| plantuml-convert | PlantUML diagrams ↔ JSON/Markdown/txt | Python standard library |
 | jwt-convert | JWT tokens ↔ JSON | Python standard library |
 | jwk-convert | JSON Web Keys (single or set) → JSON/txt/md | Python standard library |
 | sexp-convert | S-expressions ↔ JSON | Python standard library |
@@ -287,6 +300,10 @@ magic bytes second; an explicit `--from` always wins.
 | logrotate-convert | logrotate configs ↔ JSON/CSV/TSV | Python standard library |
 | haproxy-convert | HAProxy configs ↔ JSON/CSV/TSV | Python standard library |
 | dnsmasq-convert | dnsmasq configs ↔ JSON/CSV/TSV | Python standard library |
+| gitignore-convert | .gitignore rules ↔ JSON/CSV/TSV | Python standard library |
+| npmrc-convert | .npmrc settings ↔ JSON/CSV/TSV | Python standard library |
+| cmake-convert | CMakeLists commands ↔ JSON/CSV/TSV | Python standard library |
+| k8s-convert | Kubernetes manifests ↔ JSON/YAML | Python standard library |
 | sudoers-convert | sudoers rules ↔ JSON/CSV/TSV | Python standard library |
 | squid-convert | squid proxy directives ↔ JSON/CSV/TSV | Python standard library |
 | sshpubkey-convert | OpenSSH public keys ↔ JSON | Python standard library |
@@ -412,6 +429,13 @@ magic bytes second; an explicit `--from` always wins.
   alignments and Gaussian inputs.
 - `sudoers ↔ json/csv`, `squid ↔ json/csv`, `jwk → json/md`: system configs
   and JSON Web Keys.
+- `spx` audio and `h264`/`hevc` elementary streams; `rpm → json/txt/md`:
+  package metadata inspection.
+- `cobertura`/`trx`/`xunit`/`checkstyle`/`pmd`/`lcov`/`clover → json/csv`:
+  code-quality and coverage reports.
+- `gff3 ↔ json/csv`, `bedpe ↔ json/csv`: genome annotations and paired-end intervals.
+- `gitignore`/`npmrc`/`cmake ↔ json/csv`, `k8s ↔ json/yaml`: developer configuration.
+- `otel`/`gelf → json/csv`, `plantuml ↔ json/md`: telemetry and diagram exchange.
 - `bbcode ↔ md/txt`, `man → md/txt`: forum markup and roff man pages.
 - `reg ↔ json/csv`: Windows Registry exports.
 - `pem ↔ json`, `pem ↔ der`: certificate and key containers (`-o label=PRIVATE KEY`
@@ -633,6 +657,12 @@ by converters that do not use them.
   cases into rows. bedGraph, MAF, GJF, sudoers/squid, journal, ARC and JWK are
   structural conversions that do not preserve comments or renderer-specific
   styling.
+- Speex audio is restricted to 8 kHz mono; raw H.264/HEVC streams drop audio.
+  RPM inspection reads header tags only (name, version, release, license) without
+  extracting payloads. Code-quality reports flatten nested violations/spans into
+  rows. GFF3/BEDPE and developer configs do not preserve comments on round-trip,
+  Kubernetes manifests are read/written structurally, and PlantUML keeps only
+  participant/relation statements (not layout or styling).
 - Byte-level gzip routes are deliberately expensive so the router will not use
   them as a shortcut between media domains.
 - Application formats are structural conversions: iCalendar/vCard styling,

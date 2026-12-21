@@ -10,6 +10,7 @@ library only; malformed input raises ConversionFailed.
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
@@ -1749,10 +1750,98 @@ class RdocConverter(Converter):
             raise ConversionFailed(f"unsupported target format: {dst}")
 
 
+# -- PlantUML ------------------------------------------------------------
+
+_PLANTUML_EDGE = re.compile(
+    r"^\s*(?P<a>[\w.]+)(?:\s+as\s+\w+)?\s*(?P<arrow>--?>|->|\.\.>)\s*"
+    r"(?P<b>[\w.]+)(?:\s*:\s*(?P<label>.*))?$"
+)
+
+
+def _parse_plantuml(text: str) -> dict[str, object]:
+    lines = text.splitlines()
+    diagram = "class"
+    for line in lines[:3]:
+        match = re.match(r"@start(\w+)", line.strip())
+        if match:
+            diagram = {"uml": "class"}.get(match.group(1), match.group(1))
+            break
+    participants: list[str] = []
+    edges: list[dict[str, str]] = []
+    for raw in lines:
+        line = raw.strip()
+        if re.match(r"@start\w+", line) or line == "@enduml" or not line:
+            continue
+        if line.startswith(("' ", "'", "/*", "*")):
+            continue
+        participant = re.match(r"(?:class|actor|interface|entity|participant)\s+([\w.]+)", line)
+        if participant:
+            participants.append(participant.group(1))
+            continue
+        match = _PLANTUML_EDGE.match(line)
+        if match:
+            edges.append({
+                "source": match.group("a"),
+                "target": match.group("b"),
+                "label": (match.group("label") or "").strip(),
+            })
+    if not participants and not edges:
+        raise ConversionFailed("no PlantUML participants or relations found")
+    return {"format": "plantuml", "diagram": diagram, "participants": participants, "edges": edges}
+
+
+def _write_plantuml(document: dict[str, object]) -> str:
+    diagram = str(document.get("diagram", "class"))
+    lines = [f"@{ 'start' + diagram}"]
+    for item in document.get("participants", []):
+        lines.append(f"class {item}")
+    for edge in document.get("edges", []):
+        assert isinstance(edge, dict)
+        label = f" : {edge['label']}" if edge.get("label") else ""
+        lines.append(f"{edge.get('source','')} --> {edge.get('target','')}{label}")
+    lines.append("@enduml")
+    return "\n".join(lines) + "\n"
+
+
+class PlantumlConverter(Converter):
+    name = "plantuml-convert"
+    sources = frozenset({"plantuml", "json"})
+    targets = frozenset({"plantuml", "json", "md", "txt"})
+    cost = 3
+    note = "Convert PlantUML diagrams to/from JSON, Markdown and plain text"
+    pairs = frozenset(
+        (source, target)
+        for source in ("plantuml", "json")
+        for target in ("plantuml", "json", "md", "txt")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "plantuml":
+            document = _parse_plantuml(_read_text(source))
+        else:
+            try:
+                document = json.loads(_read_text(source))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        if dst == "plantuml":
+            _write_text(target, _write_plantuml(document))
+        elif dst == "json":
+            _write_text(target, json.dumps(document, ensure_ascii=False, indent=2) + "\n")
+        else:
+            edges = document.get("edges", [])
+            assert isinstance(edges, list)
+            lines = [f"{e['source']} --> {e['target']}" + (f" : {e['label']}" if e.get("label") else "") for e in edges if isinstance(e, dict)]
+            if dst == "md":
+                lines = ["# PlantUML relations", ""] + [f"- {line}" for line in lines]
+            _write_text(target, "\n".join(lines) + "\n")
+
+
 for _converter in (
     MermaidConverter(), RstConverter(), OrgConverter(),
     AdocConverter(), MediawikiConverter(), TexConverter(),
     BbcodeConverter(), ManConverter(), TextileConverter(), CreoleConverter(),
-    PodConverter(), RdocConverter(),
+    PodConverter(), RdocConverter(), PlantumlConverter(),
 ):
     register(_converter)
