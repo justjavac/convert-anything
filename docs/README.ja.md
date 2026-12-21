@@ -13,12 +13,12 @@
 
 <p align="center"><b>あらゆる形式 → あらゆる形式。AI Agent 向けの形式変換 Skill です。</b></p>
 
-<p align="center">テキスト、画像、音声、動画、アーカイブを対象に <b>1457 の形式・拡張子・コンテナ名</b> を認識し、204 のコンバーターで 306 の標準出力形式へルーティング。ローカルで動作し、ファイルはアップロードされません。</p>
+<p align="center">テキスト、画像、音声、動画、アーカイブを対象に <b>1512 の形式・拡張子・コンテナ名</b> を認識し、214 のコンバーターで 326 の標準出力形式へルーティング。ローカルで動作し、ファイルはアップロードされません。</p>
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/format-conversion-cover.ja.dark.svg">
-    <img src="assets/format-conversion-cover.ja.light.svg" alt="あらゆる入力からあらゆる出力へ：1457 の認識形式がローカルの convert-anything Skill に集まり、検証済みの 306 形式として出力されます。インストールは npx skills add justjavac/convert-anything">
+    <img src="assets/format-conversion-cover.ja.light.svg" alt="あらゆる入力からあらゆる出力へ：1512 の認識形式がローカルの convert-anything Skill に集まり、検証済みの 326 形式として出力されます。インストールは npx skills add justjavac/convert-anything">
   </picture>
 </p>
 
@@ -41,7 +41,7 @@
 ## できること
 
 - **任意の形式間の変換**：テキスト／データ、画像、音声、動画、アーカイブを相互変換。必要なら中間形式を自動でチェーンします。
-- **認識範囲**：1457 の認識可能な入力形式名（実際の拡張子、コーデック名、コンテナ名、別名。ffmpeg の demuxer 名を含む）。ルーターは 306 の標準出力形式を 204 のコンバーターで実行し、6807 組の直接変換ペアを備えます。93,330 組の順序付き形式ペアのうち 90,657 組（97.1%）が多段ルーティングで到達可能です。
+- **認識範囲**：1512 の認識可能な入力形式名（実際の拡張子、コーデック名、コンテナ名、別名。ffmpeg の demuxer 名を含む）。ルーターは 326 の標準出力形式を 214 のコンバーターで実行し、7980 組の直接変換ペアを備えます。105,950 組の順序付き形式ペアのうち 102,781 組（97.0%）が多段ルーティングで到達可能です。
 - **領域をまたぐ橋渡し**：テキスト → 画像／SVG／PDF（ラテン文字は選択可能）、PDF → 画像、画像 → ASCII／任意の OCR、動画 → 音声／フレーム／GIF、音声 → 波形、ディレクトリ ↔ アーカイブ。
 - **ドキュメントとテキスト**：pypdf で PDF の実際のテキストを抽出し、DOCX/XLSX/PPTX（マクロ有効・テンプレート版を含む）、ODF（ODT/ODS/ODP）、EPUB、RTF、Jupyter Notebook、FB2 からもテキストを抽出。ワークシートは CSV/TSV へ書き出し可能。SRT ↔ WebVTT、ASS/SSA、SBV、LRC の相互変換にも対応。
 - **アプリケーション形式**：SQLite テーブル、iCalendar イベント、vCard 連絡先、GPX トラック、eml/mbox メールを JSON/CSV へ書き出し。Apple plist と Java properties の相互変換、TTML/SubViewer/SAMI 字幕にも対応。
@@ -56,6 +56,7 @@
 - **オフィス文書とスプレッドシート**：マクロテンプレートとスライドショー（DOTM、XLTM、XLAM、POTM、PPSX、PPSM）、フラット OpenDocument XML（FODT、FODS、FODP）、Word 2003 WordprocessingML、Excel 2003 SpreadsheetML を扱います。XPS、OFD、Visio VSDX、Outlook MSG からテキストを抽出。SYLK、DIF、dBASE DBF、Gnumeric スプレッドシートを相互変換。draw.io 図と JSON を相互変換します。
 - **電子書籍・フォント・参考文献**：MOBI/AZW3 電子書籍、Apple Mail EMLX メッセージ、AbiWord ABW 文書からテキストとメタデータを抽出。TTF/OTF フォントを WOFF に再パッケージしフォントメタデータを読み取り。CSL JSON、MEDLINE/NBIB、EndNote、MODS の文献形式を相互変換。PAF/GFA/EMBL の生物配列レコード、N-Quads/Turtle RDF、ASX/WPL プレイリスト、MPL2/SCC（CEA-608）字幕を変換します。
 - **旧 Office・アーカイブ・3D など**：Word/Excel/PowerPoint 97-2003 バイナリ（DOC、XLS、PPT）からテキストと表を抽出。ar/cpio アーカイブの作成・展開と LZMA／lzip による単一ファイル圧縮。3MF と glTF 2.0 三角メッシュの往復変換。JSON5、Hjson、UBJSON の変換。MDL MOL と AutoDock PDBQT 分子、チェス FEN/EPD 局面、SMIL プレイリスト、USF 字幕の変換。TTC フォントコレクションの抽出と BDF ビットマップフォントの読み取り。
+- **画像・音声・動画・パッケージ形式**：XPM と PSD 画像の読み取り、MP2・AU 音声と MPEG プログラムストリーム（MPG）動画の変換、Unix compress（`.Z`）による単一ファイル圧縮と Debian `.deb` パッケージの解析、ODF グラフィックとテンプレート（ODG・FODG・OTT・OTS・OTP）の処理、MicroDVD 字幕・TAP テスト結果・COLLADA（DAE）／AMF メッシュ・IGC グライダー飛行ログ・KDL 文書・logrotate 設定・AFM フォントメトリクスの変換。
 - **クロスプラットフォーム**：Windows / macOS / Linux で同じ動作。ffmpeg と Tesseract は PATH 外も自動探索し、システムフォント（CJK 含む）を走査し、UTF-8 入出力を強制します。
 - **失敗も明確**：「未対応」「依存関係不足」「エンコード失敗」を区別し、次の手順を提示します。
 
@@ -115,32 +116,32 @@ Skill は段階的読み込みを採用しています。Agent は最初に `SKI
 | カテゴリ | 標準形式 |
 | --- | --- |
 | テキスト／データ | `txt` `md` `html` `xml` `json` `jsonc` `csv` `tsv` `yaml` `ini` `base64` `hex` `url` `log` `jsonl` `toml` `plist` `properties` |
-| 画像 | `png` `jpg` `webp` `avif` `heic` `bmp` `gif` `tiff` `ico` `icns` `jp2` `qoi` `pcx` `sgi` `dds` `ppm` `pgm` `pbm` `tga` `svg` `pdf` `eps` `xbm` |
-| 音声 | `mp3` `wav` `flac` `aac` `m4a` `m4b` `ogg` `opus` `wma` `aiff` `ac3` `eac3` `caf` `amr` `wv` `mka` `tta` |
-| 動画 | `mp4` `mkv` `webm` `avi` `mov` `flv` `wmv` `m4v` `ts` `m2ts` `ogv` `3gp` `vob` `asf` `f4v` |
-| アーカイブ | `zip` `tar` `tar.gz` `tar.bz2` `tar.xz` `7z` `gz` `bz2` `xz` `zst` `br` `ar` `cpio` `lzma` `lzip`、ディレクトリ |
-| ドキュメント | `docx` `docm` `dotx` `dotm` `xlsx` `xlsm` `xltx` `xltm` `xlam` `pptx` `pptm` `potx` `potm` `ppsx` `ppsm` `odt` `ods` `odp` `fodt` `fods` `fodp` `wordml` `spreadsheetml` `xps` `ofd` `sylk` `dif` `dbf` `gnumeric` `vsdx` `drawio` `msg` `epub` `rtf` `ipynb` `fb2` `sqlite` `eml` `mbox` `ics` `vcf` `mobi` `azw3` `emlx` `abw` `doc` `xls` `ppt` |
-| 字幕 | `srt` `vtt` `ass` `ssa` `sbv` `lrc` `ttml` `sub` `smi` `scc` `mpl2` `usf` |
-| 地理情報 | `gpx` `kml` `geojson` `wkt` `osm` `tcx` `nmea` |
-| 構造化データ | `rss` `atom` `sitemap` `opml` `har` `junit` `dot` `dotenv` `mermaid` `qif` `ofx` `patch` `mt940` `po` `spdx` `gedcom` `debcontrol` |
+| 画像 | `png` `jpg` `webp` `avif` `heic` `bmp` `gif` `tiff` `ico` `icns` `jp2` `qoi` `pcx` `sgi` `dds` `ppm` `pgm` `pbm` `tga` `svg` `pdf` `eps` `xbm` `xpm` `psd` |
+| 音声 | `mp3` `wav` `flac` `aac` `m4a` `m4b` `ogg` `opus` `wma` `aiff` `ac3` `eac3` `caf` `amr` `wv` `mka` `tta` `mp2` `au` |
+| 動画 | `mp4` `mkv` `webm` `avi` `mov` `flv` `wmv` `m4v` `ts` `m2ts` `ogv` `3gp` `vob` `asf` `f4v` `mpg` |
+| アーカイブ | `zip` `tar` `tar.gz` `tar.bz2` `tar.xz` `7z` `gz` `bz2` `xz` `zst` `br` `ar` `cpio` `lzma` `lzip` `z` `deb`、ディレクトリ |
+| ドキュメント | `docx` `docm` `dotx` `dotm` `xlsx` `xlsm` `xltx` `xltm` `xlam` `pptx` `pptm` `potx` `potm` `ppsx` `ppsm` `odt` `ods` `odp` `fodt` `fods` `fodp` `odg` `fodg` `ott` `ots` `otp` `wordml` `spreadsheetml` `xps` `ofd` `sylk` `dif` `dbf` `gnumeric` `vsdx` `drawio` `msg` `epub` `rtf` `ipynb` `fb2` `sqlite` `eml` `mbox` `ics` `vcf` `mobi` `azw3` `emlx` `abw` `doc` `xls` `ppt` |
+| 字幕 | `srt` `vtt` `ass` `ssa` `sbv` `lrc` `ttml` `sub` `smi` `scc` `mpl2` `usf` `microdvd` |
+| 地理情報 | `gpx` `kml` `geojson` `wkt` `osm` `tcx` `nmea` `igc` |
+| 構造化データ | `rss` `atom` `sitemap` `opml` `har` `junit` `dot` `dotenv` `mermaid` `qif` `ofx` `patch` `mt940` `po` `spdx` `gedcom` `debcontrol` `tap` |
 | 生物配列 | `fasta` `fastq` `bed` `gff` `gtf` `genbank` `pdb` `sam` `newick` `clustal` `stockholm` `phylip` `wig` `nexus` `mmcif` `paf` `gfa` `embl` |
 | 財務データ | `qif` `ofx` `mt940` `ledger` `camt` `beancount` `fix` |
 | マークアップ / 図 | `rst` `org` `adoc` `mediawiki` `tex` `bbcode` `man` `textile` `creole` `pod` `rdoc` |
 | 運用ログ | `syslog` `accesslog` `hosts` `errorlog` `w3clog` `netflow` `nmap` `zeek` `snort` |
 | 機械学習 | `arff` `libsvm` `npy` |
-| 3D メッシュ | `obj` `stl` `ply` `off` `gcode` `3mf` `gltf` |
+| 3D メッシュ | `obj` `stl` `ply` `off` `gcode` `3mf` `gltf` `dae` `amf` |
 | 文献引用 | `bib` `ris` `csljson` `nbib` `endnote` `mods` |
-| バイナリシリアライズ | `cbor` `msgpack` `bson` `pbtxt` `sexp` `bencode` `edn` `gml` `ntriples` `nquads` `turtle` `json5` `hjson` `ubjson` |
-| システム設定 | `crontab` `fstab` `ldif` `desktop` `systemd` `sshconfig` `dns` `reg` `xresources` `dockerfile` `pkgconfig` `wireguard` `robots` `hcl` `nginx` `apacheconf` `gitconfig` `makefile` `netrc` `resolv` `sysctl` |
+| バイナリシリアライズ | `cbor` `msgpack` `bson` `pbtxt` `sexp` `bencode` `edn` `gml` `ntriples` `nquads` `turtle` `json5` `hjson` `ubjson` `kdl` |
+| システム設定 | `crontab` `fstab` `ldif` `desktop` `systemd` `sshconfig` `dns` `reg` `xresources` `dockerfile` `pkgconfig` `wireguard` `robots` `hcl` `nginx` `apacheconf` `gitconfig` `makefile` `netrc` `resolv` `sysctl` `logrotate` |
 | テレメトリ / キャプチャ | `prometheus` `pcap` `logfmt` `influx` `statsd` `graphite` `cef` `ltsv` `pcapng` `leef` |
 | 化学構造 | `sdf` `xyz` `mol2` `cml` `smiles` `mol` `pdbqt` |
 | ゲーム棋譜 | `pgn` `sgf` `fen` `epd` |
 | ウェブアーカイブ | `mhtml` `warc` |
 | 証明書 / 鍵 | `pem` `der` `jwt` `sshpubkey` `knownhosts` |
 | プレイリスト | `m3u` `pls` `xspf` `cue` `asx` `wpl` `smil` |
-| フォント | `ttf` `otf` `woff` `ttc` `bdf` |
+| フォント | `ttf` `otf` `woff` `ttc` `bdf` `afm` |
 
-1457 個の入力名（標準形式名と別名、例：`jpeg`、`tif`、`mk3d`、`apng`、`flac`、`docx`、
+1512 個の入力名（標準形式名と別名、例：`jpeg`、`tif`、`mk3d`、`apng`、`flac`、`docx`、
 `bashrc`、`h265`、`matroska`）はルーティング前にこれらの標準形式へ正規化されます。
 多数の実際の形式名を受け付けつつ、ルーティンググラフの膨張を抑えます。標準形式名は別名より
 優先されるため、`docm`、`avif`、`mka` が別形式へ書き換わることはありません。
@@ -212,7 +213,7 @@ register(MyConverter())
 python -m unittest discover -s tests -v
 ```
 
-180 の End-to-End テストがテキスト／データ相互変換、Markdown/HTML、テキスト描画、
+192 の End-to-End テストがテキスト／データ相互変換、Markdown/HTML、テキスト描画、
 画像変換と ASCII 化、現代的な画像形式（AVIF、JPEG 2000、QOI、PCX、SGI、DDS、ICNS、HEIC）、
 音声／動画変換（ffmpeg がある場合）、ドキュメントと PDF のテキスト抽出、ワークシートの CSV 書き出し、
 PDF ページ描画、テキスト → PDF（ラテン文字は選択可能、CJK はラスタライズ）、字幕の相互変換、
@@ -220,7 +221,7 @@ PDF ページ描画、テキスト → PDF（ラテン文字は選択可能、CJ
 カスタムコンバーター、フォント探索、CLI をカバーします。
 
 - 領域をまたぐ変換は中間形式を使うため損失があり得ます（例：`video → ASCII` は輝度構造のみ保持）。
-- 1457 は認識できる入力形式名の総数（重複を除いた標準形式名・拡張子・コーデック名・コンテナ名・別名）です。実際のデコード能力は Pillow／ffmpeg／任意依存に左右されます。
+- 1512 は認識できる入力形式名の総数（重複を除いた標準形式名・拡張子・コーデック名・コンテナ名・別名）です。実際のデコード能力は Pillow／ffmpeg／任意依存に左右されます。
 - SVG ラスタライズには resvg-py または CairoSVG、OCR にはローカルの Tesseract、PDF ページ描画には pypdfium2、PDF テキストには pypdf を使います。
 - テキスト → PDF は内蔵 Helvetica で選択可能なテキストを書き出します。Latin-1 外の文字（CJK、絵文字）は可逆なページ画像として描画され、結果に注記されます。
 - 7z は py7zr、HEIC/HEIF は pillow-heif を使用します。Office/ODF/EPUB/RTF/Notebook/FB2 は標準ライブラリでテキストを抽出し、レイアウトは保持しません。

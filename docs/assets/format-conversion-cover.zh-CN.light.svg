@@ -10,7 +10,7 @@ Upstream: https://github.com/JetBrains/JetBrainsMono
 cyrillic-ext    1664 bytes  sha256 9343de2ca5d9549f792e7962375af8efb0f320c7643bfd36c884b5a30e5c396f
 cyrillic        8892 bytes  sha256 4995a9a43ac659ec32fcd8b463755cd6a07b31a6e6b3894a6a153b661cf490e2
 greek           6800 bytes  sha256 49c3da6c9a2b279b0f1f860f5cfb1f5dc38d88a5c7be9c9b1837bbc4e3db6111
-vietnamese      5872 bytes  sha256 d44eb1936043a56038eb02dd70b243f379bef65783f94ec12f277550720411f1
+vietnamese      5872 bytes  sha256 d44eb1936043a56038eb02dd70b243f379bef65783f94ec12f277550721411f1
 latin-ext      11596 bytes  sha256 9c38cb2d0d2d93c1ee6e21fa78db76f13ea7e15e15cc64214c7ca89b6aaa35c4
 latin          31340 bytes  sha256 2c32b9b3ee358c119e210f6f5195f9bd34894d78a785ff2e95d60e718e400af4
 
@@ -974,7 +974,7 @@ License. It is embedded in the analysis page and runs only when Atlas 3D is
 opened. The complete license is preserved in
 `modules/code-analysis/overlay/vendor/THREE-LICENSE.txt` in the packaged Skill.</metadata>
         <title id="archify-diagram-title">任意格式 → 任意格式</title>
-        <desc id="archify-diagram-description">一个给 AI Agent 用的本地格式转换 Skill。1457 个输入格式名，306 种规范输出，不上传文件。</desc>
+        <desc id="archify-diagram-description">一个给 AI Agent 用的本地格式转换 Skill。1512 个输入格式名，326 种规范输出，不上传文件。</desc>
         <!-- Definitions -->
         <defs>
           <marker id="arrowhead" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
@@ -1020,13 +1020,13 @@ opened. The complete license is preserved in
 
         <!-- Swimlanes -->
         <rect data-graph-role="structural-frame" data-composition-frame-kind="lane" data-composition-frame-id="lane-0" x="40" y="52" width="848" height="106" rx="10" class="c-lane" stroke-width="1"/>
-        <text x="54" y="74" class="t-muted" font-size="10" font-weight="600">01 / 任意输入 — 1457 种可识别格式名</text>
+        <text x="54" y="74" class="t-muted" font-size="10" font-weight="600">01 / 任意输入 — 1512 种可识别格式名</text>
 
         <rect data-graph-role="structural-frame" data-composition-frame-kind="lane" data-composition-frame-id="lane-1" x="40" y="178" width="848" height="106" rx="10" class="c-lane" stroke-width="1"/>
         <text x="54" y="200" class="t-muted" font-size="10" font-weight="600">02 / 一个本地 Skill — 直接用自然语言吩咐 AI Agent</text>
 
         <rect data-graph-role="structural-frame" data-composition-frame-kind="lane" data-composition-frame-id="lane-2" x="40" y="304" width="848" height="106" rx="10" class="c-lane" stroke-width="1"/>
-        <text x="54" y="326" class="t-muted" font-size="10" font-weight="600">03 / 任意输出 — 306 种规范格式，结果已验证</text>
+        <text x="54" y="326" class="t-muted" font-size="10" font-weight="600">03 / 任意输出 — 326 种规范格式，结果已验证</text>
 
         <!-- Phase headers -->
 
@@ -1045,8 +1045,8 @@ opened. The complete license is preserved in
         <path data-edge-from="hub" data-edge-to="out-doc" data-edge-key="7" data-edge-id="e8" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="560,212;560,162;824,162;824,346" d="M 560 212 L 560 170 Q 560 162 568 162 L 816 162 Q 824 162 824 170 L 824 346" class="a-default" data-animate="edge" style="--step: 10;" stroke-width="1.4" marker-end="url(#arrowhead)"/>
 
         <!-- Nodes -->
-        <g id="node-src-data" data-node-id="src-data" data-node-label="文本 / 数据" tabindex="0" role="button" aria-label="聚焦文本 / 数据，JSON · CSV · MD, 任意输入 — 1457 种可识别格式名" aria-pressed="false" data-node-kind="external" data-node-sublabel="JSON · CSV · MD" data-node-context="任意输入 — 1457 种可识别格式名">
-          <title>文本 / 数据 · JSON · CSV · MD · 任意输入 — 1457 种可识别格式名</title>
+        <g id="node-src-data" data-node-id="src-data" data-node-label="文本 / 数据" tabindex="0" role="button" aria-label="聚焦文本 / 数据，JSON · CSV · MD, 任意输入 — 1512 种可识别格式名" aria-pressed="false" data-node-kind="external" data-node-sublabel="JSON · CSV · MD" data-node-context="任意输入 — 1512 种可识别格式名">
+          <title>文本 / 数据 · JSON · CSV · MD · 任意输入 — 1512 种可识别格式名</title>
           <rect x="48" y="94" width="112" height="52" rx="8" class="c-mask"/>
           <rect x="48" y="94" width="112" height="52" rx="8" class="c-external" data-animate="node" style="--step: 3; --flow-node-name: archify-relay-node-0;" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-external" transform="translate(54 100) scale(0.6875)">
@@ -1057,8 +1057,8 @@ opened. The complete license is preserved in
           <text x="104" y="132" class="t-muted" font-size="8" text-anchor="middle">JSON · CSV · MD</text>
         </g>
 
-        <g id="node-src-image" data-node-id="src-image" data-node-label="图片" tabindex="0" role="button" aria-label="聚焦图片，PNG · JPG · SVG, 任意输入 — 1457 种可识别格式名" aria-pressed="false" data-node-kind="external" data-node-sublabel="PNG · JPG · SVG" data-node-context="任意输入 — 1457 种可识别格式名">
-          <title>图片 · PNG · JPG · SVG · 任意输入 — 1457 种可识别格式名</title>
+        <g id="node-src-image" data-node-id="src-image" data-node-label="图片" tabindex="0" role="button" aria-label="聚焦图片，PNG · JPG · SVG, 任意输入 — 1512 种可识别格式名" aria-pressed="false" data-node-kind="external" data-node-sublabel="PNG · JPG · SVG" data-node-context="任意输入 — 1512 种可识别格式名">
+          <title>图片 · PNG · JPG · SVG · 任意输入 — 1512 种可识别格式名</title>
           <rect x="192" y="94" width="112" height="52" rx="8" class="c-mask"/>
           <rect x="192" y="94" width="112" height="52" rx="8" class="c-external" data-animate="node" style="--step: 0; --flow-node-name: archify-relay-node-1;" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="frontend" class="semantic-sigil s-external" transform="translate(198 100) scale(0.6875)">
@@ -1071,8 +1071,8 @@ opened. The complete license is preserved in
           <text x="248" y="132" class="t-muted" font-size="8" text-anchor="middle">PNG · JPG · SVG</text>
         </g>
 
-        <g id="node-src-media" data-node-id="src-media" data-node-label="音频 / 视频" tabindex="0" role="button" aria-label="聚焦音频 / 视频，MP3 · MP4 · WAV, 任意输入 — 1457 种可识别格式名" aria-pressed="false" data-node-kind="external" data-node-sublabel="MP3 · MP4 · WAV" data-node-context="任意输入 — 1457 种可识别格式名">
-          <title>音频 / 视频 · MP3 · MP4 · WAV · 任意输入 — 1457 种可识别格式名</title>
+        <g id="node-src-media" data-node-id="src-media" data-node-label="音频 / 视频" tabindex="0" role="button" aria-label="聚焦音频 / 视频，MP3 · MP4 · WAV, 任意输入 — 1512 种可识别格式名" aria-pressed="false" data-node-kind="external" data-node-sublabel="MP3 · MP4 · WAV" data-node-context="任意输入 — 1512 种可识别格式名">
+          <title>音频 / 视频 · MP3 · MP4 · WAV · 任意输入 — 1512 种可识别格式名</title>
           <rect x="336" y="94" width="112" height="52" rx="8" class="c-mask"/>
           <rect x="336" y="94" width="112" height="52" rx="8" class="c-external" data-animate="node" style="--step: 5; --flow-node-name: archify-relay-node-2;" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="active" class="semantic-sigil s-external" transform="translate(342 100) scale(0.6875)">
@@ -1082,8 +1082,8 @@ opened. The complete license is preserved in
           <text x="392" y="132" class="t-muted" font-size="8" text-anchor="middle">MP3 · MP4 · WAV</text>
         </g>
 
-        <g id="node-src-doc" data-node-id="src-doc" data-node-label="文档 / 归档" tabindex="0" role="button" aria-label="聚焦文档 / 归档，PDF · DOCX · ZIP, 任意输入 — 1457 种可识别格式名" aria-pressed="false" data-node-kind="external" data-node-sublabel="PDF · DOCX · ZIP" data-node-context="任意输入 — 1457 种可识别格式名">
-          <title>文档 / 归档 · PDF · DOCX · ZIP · 任意输入 — 1457 种可识别格式名</title>
+        <g id="node-src-doc" data-node-id="src-doc" data-node-label="文档 / 归档" tabindex="0" role="button" aria-label="聚焦文档 / 归档，PDF · DOCX · ZIP, 任意输入 — 1512 种可识别格式名" aria-pressed="false" data-node-kind="external" data-node-sublabel="PDF · DOCX · ZIP" data-node-context="任意输入 — 1512 种可识别格式名">
+          <title>文档 / 归档 · PDF · DOCX · ZIP · 任意输入 — 1512 种可识别格式名</title>
           <rect x="480" y="94" width="112" height="52" rx="8" class="c-mask"/>
           <rect x="480" y="94" width="112" height="52" rx="8" class="c-external" data-animate="node" style="--step: 6; --flow-node-name: archify-relay-node-3;" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="briefcase" class="semantic-sigil s-external" transform="translate(486 100) scale(0.6875)">
@@ -1102,7 +1102,7 @@ opened. The complete license is preserved in
           </g>
           <text data-node-label="" x="536" y="233" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">convert-anything</text>
           <text x="536" y="250" class="t-muted" font-size="8" text-anchor="middle">npx skills add justjavac/convert-anything</text>
-        <text x="536" y="268" class="t-backend" font-size="7" text-anchor="middle">本地 · 不上传 · 204 转换器</text>
+        <text x="536" y="268" class="t-backend" font-size="7" text-anchor="middle">本地 · 不上传 · 214 转换器</text>
         </g>
 
         <g id="node-out-data" data-node-id="out-data" data-node-label="数据 / TXT" tabindex="0" role="button" aria-label="聚焦数据 / TXT，JSON · CSV · MD, 任意输出 — 105 种规范格式，结果已验证" aria-pressed="false" data-node-kind="external" data-node-sublabel="JSON · CSV · MD" data-node-context="任意输出 — 105 种规范格式，结果已验证">

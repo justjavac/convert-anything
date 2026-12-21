@@ -1,4 +1,4 @@
-"""Subtitle conversion across SRT, WebVTT, ASS/SSA, SBV, LRC, TTML, SubViewer, SAMI, USF, MPL2 and SCC."""
+"""Subtitle conversion across SRT, WebVTT, ASS/SSA, SBV, LRC, TTML, SubViewer, SAMI, USF, MPL2, MicroDVD and SCC."""
 
 from __future__ import annotations
 
@@ -381,6 +381,63 @@ def _write_mpl2(cues: list[Cue]) -> str:
     return "\n".join(lines) + "\n"
 
 
+# -- MicroDVD ------------------------------------------------------------
+
+_MICRODVD_LINE = re.compile(r"^\{(\d+)\}\{(\d+)\}(.*)$")
+_MICRODVD_TAG = re.compile(r"\{[A-Za-z]:[^}]*\}")
+
+
+def _parse_microdvd(text: str, fps: float = 25.0) -> list[Cue]:
+    if fps <= 0:
+        fps = 25.0
+    cues: list[Cue] = []
+    first = True
+    for raw in text.replace("\r\n", "\n").replace("\r", "\n").splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        match = _MICRODVD_LINE.match(line)
+        if not match:
+            continue
+        start_frame = int(match.group(1))
+        end_frame = int(match.group(2))
+        body = match.group(3)
+        if first:
+            first = False
+            # A leading {1}{1}25.000 line declares the frame rate.
+            if start_frame == 1 and end_frame == 1:
+                try:
+                    declared = float(body.strip())
+                except ValueError:
+                    declared = 0.0
+                if 0.1 <= declared <= 240:
+                    fps = declared
+                    continue
+        body = _MICRODVD_TAG.sub("", body).replace("|", "\n").strip()
+        if not body:
+            continue
+        start = round(start_frame * 1000 / fps)
+        end = max(round(end_frame * 1000 / fps), start)
+        cues.append(Cue(start, end, body))
+    return cues
+
+
+def _write_microdvd(cues: list[Cue], fps: float = 25.0) -> str:
+    if fps <= 0:
+        fps = 25.0
+    lines = [f"{{1}}{{1}}{fps:.3f}"]
+    for cue in cues:
+        body = cue.text.strip()
+        if not body:
+            continue
+        start = round(cue.start * fps / 1000)
+        end = max(round(cue.end * fps / 1000), start + 1)
+        lines.append(f"{{{start}}}{{{end}}}{body.replace(chr(10), '|')}")
+    if len(lines) <= 1:
+        raise ConversionFailed("no subtitle cues to write")
+    return "\n".join(lines) + "\n"
+
+
 # -- SCC (Scenarist Closed Caption, CEA-608) -----------------------------
 
 _CEA608_CHAR = {
@@ -515,7 +572,7 @@ def _write_scc(cues: list[Cue]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def parse_subtitles(text: str, fmt: str = "srt") -> list[Cue]:
+def parse_subtitles(text: str, fmt: str = "srt", fps: float = 25.0) -> list[Cue]:
     fmt = fmt.lower().lstrip(".")
     if fmt in {"ass", "ssa"}:
         return _parse_ass(text)
@@ -525,6 +582,8 @@ def parse_subtitles(text: str, fmt: str = "srt") -> list[Cue]:
         return _parse_lrc(text)
     if fmt == "mpl2":
         return _parse_mpl2(text)
+    if fmt == "microdvd":
+        return _parse_microdvd(text, fps)
     if fmt == "scc":
         return _parse_scc(text)
     if fmt == "ttml":
@@ -726,19 +785,20 @@ def _write_usf(cues: list[Cue]) -> str:
 
 class SubtitleConverter(Converter):
     name = "subtitle-convert"
-    sources = frozenset({"srt", "vtt", "ass", "ssa", "sbv", "lrc", "ttml", "sub", "smi", "usf", "mpl2", "scc"})
+    sources = frozenset({"srt", "vtt", "ass", "ssa", "sbv", "lrc", "ttml", "sub", "smi", "usf", "mpl2", "scc", "microdvd"})
     targets = frozenset(
-        {"srt", "vtt", "ass", "ssa", "sbv", "lrc", "ttml", "sub", "smi", "usf", "mpl2", "scc", "txt", "md"}
+        {"srt", "vtt", "ass", "ssa", "sbv", "lrc", "ttml", "sub", "smi", "usf", "mpl2", "scc", "microdvd", "txt", "md"}
     )
     cost = 2
     note = (
-        "Convert between SRT, WebVTT, ASS/SSA, SBV, LRC, TTML, SubViewer, SAMI, USF, MPL2 and SCC, "
-        "or export plain cue text"
+        "Convert between SRT, WebVTT, ASS/SSA, SBV, LRC, TTML, SubViewer, SAMI, USF, MPL2, MicroDVD and SCC, "
+        "or export plain cue text (MicroDVD uses fps=25 by default)"
     )
 
     def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
         fmt = ctx.source_ext(source)
-        cues = parse_subtitles(source.read_text(encoding="utf-8-sig", errors="replace"), fmt)
+        fps = ctx.number("fps", 25.0)
+        cues = parse_subtitles(source.read_text(encoding="utf-8-sig", errors="replace"), fmt, fps)
         if not cues:
             raise ConversionFailed(
                 f"No subtitle cues parsed from {source.name} as '{fmt}'. "
@@ -771,6 +831,9 @@ class SubtitleConverter(Converter):
             return
         if suffix == "mpl2":
             target.write_text(_write_mpl2(cues), encoding="utf-8")
+            return
+        if suffix == "microdvd":
+            target.write_text(_write_microdvd(cues, fps), encoding="utf-8")
             return
         if suffix == "scc":
             target.write_text(_write_scc(cues), encoding="utf-8")

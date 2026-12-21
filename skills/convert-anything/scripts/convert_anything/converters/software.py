@@ -781,7 +781,413 @@ class SpdxConverter(Converter):
             raise ConversionFailed(f"unsupported target format: {dst}")
 
 
+# -- TAP (Test Anything Protocol) ----------------------------------------
+
+_TAP_TEST = re.compile(r"^(not )?ok(?:\s+(\d+))?(?:\s*-?\s*(.*))?$")
+_TAP_PLAN = re.compile(r"^1\.\.(\d+)(?:\s*#\s*(SKIP|TODO)\b\s*(.*))?$", re.IGNORECASE)
+_TAP_BAIL = re.compile(r"^Bail out!\s*(.*)$", re.IGNORECASE)
+_TAP_DIRECTIVE = re.compile(r"(?:^|\s)#\s*(TODO|SKIP)\b\s*(.*)$", re.IGNORECASE)
+
+
+def _tap_value(text: str) -> object:
+    lowered = text.lower()
+    if lowered in {"true", "yes"}:
+        return True
+    if lowered in {"false", "no"}:
+        return False
+    if lowered in {"null", "~", ""}:
+        return None
+    try:
+        return int(text)
+    except ValueError:
+        pass
+    try:
+        return float(text)
+    except ValueError:
+        return text.strip("'\"")
+
+
+def _tap_diagnostics(lines: list[str]) -> dict[str, object]:
+    if not lines:
+        return {}
+    cleaned = [line for line in lines if line.strip() not in {"---", "..."}]
+    if not cleaned:
+        return {}
+    lines = cleaned
+    indent = min(len(line) - len(line.lstrip()) for line in lines if line.strip())
+    stripped = [line[indent:] if len(line) >= indent else line for line in lines]
+    result: dict[str, object] = {}
+    current_key: str | None = None
+    ok = True
+    for line in stripped:
+        if not line.strip():
+            continue
+        if line.lstrip().startswith("- "):
+            if current_key is None:
+                ok = False
+                break
+            item = _tap_value(line.lstrip()[2:].strip())
+            existing = result.get(current_key)
+            if not isinstance(existing, list):
+                existing = [] if existing is None else [existing]
+                result[current_key] = existing
+            existing.append(item)
+            continue
+        if ":" in line:
+            key, value = line.split(":", 1)
+            key = key.strip()
+            if not key or " " in key:
+                ok = False
+                break
+            current_key = key
+            value = value.strip()
+            result[key] = _tap_value(value) if value else []
+            continue
+        ok = False
+        break
+    if not ok:
+        return {"raw": "\n".join(stripped).strip()}
+    return result
+
+
+def _parse_tap(text: str) -> dict[str, object]:
+    document: dict[str, object] = {
+        "version": None,
+        "plan": None,
+        "tests": [],
+        "comments": [],
+        "bail_out": None,
+    }
+    tests: list[dict[str, object]] = document["tests"]  # type: ignore[assignment]
+    comments: list[str] = document["comments"]  # type: ignore[assignment]
+    pending: list[str] = []
+    expected = 1
+
+    def flush_pending() -> None:
+        if pending and tests:
+            diagnostics = _tap_diagnostics(pending)
+            if diagnostics:
+                tests[-1]["diagnostics"] = diagnostics
+        pending.clear()
+
+    for raw in text.replace("\r\n", "\n").replace("\r", "\n").splitlines():
+        if raw.startswith((" ", "\t")):
+            if raw.strip():
+                pending.append(raw)
+            continue
+        flush_pending()
+        line = raw.strip()
+        if not line:
+            continue
+        version_match = re.match(r"^TAP version\s+(\d+)\s*$", line, re.IGNORECASE)
+        if version_match:
+            document["version"] = int(version_match.group(1))
+            continue
+        plan_match = _TAP_PLAN.match(line)
+        if plan_match:
+            plan: dict[str, object] = {"start": 1, "end": int(plan_match.group(1))}
+            if plan_match.group(2):
+                plan["directive"] = plan_match.group(2).upper()
+                plan["reason"] = (plan_match.group(3) or "").strip()
+            document["plan"] = plan
+            continue
+        bail_match = _TAP_BAIL.match(line)
+        if bail_match:
+            document["bail_out"] = bail_match.group(1).strip()
+            continue
+        test_match = _TAP_TEST.match(line)
+        if test_match:
+            if test_match.group(2):
+                number = int(test_match.group(2))
+            else:
+                number = expected
+            expected = max(expected, number) + 1
+            rest = (test_match.group(3) or "").strip()
+            if rest.startswith("-"):
+                rest = rest[1:].strip()
+            directive = None
+            reason = ""
+            directive_match = _TAP_DIRECTIVE.search(rest)
+            if directive_match:
+                directive = directive_match.group(1).upper()
+                reason = directive_match.group(2).strip()
+                rest = rest[:directive_match.start()].strip()
+            entry: dict[str, object] = {
+                "number": number,
+                "ok": test_match.group(1) is None,
+                "description": rest,
+                "directive": directive,
+                "reason": reason,
+                "skip": directive == "SKIP",
+                "todo": directive == "TODO",
+            }
+            tests.append(entry)
+            continue
+        if line.startswith("#"):
+            comments.append(line[1:].strip())
+            continue
+        # Unknown unindented line: keep as a comment for lossless-ish handling.
+        comments.append(line)
+    flush_pending()
+    if document["plan"] is None and not tests:
+        raise ConversionFailed("no TAP test lines or plan found")
+    return document
+
+
+def _tap_document(value: object) -> dict[str, object]:
+    if isinstance(value, dict) and isinstance(value.get("tests"), list):
+        document: dict[str, object] = {
+            "version": value.get("version"),
+            "plan": value.get("plan"),
+            "tests": [],
+            "comments": list(value.get("comments", [])) if isinstance(value.get("comments"), list) else [],
+            "bail_out": value.get("bail_out"),
+        }
+        for index, raw in enumerate(value["tests"], 1):
+            if not isinstance(raw, dict):
+                raise ConversionFailed("TAP test entries must be objects")
+            entry = _tap_normalize_test(raw, index)
+            document["tests"].append(entry)  # type: ignore[union-attr]
+        return document
+    if isinstance(value, list):
+        tests = [_tap_normalize_test(raw, index) for index, raw in enumerate(value, 1)]
+        return {"version": None, "plan": None, "tests": tests, "comments": [], "bail_out": None}
+    raise ConversionFailed("TAP JSON must be an object with a 'tests' list or a list of tests")
+
+
+def _tap_normalize_test(raw: dict[str, object], index: int) -> dict[str, object]:
+    if not isinstance(raw, dict):
+        raise ConversionFailed("TAP test entries must be objects")
+    try:
+        number = int(raw.get("number", index))
+    except (TypeError, ValueError) as exc:
+        raise ConversionFailed("TAP test number must be an integer") from exc
+    ok_value = raw.get("ok", True)
+    if isinstance(ok_value, str):
+        ok = ok_value.strip().lower() in {"1", "true", "yes", "ok", "pass"}
+    else:
+        ok = bool(ok_value)
+    directive = raw.get("directive")
+    directive = str(directive).upper() if directive else None
+    if directive not in {None, "TODO", "SKIP"}:
+        raise ConversionFailed(f"invalid TAP directive: {directive!r}")
+    entry: dict[str, object] = {
+        "number": number,
+        "ok": ok,
+        "description": _stringify(raw.get("description", "")),
+        "directive": directive,
+        "reason": _stringify(raw.get("reason", "")),
+        "skip": directive == "SKIP",
+        "todo": directive == "TODO",
+    }
+    diagnostics = raw.get("diagnostics")
+    if isinstance(diagnostics, str) and diagnostics.strip():
+        try:
+            diagnostics = json.loads(diagnostics)
+        except json.JSONDecodeError:
+            diagnostics = {"raw": diagnostics}
+    if diagnostics:
+        entry["diagnostics"] = diagnostics
+    return entry
+
+
+def _tap_rows(document: dict[str, object]) -> list[dict[str, object]]:
+    rows: list[dict[str, object]] = []
+    for entry in document.get("tests", []):
+        assert isinstance(entry, dict)
+        rows.append(
+            {
+                "number": entry.get("number"),
+                "ok": entry.get("ok"),
+                "description": entry.get("description", ""),
+                "directive": entry.get("directive") or "",
+                "reason": entry.get("reason", ""),
+                "skip": entry.get("skip", False),
+                "todo": entry.get("todo", False),
+                "diagnostics": json.dumps(entry["diagnostics"], ensure_ascii=False)
+                if entry.get("diagnostics")
+                else "",
+            }
+        )
+    return rows
+
+
+def _tap_from_rows(rows: list[dict[str, str]]) -> dict[str, object]:
+    if not rows:
+        raise ConversionFailed("TAP CSV/TSV has no test rows")
+    tests: list[dict[str, object]] = []
+    for index, row in enumerate(rows, 1):
+        diagnostics_text = (row.get("diagnostics") or "").strip()
+        diagnostics = None
+        if diagnostics_text:
+            try:
+                diagnostics = json.loads(diagnostics_text)
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed("TAP diagnostics column must contain JSON") from exc
+        directive = (row.get("directive") or "").strip().upper() or None
+        if directive not in {None, "TODO", "SKIP"}:
+            raise ConversionFailed(f"invalid TAP directive: {directive!r}")
+        ok_text = (row.get("ok") or "").strip().lower()
+        ok = ok_text in {"1", "true", "yes", "ok", "pass"} if ok_text else True
+        entry: dict[str, object] = {
+            "number": int(float(row.get("number") or index)),
+            "ok": ok,
+            "description": row.get("description") or "",
+            "directive": directive,
+            "reason": row.get("reason") or "",
+            "skip": directive == "SKIP",
+            "todo": directive == "TODO",
+        }
+        if diagnostics:
+            entry["diagnostics"] = diagnostics
+        tests.append(entry)
+    return {"version": None, "plan": None, "tests": tests, "comments": [], "bail_out": None}
+
+
+def _tap_line(entry: dict[str, object]) -> str:
+    prefix = "ok" if entry.get("ok") else "not ok"
+    number = entry.get("number")
+    line = f"{prefix} {number}" if number is not None else prefix
+    description = _stringify(entry.get("description", ""))
+    if description:
+        line += f" - {description}"
+    directive = entry.get("directive")
+    if directive:
+        reason = _stringify(entry.get("reason", ""))
+        line += f" # {directive}" + (f" {reason}" if reason else "")
+    return line
+
+
+def _tap_diagnostic_lines(value: object, indent: str = "  ") -> list[str]:
+    if not isinstance(value, dict):
+        return [f"{indent}{value}"]
+    if "raw" in value and len(value) == 1:
+        return [f"{indent}{line}" for line in str(value["raw"]).splitlines()]
+    lines: list[str] = []
+    for key, item in value.items():
+        if isinstance(item, list):
+            lines.append(f"{indent}{key}:")
+            for entry in item:
+                lines.append(f"{indent}  - {_stringify(entry)}")
+        elif isinstance(item, dict):
+            lines.append(f"{indent}{key}: {json.dumps(item, ensure_ascii=False)}")
+        else:
+            lines.append(f"{indent}{key}: {_stringify(item)}")
+    return lines
+
+
+def _write_tap(document: dict[str, object]) -> str:
+    tests = document.get("tests", [])
+    if not isinstance(tests, list):
+        raise ConversionFailed("TAP document requires a tests list")
+    lines: list[str] = []
+    version = document.get("version")
+    if version is not None:
+        lines.append(f"TAP version {int(version)}")
+    plan = document.get("plan")
+    if isinstance(plan, dict) and plan.get("end") is not None:
+        plan_line = f"1..{int(plan['end'])}"
+        if plan.get("directive"):
+            plan_line += f" # {plan['directive']}"
+            if plan.get("reason"):
+                plan_line += f" {plan['reason']}"
+        lines.append(plan_line)
+    for comment in document.get("comments", []) or []:
+        lines.append(f"# {comment}")
+    for entry in tests:
+        if not isinstance(entry, dict):
+            raise ConversionFailed("TAP test entries must be objects")
+        lines.append(_tap_line(entry))
+        diagnostics = entry.get("diagnostics")
+        if diagnostics:
+            lines.extend(_tap_diagnostic_lines(diagnostics))
+    bail = document.get("bail_out")
+    if bail:
+        lines.append(f"Bail out! {bail}")
+    if not tests and plan is None and not bail:
+        raise ConversionFailed("no TAP tests to write")
+    return "\n".join(lines) + "\n"
+
+
+def _write_tap_markdown(document: dict[str, object]) -> str:
+    tests = document.get("tests", [])
+    if not isinstance(tests, list):
+        raise ConversionFailed("TAP document requires a tests list")
+    passed = sum(1 for entry in tests if isinstance(entry, dict) and entry.get("ok"))
+    plan = document.get("plan")
+    title = "TAP test results"
+    lines = [f"# {title}", ""]
+    if plan:
+        lines.append(f"- **Plan:** 1..{plan.get('end')}")
+    lines.append(f"- **Tests:** {len(tests)}")
+    lines.append(f"- **Passed:** {passed}")
+    lines.append(f"- **Failed:** {len(tests) - passed}")
+    if document.get("bail_out"):
+        lines.append(f"- **Bail out:** {document['bail_out']}")
+    lines += ["", "| # | Result | Description | Directive |", "| --- | --- | --- | --- |"]
+    for entry in tests:
+        if not isinstance(entry, dict):
+            continue
+        status = "ok" if entry.get("ok") else "not ok"
+        directive = entry.get("directive") or ""
+        if directive and entry.get("reason"):
+            directive = f"{directive}: {entry['reason']}"
+        description = _stringify(entry.get("description", "")).replace("|", "\\|")
+        lines.append(
+            f"| {entry.get('number')} | {status} | {description} | {directive} |"
+        )
+    return "\n".join(lines) + "\n"
+
+
+def _write_tap_text(document: dict[str, object]) -> str:
+    tests = document.get("tests", [])
+    if not isinstance(tests, list):
+        raise ConversionFailed("TAP document requires a tests list")
+    lines = [_tap_line(entry) for entry in tests if isinstance(entry, dict)]
+    if not lines:
+        raise ConversionFailed("no TAP tests to write")
+    return "\n".join(lines) + "\n"
+
+
+class TapConverter(Converter):
+    name = "tap-convert"
+    sources = frozenset({"tap", "json", "csv", "tsv"})
+    targets = frozenset({"tap", "json", "csv", "tsv", "txt", "md"})
+    cost = 3
+    note = "Convert Test Anything Protocol (TAP) test results to/from JSON, CSV, TSV, text and Markdown"
+    pairs = frozenset(
+        (source, target)
+        for source in ("tap", "json", "csv", "tsv")
+        for target in ("tap", "json", "csv", "tsv", "txt", "md")
+        if source != target
+        and (source == "tap" or target in {"tap", "json", "csv", "tsv"})
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "tap":
+            document = _parse_tap(_read_text(source))
+        elif src == "json":
+            try:
+                document = _tap_document(json.loads(_read_text(source)))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            rows = _from_delimited(_read_text(source), "\t" if src == "tsv" else ",")
+            document = _tap_from_rows(rows)
+        if dst == "tap":
+            _write_text(target, _write_tap(document))
+        elif dst == "json":
+            _write_text(target, json.dumps(document, ensure_ascii=False, indent=2) + "\n")
+        elif dst == "txt":
+            _write_text(target, _write_tap_text(document))
+        elif dst == "md":
+            _write_text(target, _write_tap_markdown(document))
+        else:
+            _write_text(target, _delimited(_tap_rows(document), "\t" if dst == "tsv" else ","))
+
+
 for _converter in (
-    DockerfileConverter(), PkgConfigConverter(), PoConverter(), SpdxConverter(),
+    DockerfileConverter(), PkgConfigConverter(), PoConverter(), SpdxConverter(), TapConverter(),
 ):
     register(_converter)

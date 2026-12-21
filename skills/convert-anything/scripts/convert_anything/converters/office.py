@@ -3,7 +3,7 @@
 The converters in this module read and write office interchange formats with
 the Python standard library only:
 
-* flat OpenDocument XML (FODT / FODS / FODP)
+* flat OpenDocument XML (FODT / FODS / FODP / FODG)
 * Word 2003 WordprocessingML and Excel 2003 SpreadsheetML
 * XPS and OFD fixed-layout packages
 * SYLK, DIF, dBASE DBF and Gnumeric spreadsheets
@@ -306,15 +306,15 @@ def _flat_odf_sheets(root: ET.Element) -> list[dict[str, object]]:
 
 class FlatOdfConverter(Converter):
     name = "flat-odf"
-    sources = frozenset({"fodt", "fods", "fodp"})
+    sources = frozenset({"fodt", "fods", "fodp", "fodg"})
     targets = frozenset({"txt", "md", "json", "csv", "tsv"})
     cost = 6
     pairs = frozenset(
-        {(fmt, target) for fmt in ("fodt", "fodp") for target in ("txt", "md", "json")}
+        {(fmt, target) for fmt in ("fodt", "fodp", "fodg") for target in ("txt", "md", "json")}
     ) | frozenset(
         {("fods", target) for target in ("txt", "md", "json", "csv", "tsv")}
     )
-    note = "Extract text or worksheets from flat OpenDocument XML (FODT/FODS/FODP)"
+    note = "Extract text or worksheets from flat OpenDocument XML (FODT/FODS/FODP/FODG)"
 
     def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
         fmt = ctx.source_ext(source)

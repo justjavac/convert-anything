@@ -998,7 +998,396 @@ class GltfConverter(Converter):
             _write_mesh(target, dst, mesh)
 
 
+# -- COLLADA (DAE) -------------------------------------------------------
+
+_COLLADA_NS = "http://www.collada.org/2005/11/COLLADASchema"
+
+
+def _parse_dae(text: str) -> dict[str, object]:
+    try:
+        root = ET.fromstring(text)
+    except ET.ParseError as exc:
+        raise ConversionFailed(f"invalid COLLADA XML: {exc}") from exc
+    if _xml_local(root.tag).upper() != "COLLADA":
+        raise ConversionFailed("COLLADA root element must be <COLLADA>")
+    vertices: list[list[float]] = []
+    faces: list[list[int]] = []
+    for mesh_element in root.iter():
+        if _xml_local(mesh_element.tag) != "mesh":
+            continue
+        sources: dict[str, tuple[list[float], int]] = {}
+        vertex_sources: dict[str, str] = {}
+        for child in mesh_element:
+            tag = _xml_local(child.tag)
+            if tag == "source":
+                source_id = child.get("id", "")
+                float_array = next(
+                    (item for item in child if _xml_local(item.tag) == "float_array"), None
+                )
+                stride = 3
+                accessor = next(
+                    (
+                        item
+                        for item in child.iter()
+                        if _xml_local(item.tag) == "accessor"
+                    ),
+                    None,
+                )
+                if accessor is not None:
+                    try:
+                        stride = max(1, int(accessor.get("stride", "3")))
+                    except ValueError:
+                        stride = 3
+                values: list[float] = []
+                if float_array is not None and float_array.text:
+                    try:
+                        values = [float(token) for token in float_array.text.split()]
+                    except ValueError as exc:
+                        raise ConversionFailed(
+                            f"invalid COLLADA float_array in source {source_id!r}"
+                        ) from exc
+                sources[source_id] = (values, stride)
+            elif tag == "vertices":
+                vertex_id = child.get("id", "")
+                for item in child:
+                    if _xml_local(item.tag) != "input":
+                        continue
+                    if item.get("semantic", "").upper() == "POSITION":
+                        vertex_sources[vertex_id] = item.get("source", "").lstrip("#")
+        base = len(vertices)
+        vertex_cache: dict[tuple[str, int], int] = {}
+
+        def position_index(source_ref: str, index: int) -> int:
+            key = (source_ref, index)
+            if key in vertex_cache:
+                return vertex_cache[key]
+            values, stride = sources.get(source_ref, ([], 3))
+            if stride <= 0 or (index + 1) * stride > len(values):
+                raise ConversionFailed(
+                    f"COLLADA vertex index {index} out of range for source {source_ref!r}"
+                )
+            start = index * stride
+            coordinates = values[start:start + 3]
+            while len(coordinates) < 3:
+                coordinates.append(0.0)
+            vertices.append(coordinates)
+            global_index = base + len(vertex_cache)
+            vertex_cache[key] = global_index
+            return global_index
+
+        def emit_polygon(indices: list[int]) -> None:
+            if len(indices) < 3:
+                return
+            for position in range(1, len(indices) - 1):
+                faces.append([indices[0], indices[position], indices[position + 1]])
+
+        for primitive in mesh_element:
+            kind = _xml_local(primitive.tag)
+            if kind not in {"triangles", "polylist", "polygons", "tristrips"}:
+                continue
+            inputs = [item for item in primitive if _xml_local(item.tag) == "input"]
+            chosen_source = ""
+            chosen_offset = 0
+            stride = 1
+            for item in inputs:
+                try:
+                    offset = int(item.get("offset", "0"))
+                except ValueError:
+                    offset = 0
+                stride = max(stride, offset + 1)
+                semantic = item.get("semantic", "").upper()
+                if semantic == "VERTEX":
+                    ref = item.get("source", "").lstrip("#")
+                    chosen_source = vertex_sources.get(ref, ref)
+                    chosen_offset = offset
+                elif semantic == "POSITION" and not chosen_source:
+                    chosen_source = item.get("source", "").lstrip("#")
+                    chosen_offset = offset
+            if not chosen_source:
+                continue
+            p_elements = [
+                item for item in primitive if _xml_local(item.tag) == "p"
+            ]
+            if kind == "polygons":
+                for p_element in p_elements:
+                    tokens = (p_element.text or "").split()
+                    indices: list[int] = []
+                    for position in range(chosen_offset, len(tokens), stride):
+                        try:
+                            raw_index = int(tokens[position])
+                        except ValueError as exc:
+                            raise ConversionFailed("invalid COLLADA polygon index") from exc
+                        indices.append(position_index(chosen_source, raw_index))
+                    emit_polygon(indices)
+                continue
+            tokens: list[str] = []
+            for p_element in p_elements:
+                tokens.extend((p_element.text or "").split())
+            indices = []
+            for position in range(chosen_offset, len(tokens), stride):
+                try:
+                    raw_index = int(tokens[position])
+                except ValueError as exc:
+                    raise ConversionFailed("invalid COLLADA index in <p>") from exc
+                indices.append(position_index(chosen_source, raw_index))
+            if kind == "polylist":
+                vcount_text = next(
+                    (
+                        item.text or ""
+                        for item in primitive
+                        if _xml_local(item.tag) == "vcount"
+                    ),
+                    "",
+                )
+                try:
+                    counts = [int(token) for token in vcount_text.split()]
+                except ValueError as exc:
+                    raise ConversionFailed("invalid COLLADA <vcount>") from exc
+                cursor = 0
+                for count in counts:
+                    emit_polygon(indices[cursor:cursor + count])
+                    cursor += count
+            elif kind == "tristrips":
+                for start in range(0, len(indices) - 2, 2):
+                    triangle = indices[start:start + 3]
+                    if start // 2 % 2:
+                        triangle = [triangle[0], triangle[2], triangle[1]]
+                    emit_polygon(triangle)
+            else:
+                for start in range(0, len(indices) - 2, 3):
+                    emit_polygon(indices[start:start + 3])
+    if not vertices or not faces:
+        raise ConversionFailed("COLLADA document contains no triangle mesh geometry")
+    return {"vertices": vertices, "faces": faces}
+
+
+def _write_dae(mesh: dict[str, object]) -> str:
+    vertices = mesh.get("vertices")
+    if not isinstance(vertices, list) or not vertices:
+        raise ConversionFailed("mesh has no vertices to write as COLLADA")
+    position_lines: list[str] = []
+    for vertex in vertices:
+        values = [_num(value) for value in list(vertex)[:3]]
+        while len(values) < 3:
+            values.append("0")
+        position_lines.append(" ".join(values))
+    triangles: list[list[int]] = []
+    for face in mesh.get("faces", []) or []:
+        indices = [int(index) for index in face]
+        for position in range(1, len(indices) - 1):
+            triangles.append([indices[0], indices[position], indices[position + 1]])
+    if not triangles:
+        raise ConversionFailed("mesh has no faces to write as COLLADA")
+    p_text = " ".join(str(index) for triangle in triangles for index in triangle)
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        f'<COLLADA xmlns="{_COLLADA_NS}" version="1.4.1">\n'
+        "  <asset>\n"
+        "    <contributor><authoring_tool>convert-anything</authoring_tool></contributor>\n"
+        "    <unit name=\"meter\" meter=\"1\"/>\n"
+        "    <up_axis>Y_UP</up_axis>\n"
+        "  </asset>\n"
+        "  <library_geometries>\n"
+        '    <geometry id="mesh" name="mesh">\n'
+        "      <mesh>\n"
+        '        <source id="mesh-positions">\n'
+        f'          <float_array id="mesh-positions-array" count="{len(vertices) * 3}">'
+        + " ".join(position_lines)
+        + "</float_array>\n"
+        "          <technique_common>\n"
+        '            <accessor source="#mesh-positions-array" '
+        f'count="{len(vertices)}" stride="3">\n'
+        '              <param name="X" type="float"/>\n'
+        '              <param name="Y" type="float"/>\n'
+        '              <param name="Z" type="float"/>\n'
+        "            </accessor>\n"
+        "          </technique_common>\n"
+        "        </source>\n"
+        '        <vertices id="mesh-vertices">\n'
+        '          <input semantic="POSITION" source="#mesh-positions"/>\n'
+        "        </vertices>\n"
+        f'        <triangles count="{len(triangles)}">\n'
+        '          <input semantic="VERTEX" source="#mesh-vertices" offset="0"/>\n'
+        f"          <p>{p_text}</p>\n"
+        "        </triangles>\n"
+        "      </mesh>\n"
+        "    </geometry>\n"
+        "  </library_geometries>\n"
+        "</COLLADA>\n"
+    )
+
+
+class DaeConverter(Converter):
+    name = "dae-convert"
+    sources = frozenset({"dae", *_MESH_FORMATS})
+    targets = frozenset({"dae", *_MESH_FORMATS})
+    cost = 3
+    note = "Convert COLLADA (DAE) triangle meshes to/from OBJ, STL, PLY, OFF, JSON and CSV"
+    pairs = frozenset(
+        (source, target)
+        for source in ("dae", *_MESH_FORMATS)
+        for target in ("dae", *_MESH_FORMATS)
+        if source != target and "dae" in (source, target)
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "dae":
+            mesh = _parse_dae(_read_text(source))
+        else:
+            mesh = _read_mesh(source, src)
+        if dst == "dae":
+            _write_text(target, _write_dae(mesh))
+        else:
+            _write_mesh(target, dst, mesh)
+
+
+# -- AMF (Additive Manufacturing File Format, XML) -----------------------
+
+def _parse_amf(text: str) -> dict[str, object]:
+    try:
+        root = ET.fromstring(text)
+    except ET.ParseError as exc:
+        raise ConversionFailed(f"invalid AMF XML: {exc}") from exc
+    if _xml_local(root.tag).lower() != "amf":
+        raise ConversionFailed("AMF root element must be <amf>")
+    vertices: list[list[float]] = []
+    faces: list[list[int]] = []
+    for mesh_element in root.iter():
+        if _xml_local(mesh_element.tag).lower() != "mesh":
+            continue
+        base = len(vertices)
+        local_vertices: list[list[float]] = []
+        for vertex in mesh_element.iter():
+            if _xml_local(vertex.tag).lower() != "vertex":
+                continue
+            coordinates = next(
+                (
+                    item
+                    for item in vertex.iter()
+                    if _xml_local(item.tag).lower() == "coordinates"
+                ),
+                None,
+            )
+            if coordinates is None:
+                raise ConversionFailed("AMF vertex is missing <coordinates>")
+            axes: dict[str, float] = {}
+            for axis in coordinates:
+                name = _xml_local(axis.tag).lower()
+                if name in {"x", "y", "z"}:
+                    try:
+                        axes[name] = float((axis.text or "0").strip())
+                    except ValueError as exc:
+                        raise ConversionFailed(f"invalid AMF {name} coordinate") from exc
+            local_vertices.append([axes.get("x", 0.0), axes.get("y", 0.0), axes.get("z", 0.0)])
+        vertices.extend(local_vertices)
+        for triangle in mesh_element.iter():
+            if _xml_local(triangle.tag).lower() != "triangle":
+                continue
+            indices: list[int] = []
+            for key in ("v1", "v2", "v3"):
+                element = next(
+                    (
+                        item
+                        for item in triangle
+                        if _xml_local(item.tag).lower() == key
+                    ),
+                    None,
+                )
+                if element is None:
+                    raise ConversionFailed(f"AMF triangle is missing <{key}>")
+                try:
+                    index = int((element.text or "").strip())
+                except ValueError as exc:
+                    raise ConversionFailed(f"invalid AMF triangle {key} index") from exc
+                if index < 0 or index >= len(local_vertices):
+                    raise ConversionFailed(
+                        f"AMF triangle index {index} is out of range"
+                    )
+                indices.append(base + index)
+            faces.append(indices)
+    if not vertices or not faces:
+        raise ConversionFailed("AMF document contains no triangle mesh geometry")
+    return {"vertices": vertices, "faces": faces}
+
+
+def _write_amf(mesh: dict[str, object]) -> str:
+    vertices = mesh.get("vertices")
+    if not isinstance(vertices, list) or not vertices:
+        raise ConversionFailed("mesh has no vertices to write as AMF")
+    faces = mesh.get("faces", []) or []
+    if not faces:
+        raise ConversionFailed("mesh has no faces to write as AMF")
+    lines = [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        '<amf unit="millimeter" version="1.1">',
+        '  <metadata type="producer">convert-anything</metadata>',
+        '  <object id="0">',
+        "    <mesh>",
+        "      <vertices>",
+    ]
+    for vertex in vertices:
+        values = [_num(value) for value in list(vertex)[:3]]
+        while len(values) < 3:
+            values.append("0")
+        lines += [
+            "        <vertex>",
+            "          <coordinates>",
+            f"            <x>{values[0]}</x>",
+            f"            <y>{values[1]}</y>",
+            f"            <z>{values[2]}</z>",
+            "          </coordinates>",
+            "        </vertex>",
+        ]
+    lines += ["      </vertices>", "      <volume>"]
+    for face in faces:
+        indices = [int(index) for index in face]
+        for position in range(1, len(indices) - 1):
+            triangle = [indices[0], indices[position], indices[position + 1]]
+            lines += [
+                "        <triangle>",
+                f"          <v1>{triangle[0]}</v1>",
+                f"          <v2>{triangle[1]}</v2>",
+                f"          <v3>{triangle[2]}</v3>",
+                "        </triangle>",
+            ]
+    lines += [
+        "      </volume>",
+        "    </mesh>",
+        "  </object>",
+        "</amf>",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+class AmfConverter(Converter):
+    name = "amf-convert"
+    sources = frozenset({"amf", *_MESH_FORMATS})
+    targets = frozenset({"amf", *_MESH_FORMATS})
+    cost = 3
+    note = "Convert AMF (Additive Manufacturing Format, XML) triangle meshes to/from OBJ, STL, PLY, OFF, JSON and CSV"
+    pairs = frozenset(
+        (source, target)
+        for source in ("amf", *_MESH_FORMATS)
+        for target in ("amf", *_MESH_FORMATS)
+        if source != target and "amf" in (source, target)
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "amf":
+            mesh = _parse_amf(_read_text(source))
+        else:
+            mesh = _read_mesh(source, src)
+        if dst == "amf":
+            _write_text(target, _write_amf(mesh))
+        else:
+            _write_mesh(target, dst, mesh)
+
+
 register(MeshConverter())
 register(GcodeConverter())
 register(ThreeMfConverter())
 register(GltfConverter())
+register(DaeConverter())
+register(AmfConverter())

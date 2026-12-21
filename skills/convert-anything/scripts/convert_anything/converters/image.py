@@ -38,6 +38,8 @@ _PILLOW_CANONICAL = {
     "HEIF": "heic",
     "EPS": "eps",
     "XBM": "xbm",
+    "XPM": "xpm",
+    "PSD": "psd",
 }
 
 # Canonical format -> Pillow plugin name, where they differ.

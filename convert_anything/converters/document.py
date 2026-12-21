@@ -345,9 +345,9 @@ def _flatten_sheets(sheets: list[dict[str, object]]) -> str:
 
 
 _WORD = frozenset({"docx", "docm", "dotx", "dotm"})
-_SHEET = frozenset({"xlsx", "xlsm", "xltx", "xltm", "xlam", "ods"})
+_SHEET = frozenset({"xlsx", "xlsm", "xltx", "xltm", "xlam", "ods", "ots"})
 _SLIDES = frozenset({"pptx", "pptm", "potx", "potm", "ppsx", "ppsm"})
-_TEXT_DOC = frozenset({"odt", "odp"})
+_TEXT_DOC = frozenset({"odt", "odp", "ott", "otp", "odg"})
 
 
 class DocumentTextConverter(Converter):
@@ -355,11 +355,11 @@ class DocumentTextConverter(Converter):
     sources = frozenset(
         {"docx", "docm", "dotx", "dotm", "xlsx", "xlsm", "xltx", "xltm", "xlam",
          "pptx", "pptm", "potx", "potm", "ppsx", "ppsm",
-         "odt", "ods", "odp", "epub", "rtf", "ipynb", "fb2"}
+         "odt", "ods", "odp", "ott", "ots", "otp", "odg", "epub", "rtf", "ipynb", "fb2"}
     )
     targets = frozenset({"txt", "md", "json"})
     cost = 6
-    note = "Extract text from DOCX/XLSX/PPTX (incl. macro and template variants), ODF, EPUB, RTF, notebooks and FB2"
+    note = "Extract text from DOCX/XLSX/PPTX (incl. macro and template variants), ODF (incl. templates and graphics), EPUB, RTF, notebooks and FB2"
 
     def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
         fmt = ctx.source_ext(source)
@@ -382,7 +382,7 @@ class DocumentTextConverter(Converter):
                     text = _pptx_text(root)
                     data = {"type": fmt, "text": text}
                 elif fmt in _SHEET:
-                    sheets = _ods_sheets(root) if fmt == "ods" else _xlsx_data(root)
+                    sheets = _ods_sheets(root) if fmt in {"ods", "ots"} else _xlsx_data(root)
                     text = _flatten_sheets(sheets)
                     data = {"type": fmt, "sheets": sheets}
                 elif fmt in _TEXT_DOC:
@@ -435,7 +435,7 @@ class SheetTableConverter(Converter):
     def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
         fmt = ctx.source_ext(source)
         with zipfile.ZipFile(source) as root:
-            sheets = _ods_sheets(root) if fmt == "ods" else _xlsx_data(root)
+            sheets = _ods_sheets(root) if fmt in {"ods", "ots"} else _xlsx_data(root)
         if not sheets:
             raise ConversionFailed(f"No worksheet found in {fmt} file: {source.name}")
         choice = ctx.options.get("sheet", "").strip()

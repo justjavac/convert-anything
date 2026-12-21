@@ -1,8 +1,8 @@
 # Supported formats and options
 
-The routing graph uses 306 canonical output formats and 204 registered converters,
-exposing 6,807 direct conversion pairs and 90,657 routable format pairs.
-Recognition accepts 1,457 input names: real extensions, codec names, container
+The routing graph uses 326 canonical output formats and 214 registered converters,
+exposing 7,980 direct conversion pairs and 102,781 routable format pairs.
+Recognition accepts 1,512 input names: real extensions, codec names, container
 names and aliases from `alias_data.py`. Every alias is normalized to a canonical
 format before routing, and a canonical name always wins over an alias, so
 `docm`, `avif` or `mka` are never rewritten into another format.
@@ -12,29 +12,29 @@ format before routing, and a canonical name always wins over an alias, so
 | Group | Formats |
 | --- | --- |
 | text | `txt` `md` `html` `xml` `json` `jsonc` `csv` `tsv` `yaml` `ini` `base64` `hex` `url` `log` `jsonl` `toml` `plist` `properties` |
-| image | `png` `jpg` `webp` `avif` `heic` `bmp` `gif` `tiff` `ico` `icns` `jp2` `qoi` `pcx` `sgi` `dds` `ppm` `pgm` `pbm` `tga` `svg` `pdf` `eps` (output only) `xbm` |
-| audio | `mp3` `wav` `flac` `aac` `m4a` `m4b` `ogg` `opus` `wma` `aiff` `ac3` `eac3` `caf` `amr` `wv` `mka` `tta` |
-| video | `mp4` `mkv` `webm` `avi` `mov` `flv` `wmv` `m4v` `ts` `m2ts` `ogv` `3gp` `vob` `asf` `f4v` |
-| archive | `zip` `tar` `tar.gz` `tar.bz2` `tar.xz` `7z` `gz` `bz2` `xz` `zst` `br` `ar` `cpio` `lzma` `lzip` plus directories (`dir`) |
-| document | `docx` `docm` `dotx` `dotm` `xlsx` `xlsm` `xltx` `xltm` `xlam` `pptx` `pptm` `potx` `potm` `ppsx` `ppsm` `odt` `ods` `odp` `fodt` `fods` `fodp` `wordml` `spreadsheetml` `xps` `ofd` `sylk` `dif` `dbf` `gnumeric` `vsdx` `drawio` `msg` `epub` `rtf` `ipynb` `fb2` `sqlite` `eml` `mbox` `ics` `vcf` `mobi` `azw3` `emlx` `abw` `doc` `xls` `ppt` |
-| subtitle | `srt` `vtt` `ass` `ssa` `sbv` `lrc` `ttml` `sub` `smi` `scc` `mpl2` `usf` |
-| geospatial | `gpx` `kml` `geojson` `wkt` `osm` `tcx` `nmea` |
-| structured | `rss` `atom` `sitemap` `opml` `har` `junit` `dot` `dotenv` `mermaid` `qif` `ofx` `patch` `mt940` `ledger` `camt` `beancount` `fix` `po` `spdx` `gedcom` `debcontrol` |
+| image | `png` `jpg` `webp` `avif` `heic` `bmp` `gif` `tiff` `ico` `icns` `jp2` `qoi` `pcx` `sgi` `dds` `ppm` `pgm` `pbm` `tga` `svg` `pdf` `eps` (output only) `xbm` `xpm` `psd` (input only) |
+| audio | `mp3` `wav` `flac` `aac` `m4a` `m4b` `ogg` `opus` `wma` `aiff` `ac3` `eac3` `caf` `amr` `wv` `mka` `tta` `mp2` `au` |
+| video | `mp4` `mkv` `webm` `avi` `mov` `flv` `wmv` `m4v` `ts` `m2ts` `ogv` `3gp` `vob` `asf` `f4v` `mpg` |
+| archive | `zip` `tar` `tar.gz` `tar.bz2` `tar.xz` `7z` `gz` `bz2` `xz` `zst` `br` `ar` `cpio` `lzma` `lzip` `z` `deb` plus directories (`dir`) |
+| document | `docx` `docm` `dotx` `dotm` `xlsx` `xlsm` `xltx` `xltm` `xlam` `pptx` `pptm` `potx` `potm` `ppsx` `ppsm` `odt` `ods` `odp` `fodt` `fods` `fodp` `odg` `fodg` `ott` `ots` `otp` `wordml` `spreadsheetml` `xps` `ofd` `sylk` `dif` `dbf` `gnumeric` `vsdx` `drawio` `msg` `epub` `rtf` `ipynb` `fb2` `sqlite` `eml` `mbox` `ics` `vcf` `mobi` `azw3` `emlx` `abw` `doc` `xls` `ppt` |
+| subtitle | `srt` `vtt` `ass` `ssa` `sbv` `lrc` `ttml` `sub` `smi` `scc` `mpl2` `usf` `microdvd` |
+| geospatial | `gpx` `kml` `geojson` `wkt` `osm` `tcx` `nmea` `igc` |
+| structured | `rss` `atom` `sitemap` `opml` `har` `junit` `dot` `dotenv` `mermaid` `qif` `ofx` `patch` `mt940` `ledger` `camt` `beancount` `fix` `po` `spdx` `gedcom` `debcontrol` `tap` |
 | bio | `fasta` `fastq` `bed` `gff` `gtf` `genbank` `pdb` `sam` `newick` `clustal` `stockholm` `phylip` `wig` `nexus` `mmcif` `paf` `gfa` `embl` |
 | markup | `rst` `org` `adoc` `mediawiki` `tex` `bbcode` `man` `textile` `creole` `pod` `rdoc` |
 | ops | `syslog` `accesslog` `hosts` `errorlog` `w3clog` `netflow` `nmap` `zeek` `snort` |
 | ml | `arff` `libsvm` `npy` |
-| mesh | `obj` `stl` `ply` `off` `gcode` `3mf` `gltf` |
+| mesh | `obj` `stl` `ply` `off` `gcode` `3mf` `gltf` `dae` `amf` |
 | citation | `bib` `ris` `csljson` `nbib` `endnote` `mods` |
-| serialization | `cbor` `msgpack` `bson` `pbtxt` `sexp` `bencode` `edn` `gml` `ntriples` `nquads` `turtle` `json5` `hjson` `ubjson` |
-| config | `crontab` `fstab` `ldif` `desktop` `systemd` `sshconfig` `dns` `reg` `xresources` `dockerfile` `pkgconfig` `wireguard` `robots` `hcl` `nginx` `apacheconf` `gitconfig` `makefile` `netrc` `resolv` `sysctl` |
+| serialization | `cbor` `msgpack` `bson` `pbtxt` `sexp` `bencode` `edn` `gml` `ntriples` `nquads` `turtle` `json5` `hjson` `ubjson` `kdl` |
+| config | `crontab` `fstab` `ldif` `desktop` `systemd` `sshconfig` `dns` `reg` `xresources` `dockerfile` `pkgconfig` `wireguard` `robots` `hcl` `nginx` `apacheconf` `gitconfig` `makefile` `netrc` `resolv` `sysctl` `logrotate` |
 | telemetry | `prometheus` `pcap` `logfmt` `influx` `statsd` `graphite` `cef` `ltsv` `pcapng` `leef` |
 | chemistry | `sdf` `xyz` `mol2` `cml` `smiles` `mol` `pdbqt` |
 | games | `pgn` `sgf` `fen` `epd` |
 | webarchive | `mhtml` `warc` |
 | crypto | `pem` `der` `jwt` `sshpubkey` `knownhosts` |
 | playlist | `m3u` `pls` `xspf` `cue` `asx` `wpl` `smil` |
-| font | `ttf` `otf` `woff` `ttc` `bdf` |
+| font | `ttf` `otf` `woff` `ttc` `bdf` `afm` |
 
 Aliases: `jpeg → jpg`, `tif → tiff`, `htm → html`, `yml → yaml`, `tgz → tar.gz`,
 `tbz2 → tar.bz2`, `txz → tar.xz`, `aif → aiff`, `latex → tex`,
@@ -62,12 +62,19 @@ Aliases: `jpeg → jpg`, `tif → tiff`, `htm → html`, `yml → yaml`, `tgz �
 `lz → lzip`, `truetypecollection → ttc`, `bitmapfont → bdf`,
 `autodock → pdbqt`, `forsythedwards → fen`, `extendedposition → epd`,
 `humanjson → hjson`, `universalbinaryjson → ubjson`, `threemf → 3mf`,
-`smilplaylist → smil`, `usfsubtitle → usf`.
+`smilplaylist → smil`, `usfsubtitle → usf`, `mvd → microdvd`, `collada → dae`,
+`amfxml → amf`, `snd → au`, `mpegps → mpg`, `photoshop → psd`, `xpixmap → xpm`,
+`debian → deb`, `unixcompress → z`, `opendocumentgraphics → odg`,
+`flatodg → fodg`, `odttemplate → ott`, `odstemplate → ots`, `odptemplate → otp`,
+`testanything → tap`, `kdlfile → kdl`, `flightlog → igc`,
+`logrotateconf → logrotate`, `adobefontmetrics → afm`.
 Office/ODF/EPUB names
 (`docx`, `xlsx`, `pptx`, `odt`, `ods`, `odp`, `epub`) are read as text/table
 containers, not rendered documents; macro-enabled, template and slideshow
 variants (`docm`, `dotx`, `dotm`, `xlsm`, `xltx`, `xltm`, `xlam`, `pptm`,
-`potx`, `potm`, `ppsx`, `ppsm`) use the same readers. Word/Excel/PowerPoint
+`potx`, `potm`, `ppsx`, `ppsm`) use the same readers; ODF templates and graphics
+(`ott`, `ots`, `otp`, `odg`) and flat ODF graphics (`fodg`) use the same ODF
+readers. Word/Excel/PowerPoint
 97-2003 binary files (`doc`, `xls`, `ppt`) are parsed from their OLE compound
 documents. Flat ODF (FODT/FODS/FODP), Word 2003 WordprocessingML, Excel 2003
 SpreadsheetML, XPS, OFD, SYLK, DIF, dBASE DBF, Gnumeric, Visio VSDX, draw.io
@@ -82,9 +89,9 @@ magic bytes second; an explicit `--from` always wins.
 | Name | Direction | Engine |
 | --- | --- | --- |
 | text-transform | supported text pairs only (see below) | Python standard library |
-| pillow-image | raster image → raster image / PDF | Pillow (format list follows the installed build) |
-| ffmpeg-audio | audio → audio | ffmpeg |
-| ffmpeg-video | video → video | ffmpeg |
+| pillow-image | raster image → raster image / PDF (XPM and PSD are input-only) | Pillow (format list follows the installed build) |
+| ffmpeg-audio | audio → audio (including MP2 and AU) | ffmpeg |
+| ffmpeg-video | video → video (including MPG) | ffmpeg |
 | ffmpeg-extract-audio | video → audio | ffmpeg |
 | ffmpeg-frame | video → image (frame or GIF) | ffmpeg |
 | ffmpeg-image-to-video | image → video | ffmpeg |
@@ -96,8 +103,10 @@ magic bytes second; an explicit `--from` always wins.
 | compress-file / decompress-file | file ↔ bz2 / xz / lzma | bz2 / lzma |
 | lzip-file / unlzip-file | file ↔ lzip | lzma (raw LZMA1 stream) |
 | compress-modern / decompress-modern | file ↔ zst / br | zstandard / brotli (optional) |
-| document-text | DOCX/XLSX/PPTX/ODF/EPUB/RTF/ipynb/FB2 → txt/md/json | Python standard library |
-| sheet-to-table | xlsx/xlsm/xltx/ods → csv/tsv | Python standard library |
+| compress-z / uncompress-z | file ↔ Unix compress (.Z) | LZW codec (standard library) |
+| deb-info | Debian .deb package → JSON/txt/md (control fields and member listing) | ar + tarfile |
+| document-text | DOCX/XLSX/PPTX/ODF (including templates and graphics)/EPUB/RTF/ipynb/FB2 → txt/md/json | Python standard library |
+| sheet-to-table | xlsx/xlsm/xltx/ods/ots → csv/tsv | Python standard library |
 | doc-text | Word 97-2003 binary documents → txt/md/json | Python standard library |
 | xls-table | Excel 97-2003 binary workbooks → csv/tsv/json/txt/md | Python standard library |
 | ppt-text | PowerPoint 97-2003 binary presentations → txt/md/json | Python standard library |
@@ -108,7 +117,7 @@ magic bytes second; an explicit `--from` always wins.
 | image-to-ascii | image → text | Pillow |
 | svg-rasterize | SVG → raster | resvg-py or CairoSVG (optional) |
 | ocr-image-to-text | image → text | Tesseract (optional) |
-| subtitle-convert | SRT/VTT/ASS/SSA/SBV/LRC/TTML/SubViewer/SAMI/USF/MPL2/SCC ↔ each other, txt, md | Python standard library |
+| subtitle-convert | SRT/VTT/ASS/SSA/SBV/LRC/TTML/SubViewer/SAMI/USF/MPL2/MicroDVD/SCC ↔ each other, txt, md (`-o fps=N` for MicroDVD) | Python standard library |
 | plist-convert | plist ↔ json/yaml | plistlib |
 | properties-convert | properties ↔ json/yaml/ini | Python standard library |
 | ics-convert | iCalendar VEVENT ↔ json/csv/md | Python standard library |
@@ -144,6 +153,8 @@ magic bytes second; an explicit `--from` always wins.
 | libsvm-convert | LIBSVM ↔ json/csv/tsv; ARFF → LIBSVM | Python standard library |
 | mesh-convert | OBJ/STL/PLY/OFF ↔ json/csv via vertices/faces | Python standard library |
 | 3mf-convert | 3MF ↔ OBJ/STL/PLY/OFF/JSON/CSV meshes | Python standard library |
+| dae-convert | COLLADA (DAE) ↔ OBJ/STL/PLY/OFF/JSON/CSV meshes | xml.etree |
+| amf-convert | AMF XML ↔ OBJ/STL/PLY/OFF/JSON/CSV meshes | xml.etree |
 | gltf-convert | glTF 2.0 triangle meshes ↔ OBJ/JSON/CSV | Python standard library |
 | patch-convert | unified diff ↔ json/csv/tsv | Python standard library |
 | bib-convert | BibTeX ↔ RIS/JSON/CSV/TSV | Python standard library |
@@ -186,6 +197,7 @@ magic bytes second; an explicit `--from` always wins.
 | epd-convert | chess EPD positions ↔ FEN/JSON/CSV/TSV | Python standard library |
 | tcx-convert | Garmin TCX trackpoints ↔ JSON/CSV/TSV | xml.etree |
 | nmea-convert | NMEA 0183 GPS sentences ↔ JSON/CSV/TSV | Python standard library |
+| igc-convert | IGC glider flight logs ↔ JSON/CSV/TSV, GPX and KML tracks | Python standard library |
 | opml-convert | OPML outlines ↔ JSON/CSV/TSV | xml.etree |
 | gcode-convert | G-code toolpaths ↔ JSON/CSV/TSV | Python standard library |
 | mhtml-convert | MHTML → HTML/Markdown/text/JSON parts | email |
@@ -220,6 +232,7 @@ magic bytes second; an explicit `--from` always wins.
 | pkgconfig-convert | pkg-config files ↔ JSON/CSV/TSV | Python standard library |
 | po-convert | gettext PO catalogs ↔ JSON/CSV/TSV | Python standard library |
 | spdx-convert | SPDX tag-value documents ↔ JSON | Python standard library |
+| tap-convert | TAP test results ↔ JSON/CSV/TSV, txt and Markdown | Python standard library |
 | xresources-convert | X resources ↔ JSON/CSV/TSV | Python standard library |
 | wireguard-convert | WireGuard configs ↔ JSON/CSV/TSV | Python standard library |
 | robots-convert | robots.txt ↔ JSON | Python standard library |
@@ -241,6 +254,7 @@ magic bytes second; an explicit `--from` always wins.
 | netrc-convert | .netrc ↔ JSON | Python standard library |
 | resolv-convert | resolv.conf ↔ JSON | Python standard library |
 | sysctl-convert | sysctl.conf ↔ JSON/CSV/TSV | Python standard library |
+| logrotate-convert | logrotate configs ↔ JSON/CSV/TSV | Python standard library |
 | sshpubkey-convert | OpenSSH public keys ↔ JSON | Python standard library |
 | knownhosts-convert | known_hosts ↔ JSON | Python standard library |
 | leef-convert | IBM QRadar LEEF ↔ JSON/CSV/TSV | Python standard library |
@@ -250,9 +264,10 @@ magic bytes second; an explicit `--from` always wins.
 | mmcif-convert | mmCIF/PDBx structures ↔ JSON/CSV/TSV | Python standard library |
 | smiles-convert | SMILES molecules ↔ JSON/CSV/TSV | Python standard library |
 | edn-convert | EDN ↔ JSON | Python standard library |
+| kdl-convert | KDL documents ↔ JSON | Python standard library |
 | gml-convert | GML graphs ↔ JSON | Python standard library |
 | ntriples-convert | RDF N-Triples ↔ JSON/CSV/TSV | Python standard library |
-| flat-odf | Flat OpenDocument XML (FODT/FODS/FODP) → text/JSON/CSV/TSV | Python standard library |
+| flat-odf | Flat OpenDocument XML (FODT/FODS/FODP/FODG) → text/JSON/CSV/TSV | Python standard library |
 | wordml-export | Word 2003 WordprocessingML → text/Markdown/JSON | Python standard library |
 | spreadsheetml-export | Excel 2003 SpreadsheetML → CSV/TSV/JSON/text | Python standard library |
 | xps-text | XPS fixed-layout packages → text/Markdown/JSON | Python standard library |
@@ -270,6 +285,7 @@ magic bytes second; an explicit `--from` always wins.
 | font-convert | TTF/OTF ↔ WOFF; TTF/OTF/WOFF → txt/md/json metadata | Python standard library |
 | ttc-convert | TrueType collections (TTC) → TTF/OTF/WOFF/txt/md/json (`-o index=N`) | Python standard library |
 | bdf-convert | BDF bitmap fonts → JSON/txt/md | Python standard library |
+| afm-convert | Adobe Font Metrics (AFM) → JSON/txt/md | Python standard library |
 | citation-convert | CSL JSON/MEDLINE NBIB/EndNote/MODS ↔ BibTeX/RIS/JSON/CSV/TSV | Python standard library |
 | paf-convert | PAF alignments ↔ JSON/CSV/TSV | Python standard library |
 | gfa-convert | GFA graphs ↔ JSON/CSV/TSV; GFA → FASTA | Python standard library |
@@ -391,6 +407,25 @@ magic bytes second; an explicit `--from` always wins.
   and RDF N-Triples.
 - `nquads ↔ ntriples/json/csv`, `turtle ↔ ntriples/json/csv`,
   `ntriples → nquads/turtle`: RDF datasets and Turtle documents.
+- `xpm → png/jpg`, `psd → png/jpg`: XPM and PSD raster images are read through
+  Pillow (both are input-only because Pillow has no encoders for them).
+- `wav ↔ mp2/au`, `mp4 ↔ mpg`: MPEG-1 Layer II audio, Sun/NeXT AU audio and
+  MPEG program-stream video through ffmpeg.
+- `file → z → file`: Unix compress (`.Z`) LZW compression round-trips.
+- `deb → json/txt/md`: Debian package control fields and member listing.
+- `odg/fodg/ott/otp → txt/md/json`, `ots → csv/tsv`: ODF graphics, templates
+  and spreadsheet templates reuse the ODF text/table readers.
+- `microdvd ↔ srt/vtt/ass`, `srt → microdvd`: frame-based MicroDVD subtitles
+  (`-o fps=N`, default 25 fps).
+- `tap ↔ json/csv/tsv`, `tap → txt/md`: TAP test results with plans, directives
+  and YAMLish diagnostics.
+- `dae ↔ obj/stl/ply/off/json/csv`, `amf ↔ obj/stl/ply/off/json/csv`:
+  COLLADA and AMF XML triangle meshes.
+- `igc ↔ json/csv/tsv`, `igc → gpx/kml`: IGC glider flight logs with header
+  fields and B-record fixes.
+- `kdl ↔ json`: KDL documents with arguments, properties and child blocks.
+- `logrotate ↔ json/csv/tsv`: logrotate global directives, path blocks and scripts.
+- `afm → json/txt/md`: Adobe Font Metrics character widths and kerning pairs.
 - `ttf/otf ↔ woff`, `ttf/otf/woff → txt/md/json`: web-font repackaging and
   font metadata; `ttc → ttf/otf/woff/json` (`-o index=N`) extracts a face from
   a TrueType collection; `bdf → json/txt/md` reads bitmap font glyphs.
@@ -450,7 +485,7 @@ wrap or parse the text explicitly instead.
 | `quality=N` | jpg, webp, avif, heic, PDF pages, text-to-image | Encoder quality, default 90 |
 | `width=N` `height=N` `scale=N` | images, video, waveform, PDF pages, text wrapping | Resize, scale or wrap |
 | `rotate=DEG` `grayscale=true` | images | Rotate or desaturate |
-| `fps=N` `duration=SEC` | video, GIF | Frame rate / clip length |
+| `fps=N` `duration=SEC` | video, GIF, MicroDVD subtitles | Frame rate / clip length |
 | `time=SEC` `start=SEC` | frame extraction, audio extraction | Seek position |
 | `bitrate=VALUE` `sample_rate=N` `channels=N` | audio | Encoder settings |
 | `codec=NAME` | audio | Override the codec, e.g. `alac`, `libopus` |
@@ -512,6 +547,15 @@ by converters that do not use them.
   control words and code pages, not embedded objects. Word/Excel/PowerPoint
   97-2003 binary parsing covers text runs, worksheets and slide text, not
   formatting, embedded objects or macros.
+- XPM and PSD images are input-only under Pillow; MP2/AU/MPG conversions need
+  ffmpeg; `.Z` compression uses the classic Unix compress LZW format; `deb-info`
+  reads the control stanza and lists data members without extracting payloads.
+- COLLADA parsing supports triangle, polylist, polygon and tristrip primitives
+  and ignores materials, animations and skins; AMF covers XML AMF (not binary
+  AMF). IGC conversion parses headers and B-record fixes and passes through
+  other records; KDL conversion keeps node structure but not comments or
+  slashdash-commented nodes; logrotate CSV/TSV exports path blocks only and
+  normalizes directive values; MicroDVD timing uses 25 fps unless `-o fps=N`.
 - glTF conversion handles triangle primitives (mode 4) with embedded or external
   buffers and ignores materials, textures and animations; 3MF conversion reads
   and writes the core 3D model part with a single mesh resource. lzip uses a raw

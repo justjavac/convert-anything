@@ -135,8 +135,8 @@ def _edges(converters: list[Converter]) -> dict[str, list[tuple[str, int, Conver
     return graph
 
 
-_COMPRESSORS = frozenset({"gzip-file", "compress-file", "compress-modern"})
-_DECOMPRESSORS = frozenset({"gunzip-file", "decompress-file", "decompress-modern"})
+_COMPRESSORS = frozenset({"gzip-file", "compress-file", "compress-modern", "compress-z"})
+_DECOMPRESSORS = frozenset({"gunzip-file", "decompress-file", "decompress-modern", "uncompress-z"})
 # Encoding wrappers can only be the final output. Decoding one mid-route is a
 # no-op detour like compress-then-decompress, and was used to smuggle invalid
 # text pairs past the converter's declared capability bounds.
