@@ -23,6 +23,7 @@ from ..errors import ConversionFailed
 from .base import Converter, ConvertContext, register
 
 _MAX_DEPTH = 100
+_MAX_ELEMENTS = 1_000_000
 
 
 # -- JSON bridge ---------------------------------------------------------
@@ -761,6 +762,10 @@ class _JsoncParser:
             return False
         if identifier == "null":
             return None
+        if identifier == "Infinity":
+            return float("inf")
+        if identifier == "NaN":
+            return float("nan")
         raise self._error(f"unexpected identifier {identifier!r}")
 
     def _parse_identifier(self) -> str:
@@ -887,13 +892,17 @@ class _JsoncParser:
 
     def _parse_number(self) -> int | float:
         match = re.match(
-            r"[-+]?(?:0[xX][0-9a-fA-F]+|(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)",
+            r"[-+]?(?:Infinity|NaN|0[xX][0-9a-fA-F]+|(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)",
             self.text[self.pos:],
         )
         if not match:
             raise self._error("invalid number")
         token = match.group(0)
         self.pos += match.end()
+        if token.endswith("Infinity"):
+            return float("-inf") if token.startswith("-") else float("inf")
+        if token.endswith("NaN"):
+            return float("nan")
         if "x" in token.lower():
             return int(token, 16)
         if any(char in token for char in ".eE"):
@@ -1581,9 +1590,567 @@ class BencodeConverter(Converter):
             raise ConversionFailed(f"unsupported target format: {dst}")
 
 
+# -- JSON5 ---------------------------------------------------------------
+
+class Json5Converter(Converter):
+    name = "json5-convert"
+    sources = frozenset({"json5", "json", "jsonc"})
+    targets = frozenset({"json5", "json", "jsonc"})
+    cost = 2
+    note = "Convert JSON5 (comments, trailing commas, single quotes, unquoted keys) to/from JSON"
+    pairs = frozenset(
+        (source, target)
+        for source in ("json5", "json", "jsonc")
+        for target in ("json5", "json", "jsonc")
+        if source != target and "json5" in (source, target)
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        text = source.read_text(encoding="utf-8-sig", errors="replace")
+        if src in {"json5", "jsonc"}:
+            value = _parse_jsonc(text)
+        elif src == "json":
+            try:
+                value = json.loads(text)
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON input: {exc}") from exc
+        else:
+            raise ConversionFailed(f"unsupported source format: {src}")
+        if dst in {"json", "json5", "jsonc"}:
+            target.write_text(_dump_json(value), encoding="utf-8")
+        else:
+            raise ConversionFailed(f"unsupported target format: {dst}")
+
+
+# -- Hjson ---------------------------------------------------------------
+
+_HJSON_NUMBER = re.compile(
+    r"[-+]?(?:0[xX][0-9a-fA-F]+|(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)"
+)
+_HJSON_KEY_SAFE = re.compile(r"^[^\s{}\[\],:#\"']+$")
+
+
+class _HjsonParser:
+    """Recursive-descent parser for Hjson (comments, quoteless values)."""
+
+    def __init__(self, text: str) -> None:
+        self.text = text.lstrip("\ufeff")
+        self.pos = 0
+        self.length = len(self.text)
+
+    def _error(self, message: str) -> ConversionFailed:
+        line = self.text.count("\n", 0, self.pos) + 1
+        return ConversionFailed(f"invalid Hjson at line {line}: {message}")
+
+    def _skip_space(self) -> None:
+        text, length = self.text, self.length
+        while self.pos < length:
+            char = text[self.pos]
+            if char in " \t\r\n\ufeff":
+                self.pos += 1
+            elif char == "#":
+                end = text.find("\n", self.pos)
+                self.pos = length if end < 0 else end + 1
+            elif char == "/" and self.pos + 1 < length and text[self.pos + 1] == "/":
+                end = text.find("\n", self.pos)
+                self.pos = length if end < 0 else end + 1
+            elif char == "/" and self.pos + 1 < length and text[self.pos + 1] == "*":
+                end = text.find("*/", self.pos + 2)
+                if end < 0:
+                    raise self._error("unterminated block comment")
+                self.pos = end + 2
+            else:
+                break
+
+    def parse(self) -> Any:
+        self._skip_space()
+        if self.pos >= self.length:
+            raise self._error("empty Hjson document")
+        if self.text[self.pos] == "{":
+            value = self._parse_object()
+        elif self.text[self.pos] == "[":
+            value = self._parse_array()
+        else:
+            value = self._parse_object(braced=False)
+        self._skip_space()
+        if self.pos != self.length:
+            raise self._error("trailing characters after Hjson value")
+        return value
+
+    def _parse_object(self, braced: bool = True) -> dict[str, Any]:
+        if braced:
+            self.pos += 1
+        result: dict[str, Any] = {}
+        while True:
+            self._skip_space()
+            if self.pos >= self.length:
+                if braced:
+                    raise self._error("unterminated object")
+                return result
+            char = self.text[self.pos]
+            if char == "}":
+                if not braced:
+                    raise self._error("unexpected '}'")
+                self.pos += 1
+                return result
+            if char == ",":
+                self.pos += 1
+                continue
+            key = self._parse_key()
+            self._skip_space()
+            if self.pos >= self.length or self.text[self.pos] != ":":
+                raise self._error(f"expected ':' after key {key!r}")
+            self.pos += 1
+            result[key] = self._parse_value()
+            self._skip_space()
+            if self.pos < self.length and self.text[self.pos] == ",":
+                self.pos += 1
+
+    def _parse_key(self) -> str:
+        self._skip_space()
+        if self.pos >= self.length:
+            raise self._error("unexpected end of input")
+        if self.text[self.pos] in "\"'":
+            return self._parse_quoted()
+        start = self.pos
+        while self.pos < self.length and self.text[self.pos] not in ":\r\n":
+            self.pos += 1
+        key = self.text[start:self.pos].strip()
+        if not key:
+            raise self._error("empty object key")
+        if any(char in key for char in "{}[]"):
+            raise self._error(f"invalid object key: {key!r}")
+        return key
+
+    def _parse_array(self) -> list[Any]:
+        self.pos += 1
+        result: list[Any] = []
+        while True:
+            self._skip_space()
+            if self.pos >= self.length:
+                raise self._error("unterminated array")
+            if self.text[self.pos] == "]":
+                self.pos += 1
+                return result
+            if self.text[self.pos] == ",":
+                self.pos += 1
+                continue
+            result.append(self._parse_value())
+            self._skip_space()
+            if self.pos < self.length and self.text[self.pos] == ",":
+                self.pos += 1
+
+    def _parse_value(self) -> Any:
+        self._skip_space()
+        if self.pos >= self.length:
+            raise self._error("unexpected end of input")
+        char = self.text[self.pos]
+        if char == "{":
+            return self._parse_object()
+        if char == "[":
+            return self._parse_array()
+        if self.text.startswith("'''", self.pos):
+            return self._parse_multiline()
+        if char in "\"'":
+            return self._parse_quoted()
+        return self._parse_quoteless()
+
+    def _parse_quoteless(self) -> Any:
+        start = self.pos
+        text, length = self.text, self.length
+        while self.pos < length:
+            char = text[self.pos]
+            if char in "\r\n,}]":
+                break
+            self.pos += 1
+        token = text[start:self.pos].strip()
+        if not token:
+            raise self._error("missing value")
+        if token == "true":
+            return True
+        if token == "false":
+            return False
+        if token == "null":
+            return None
+        if _HJSON_NUMBER.fullmatch(token):
+            if "x" in token.lower():
+                return int(token, 16)
+            if any(char in token for char in ".eE"):
+                return float(token)
+            return int(token)
+        return token
+
+    def _parse_quoted(self) -> str:
+        quote = self.text[self.pos]
+        self.pos += 1
+        chunks: list[str] = []
+        simple = {
+            "b": "\b", "f": "\f", "n": "\n", "r": "\r", "t": "\t",
+            "\\": "\\", "/": "/", '"': '"', "'": "'",
+        }
+        while self.pos < self.length:
+            char = self.text[self.pos]
+            if char == quote:
+                self.pos += 1
+                return "".join(chunks)
+            if char == "\\":
+                self.pos += 1
+                if self.pos >= self.length:
+                    raise self._error("unterminated string escape")
+                escape = self.text[self.pos]
+                self.pos += 1
+                if escape in simple:
+                    chunks.append(simple[escape])
+                elif escape == "u":
+                    raw = self.text[self.pos:self.pos + 4]
+                    if len(raw) != 4 or not re.fullmatch(r"[0-9a-fA-F]{4}", raw):
+                        raise self._error("invalid unicode escape in string")
+                    self.pos += 4
+                    chunks.append(chr(int(raw, 16)))
+                else:
+                    chunks.append(escape)
+                continue
+            if char in "\r\n":
+                raise self._error("unescaped newline in string")
+            chunks.append(char)
+            self.pos += 1
+        raise self._error("unterminated string")
+
+    def _parse_multiline(self) -> str:
+        self.pos += 3
+        end = self.text.find("'''", self.pos)
+        if end < 0:
+            raise self._error("unterminated multiline string")
+        raw = self.text[self.pos:end].replace("\r\n", "\n").replace("\r", "\n")
+        self.pos = end + 3
+        if raw.startswith("\n"):
+            raw = raw[1:]
+        raw = raw.rstrip()
+        lines = raw.split("\n")
+        indents = [len(line) - len(line.lstrip(" \t")) for line in lines if line.strip()]
+        if indents:
+            margin = min(indents)
+            lines = [line[margin:] if len(line) >= margin else "" for line in lines]
+        return "\n".join(lines)
+
+
+def _parse_hjson(text: str) -> Any:
+    return _HjsonParser(text).parse()
+
+
+def _hjson_key(key: str) -> str:
+    if _HJSON_KEY_SAFE.fullmatch(key) and key not in {"true", "false", "null"}:
+        return key
+    return json.dumps(key, ensure_ascii=False)
+
+
+def _write_hjson(value: Any, indent: int = 0) -> str:
+    pad = "  " * indent
+    if isinstance(value, dict):
+        if not value:
+            return "{}"
+        lines = ["{"]
+        for key, item in value.items():
+            lines.append(f"{pad}  {_hjson_key(str(key))}: {_write_hjson(item, indent + 1)}")
+        lines.append(f"{pad}}}")
+        return "\n".join(lines)
+    if isinstance(value, list):
+        if not value:
+            return "[]"
+        lines = ["["]
+        for item in value:
+            lines.append(f"{pad}  {_write_hjson(item, indent + 1)}")
+        lines.append(f"{pad}]")
+        return "\n".join(lines)
+    if value is None:
+        return "null"
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, (int, float)):
+        if isinstance(value, float) and (math.isnan(value) or math.isinf(value)):
+            raise ConversionFailed("Hjson cannot represent NaN or Infinity")
+        return json.dumps(value)
+    if isinstance(value, str):
+        return json.dumps(value, ensure_ascii=False)
+    raise ConversionFailed(f"Hjson cannot represent value of type {type(value).__name__}")
+
+
+class HjsonConverter(Converter):
+    name = "hjson-convert"
+    sources = frozenset({"hjson", "json"})
+    targets = frozenset({"hjson", "json"})
+    cost = 3
+    note = "Convert Hjson (comments, unquoted keys and quoteless strings) to/from JSON"
+    pairs = frozenset({("hjson", "json"), ("json", "hjson")})
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        text = source.read_text(encoding="utf-8-sig", errors="replace")
+        if src == "hjson":
+            value = _parse_hjson(text)
+        elif src == "json":
+            try:
+                value = json.loads(text)
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON input: {exc}") from exc
+        else:
+            raise ConversionFailed(f"unsupported source format: {src}")
+        if dst == "json":
+            target.write_text(_dump_json(value), encoding="utf-8")
+        elif dst == "hjson":
+            target.write_text(_write_hjson(value) + "\n", encoding="utf-8")
+        else:
+            raise ConversionFailed(f"unsupported target format: {dst}")
+
+
+# -- UBJSON --------------------------------------------------------------
+
+_UBJSON_INT_TYPES: dict[str, tuple[int, str]] = {
+    "i": (1, ">b"),
+    "U": (1, ">B"),
+    "I": (2, ">h"),
+    "l": (4, ">i"),
+    "L": (8, ">q"),
+}
+
+
+def _ubjson_int_payload(value: int) -> tuple[str, bytes]:
+    if -128 <= value <= 127:
+        return "i", struct.pack(">b", value)
+    if 0 <= value <= 255:
+        return "U", struct.pack(">B", value)
+    if -32768 <= value <= 32767:
+        return "I", struct.pack(">h", value)
+    if -2147483648 <= value <= 2147483647:
+        return "l", struct.pack(">i", value)
+    if -9223372036854775808 <= value <= 9223372036854775807:
+        return "L", struct.pack(">q", value)
+    raise ConversionFailed("integer out of range for UBJSON")
+
+
+def _ubjson_length(value: int) -> bytes:
+    marker, payload = _ubjson_int_payload(value)
+    return marker.encode("ascii") + payload
+
+
+def _ubjson_encode(value: Any) -> bytes:
+    if value is None:
+        return b"Z"
+    if isinstance(value, bool):
+        return b"T" if value else b"F"
+    if isinstance(value, int):
+        marker, payload = _ubjson_int_payload(value)
+        return marker.encode("ascii") + payload
+    if isinstance(value, float):
+        return b"D" + struct.pack(">d", value)
+    if isinstance(value, str):
+        encoded = value.encode("utf-8")
+        return b"S" + _ubjson_length(len(encoded)) + encoded
+    if isinstance(value, (list, tuple)):
+        return (
+            b"[#" + _ubjson_length(len(value))
+            + b"".join(_ubjson_encode(item) for item in value)
+        )
+    if isinstance(value, dict):
+        chunks = [b"{#", _ubjson_length(len(value))]
+        for key, item in value.items():
+            name = str(key).encode("utf-8")
+            chunks.append(_ubjson_length(len(name)))
+            chunks.append(name)
+            chunks.append(_ubjson_encode(item))
+        return b"".join(chunks)
+    raise ConversionFailed(f"UBJSON does not support value type: {type(value).__name__}")
+
+
+class _UbjsonReader:
+    def __init__(self, data: bytes) -> None:
+        self.data = data
+        self.pos = 0
+
+    def _take(self, count: int) -> bytes:
+        end = self.pos + count
+        if end > len(self.data):
+            raise ConversionFailed("truncated UBJSON input")
+        chunk = self.data[self.pos:end]
+        self.pos = end
+        return chunk
+
+    def _byte(self) -> int:
+        return self._take(1)[0]
+
+    def _read_int_payload(self, marker: str) -> int:
+        size, fmt = _UBJSON_INT_TYPES[marker]
+        return struct.unpack(fmt, self._take(size))[0]
+
+    def _read_length(self) -> int:
+        marker = chr(self._byte())
+        if marker not in _UBJSON_INT_TYPES:
+            raise ConversionFailed(f"invalid UBJSON length marker: {marker!r}")
+        value = self._read_int_payload(marker)
+        if value < 0:
+            raise ConversionFailed("negative UBJSON length")
+        return value
+
+    def _read_key(self) -> str:
+        length = self._read_length()
+        return self._take(length).decode("utf-8", errors="replace")
+
+    def _read_typed(self, marker: str, depth: int) -> Any:
+        if marker == "Z":
+            return None
+        if marker == "T":
+            return True
+        if marker == "F":
+            return False
+        if marker in _UBJSON_INT_TYPES:
+            return self._read_int_payload(marker)
+        if marker == "d":
+            return struct.unpack(">f", self._take(4))[0]
+        if marker == "D":
+            return struct.unpack(">d", self._take(8))[0]
+        if marker == "C":
+            length = self._read_length()
+            return self._take(length).decode("utf-8", errors="replace")
+        if marker in {"S", "H"}:
+            length = self._read_length()
+            text = self._take(length).decode("utf-8", errors="replace")
+            if marker == "H":
+                try:
+                    return int(text) if re.fullmatch(r"[-+]?\d+", text) else float(text)
+                except ValueError as exc:
+                    raise ConversionFailed("invalid UBJSON high-precision number") from exc
+            return text
+        if marker == "[":
+            return self._read_array(depth + 1)
+        if marker == "{":
+            return self._read_object(depth + 1)
+        raise ConversionFailed(f"unsupported UBJSON type marker: {marker!r}")
+
+    def _read_value(self, depth: int) -> Any:
+        if depth > _MAX_DEPTH:
+            raise ConversionFailed("UBJSON nesting too deep")
+        while True:
+            if self.pos >= len(self.data):
+                raise ConversionFailed("truncated UBJSON input")
+            marker = chr(self._byte())
+            if marker == "N":
+                continue
+            return self._read_typed(marker, depth)
+
+    def _container_header(self) -> tuple[str | None, int | None]:
+        type_marker: str | None = None
+        count: int | None = None
+        while self.pos < len(self.data) and chr(self.data[self.pos]) in {"$", "#"}:
+            marker = chr(self._byte())
+            if marker == "$":
+                if type_marker is not None:
+                    raise ConversionFailed("duplicate UBJSON type marker")
+                type_marker = chr(self._byte())
+            else:
+                if count is not None:
+                    raise ConversionFailed("duplicate UBJSON count marker")
+                count = self._read_length()
+        return type_marker, count
+
+    def _read_array(self, depth: int) -> list[Any]:
+        if depth > _MAX_DEPTH:
+            raise ConversionFailed("UBJSON nesting too deep")
+        type_marker, count = self._container_header()
+        items: list[Any] = []
+        if count is not None:
+            if count > _MAX_ELEMENTS:
+                raise ConversionFailed("UBJSON container limit exceeded")
+            for _ in range(count):
+                if type_marker is not None:
+                    items.append(self._read_typed(type_marker, depth))
+                else:
+                    items.append(self._read_value(depth))
+            return items
+        while True:
+            if self.pos >= len(self.data):
+                raise ConversionFailed("unterminated UBJSON array")
+            if self.data[self.pos] == ord("]"):
+                self.pos += 1
+                return items
+            if type_marker is not None:
+                items.append(self._read_typed(type_marker, depth))
+            else:
+                items.append(self._read_value(depth))
+            if len(items) > _MAX_ELEMENTS:
+                raise ConversionFailed("UBJSON container limit exceeded")
+
+    def _read_object(self, depth: int) -> dict[str, Any]:
+        if depth > _MAX_DEPTH:
+            raise ConversionFailed("UBJSON nesting too deep")
+        type_marker, count = self._container_header()
+        result: dict[str, Any] = {}
+        if count is not None:
+            if count > _MAX_ELEMENTS:
+                raise ConversionFailed("UBJSON container limit exceeded")
+            for _ in range(count):
+                key = self._read_key()
+                if type_marker is not None:
+                    result[key] = self._read_typed(type_marker, depth)
+                else:
+                    result[key] = self._read_value(depth)
+            return result
+        while True:
+            if self.pos >= len(self.data):
+                raise ConversionFailed("unterminated UBJSON object")
+            if self.data[self.pos] == ord("}"):
+                self.pos += 1
+                return result
+            key = self._read_key()
+            if type_marker is not None:
+                result[key] = self._read_typed(type_marker, depth)
+            else:
+                result[key] = self._read_value(depth)
+            if len(result) > _MAX_ELEMENTS:
+                raise ConversionFailed("UBJSON container limit exceeded")
+
+
+def _ubjson_decode(data: bytes) -> Any:
+    if not data:
+        raise ConversionFailed("empty UBJSON input")
+    reader = _UbjsonReader(data)
+    value = reader._read_value(0)
+    if reader.pos != len(data):
+        raise ConversionFailed("trailing bytes after UBJSON value")
+    return value
+
+
+class UbjsonConverter(Converter):
+    name = "ubjson-convert"
+    sources = frozenset({"ubjson", "json"})
+    targets = frozenset({"ubjson", "json"})
+    cost = 3
+    note = "Convert Universal Binary JSON (UBJSON) documents to/from JSON"
+    pairs = frozenset({("ubjson", "json"), ("json", "ubjson")})
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "ubjson":
+            value = _to_jsonable(_ubjson_decode(source.read_bytes()))
+        elif src == "json":
+            try:
+                value = _from_jsonable(json.loads(source.read_text(encoding="utf-8-sig")))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON input: {exc}") from exc
+        else:
+            raise ConversionFailed(f"unsupported source format: {src}")
+        if dst == "json":
+            target.write_text(_dump_json(value), encoding="utf-8")
+        elif dst == "ubjson":
+            target.write_bytes(_ubjson_encode(value))
+        else:
+            raise ConversionFailed(f"unsupported target format: {dst}")
+
+
 for _converter in (
     CborConverter(), MsgpackConverter(), BsonConverter(),
-    JsoncConverter(), PbtxtConverter(), SexpConverter(), BencodeConverter(),
+    JsoncConverter(), Json5Converter(), HjsonConverter(), UbjsonConverter(),
+    PbtxtConverter(), SexpConverter(), BencodeConverter(),
 ):
     register(_converter)
 

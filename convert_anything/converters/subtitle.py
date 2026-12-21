@@ -1,4 +1,4 @@
-"""Subtitle conversion across SRT, WebVTT, ASS/SSA, SBV, LRC, TTML, SubViewer, SAMI, MPL2 and SCC."""
+"""Subtitle conversion across SRT, WebVTT, ASS/SSA, SBV, LRC, TTML, SubViewer, SAMI, USF, MPL2 and SCC."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from pathlib import Path
+from xml.sax.saxutils import escape as _xml_escape
 
 from .base import Converter, ConvertContext, register
 from ..errors import ConversionFailed
@@ -528,6 +529,8 @@ def parse_subtitles(text: str, fmt: str = "srt") -> list[Cue]:
         return _parse_scc(text)
     if fmt == "ttml":
         return _parse_ttml(text)
+    if fmt == "usf":
+        return _parse_usf(text)
     if fmt in {"sub", "subviewer"}:
         return _parse_sub(text)
     if fmt in {"smi", "sami"}:
@@ -623,15 +626,113 @@ def _write_smi(cues: list[Cue]) -> str:
     return "\n".join(lines) + "\n"
 
 
+# -- USF (Universal Subtitle Format) -------------------------------------
+
+_USF_TIME = re.compile(
+    r"^(?:(?P<h>\d{1,3}):)?(?P<m>\d{1,2}):(?P<s>\d{2})(?:[.,:](?P<frac>\d{1,3}))?$"
+)
+
+
+def _usf_local(tag: str) -> str:
+    return tag.rsplit("}", 1)[-1].lower()
+
+
+def _usf_time(value: str) -> int | None:
+    text = value.strip()
+    if not text:
+        return None
+    if text.isdigit():
+        return int(text)
+    match = _USF_TIME.match(text)
+    if not match:
+        return None
+    hours = int(match.group("h") or 0)
+    minutes = int(match.group("m"))
+    seconds = int(match.group("s"))
+    fraction = match.group("frac") or "0"
+    millis = int(fraction.ljust(3, "0")[:3])
+    return ((hours * 3600 + minutes * 60 + seconds) * 1000) + millis
+
+
+def _parse_usf(text: str) -> list[Cue]:
+    try:
+        root = ET.fromstring(text)
+    except ET.ParseError as exc:
+        raise ConversionFailed(f"invalid USF XML: {exc}") from exc
+    if _usf_local(root.tag) != "usf":
+        raise ConversionFailed("USF root element must be <USF>")
+    cues: list[Cue] = []
+    for element in root.iter():
+        if _usf_local(element.tag) != "event":
+            continue
+        attrs = {key.lower(): value for key, value in element.attrib.items()}
+        start = _usf_time(attrs.get("start", ""))
+        stop = _usf_time(attrs.get("stop", ""))
+        if start is None or stop is None:
+            raise ConversionFailed("USF event requires Start and Stop attributes")
+        texts: list[str] = []
+        for child in element.iter():
+            if _usf_local(child.tag) == "text":
+                body = "".join(child.itertext()).strip()
+                if body:
+                    texts.append(body)
+        if not texts:
+            body = "".join(element.itertext()).strip()
+            if body:
+                texts.append(body)
+        if texts:
+            cues.append(Cue(start, max(stop, start), "\n".join(texts)))
+    if not cues:
+        raise ConversionFailed("USF document has no subtitle events")
+    return cues
+
+
+def _usf_stamp(value: int) -> str:
+    hours, value = divmod(max(0, value), 3_600_000)
+    minutes, value = divmod(value, 60_000)
+    seconds, millis = divmod(value, 1000)
+    return f"{hours:02d}:{minutes:02d}:{seconds:02d}.{millis:03d}"
+
+
+def _write_usf(cues: list[Cue]) -> str:
+    lines = [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        "<USF>",
+        '  <Generator Name="convert-anything"/>',
+        "  <Styles>",
+        '    <Style Name="Default">',
+        '      <Font Name="Arial" Size="20"/>',
+        "    </Style>",
+        "  </Styles>",
+        "  <Events>",
+    ]
+    count = 0
+    for cue in cues:
+        body = cue.text.strip()
+        if not body:
+            continue
+        lines.append(
+            f'    <Event Start="{_usf_stamp(cue.start)}" Stop="{_usf_stamp(cue.end)}" Style="Default">'
+        )
+        for line in body.splitlines():
+            lines.append(f"      <Text>{_xml_escape(line)}</Text>")
+        lines.append("    </Event>")
+        count += 1
+    if not count:
+        raise ConversionFailed("no subtitle cues to write")
+    lines += ["  </Events>", "</USF>"]
+    return "\n".join(lines) + "\n"
+
+
 class SubtitleConverter(Converter):
     name = "subtitle-convert"
-    sources = frozenset({"srt", "vtt", "ass", "ssa", "sbv", "lrc", "ttml", "sub", "smi", "mpl2", "scc"})
+    sources = frozenset({"srt", "vtt", "ass", "ssa", "sbv", "lrc", "ttml", "sub", "smi", "usf", "mpl2", "scc"})
     targets = frozenset(
-        {"srt", "vtt", "ass", "ssa", "sbv", "lrc", "ttml", "sub", "smi", "mpl2", "scc", "txt", "md"}
+        {"srt", "vtt", "ass", "ssa", "sbv", "lrc", "ttml", "sub", "smi", "usf", "mpl2", "scc", "txt", "md"}
     )
     cost = 2
     note = (
-        "Convert between SRT, WebVTT, ASS/SSA, SBV, LRC, TTML, SubViewer, SAMI, MPL2 and SCC, "
+        "Convert between SRT, WebVTT, ASS/SSA, SBV, LRC, TTML, SubViewer, SAMI, USF, MPL2 and SCC, "
         "or export plain cue text"
     )
 
@@ -664,6 +765,9 @@ class SubtitleConverter(Converter):
             return
         if suffix == "smi":
             target.write_text(_write_smi(cues), encoding="utf-8")
+            return
+        if suffix == "usf":
+            target.write_text(_write_usf(cues), encoding="utf-8")
             return
         if suffix == "mpl2":
             target.write_text(_write_mpl2(cues), encoding="utf-8")

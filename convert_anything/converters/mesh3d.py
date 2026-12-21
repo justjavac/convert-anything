@@ -10,9 +10,14 @@ than writing an invalid mesh.
 
 from __future__ import annotations
 
+import base64
 import json
 import re
+import struct
+import zipfile
 from pathlib import Path
+from typing import Any
+from xml.etree import ElementTree as ET
 
 from ..errors import ConversionFailed
 from .base import Converter, ConvertContext, register
@@ -557,5 +562,443 @@ class GcodeConverter(Converter):
             _write_text(target, _delimited(_gcode_rows(rows), "\t" if dst == "tsv" else ","))
 
 
+_MESH_FORMATS = ("obj", "stl", "ply", "off", "json", "csv")
+
+
+def _read_mesh(source: Path, fmt: str) -> dict[str, object]:
+    if fmt == "json":
+        try:
+            return _as_mesh(json.loads(_read_text(source)))
+        except json.JSONDecodeError as exc:
+            raise ConversionFailed(f"invalid mesh JSON: {exc}") from exc
+    if fmt == "csv":
+        return _mesh_from_csv(_read_text(source))
+    return _PARSERS[fmt](_read_text(source))
+
+
+def _write_mesh(target: Path, fmt: str, mesh: dict[str, object]) -> None:
+    if fmt == "json":
+        _write_text(target, json.dumps(mesh, ensure_ascii=False) + "\n")
+    elif fmt == "csv":
+        _write_text(target, _mesh_to_csv(mesh))
+    else:
+        _write_text(target, _WRITERS[fmt](mesh))
+
+
+# -- 3MF -----------------------------------------------------------------
+
+_3MF_NS = "http://schemas.microsoft.com/3dmanufacturing/core/2015/02"
+_3MF_CONTENT_TYPES = (
+    '<?xml version="1.0" encoding="UTF-8"?>\n'
+    '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+    '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+    '<Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/>'
+    "</Types>\n"
+)
+_3MF_RELS = (
+    '<?xml version="1.0" encoding="UTF-8"?>\n'
+    '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+    '<Relationship Target="/3D/3dmodel.model" Id="rel0" '
+    'Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/>'
+    "</Relationships>\n"
+)
+
+
+def _xml_local(tag: str) -> str:
+    return tag.rsplit("}", 1)[-1]
+
+
+def _parse_3mf(source: Path) -> dict[str, object]:
+    try:
+        with zipfile.ZipFile(source) as archive:
+            names = archive.namelist()
+            model_name = next(
+                (name for name in names if name.lower() == "3d/3dmodel.model"),
+                None,
+            )
+            if model_name is None:
+                model_name = next(
+                    (name for name in names if name.lower().endswith(".model")),
+                    None,
+                )
+            if model_name is None:
+                raise ConversionFailed("3MF archive has no .model part")
+            raw = archive.read(model_name)
+    except (zipfile.BadZipFile, OSError, KeyError) as exc:
+        raise ConversionFailed(f"invalid 3MF archive: {exc}") from exc
+    try:
+        root = ET.fromstring(raw)
+    except ET.ParseError as exc:
+        raise ConversionFailed(f"invalid 3MF model XML: {exc}") from exc
+    vertices: list[list[float]] = []
+    faces: list[list[int]] = []
+    meshes = [element for element in root.iter() if _xml_local(element.tag) == "mesh"]
+    for mesh_element in meshes:
+        local_vertices: list[list[float]] = []
+        local_faces: list[list[int]] = []
+        for element in mesh_element.iter():
+            tag = _xml_local(element.tag)
+            if tag == "vertex":
+                try:
+                    local_vertices.append(
+                        [
+                            float(element.get("x", "0")),
+                            float(element.get("y", "0")),
+                            float(element.get("z", "0")),
+                        ]
+                    )
+                except ValueError as exc:
+                    raise ConversionFailed("3MF vertex has non-numeric coordinates") from exc
+            elif tag == "triangle":
+                try:
+                    local_faces.append(
+                        [
+                            int(element.get("v1", "0")),
+                            int(element.get("v2", "0")),
+                            int(element.get("v3", "0")),
+                        ]
+                    )
+                except ValueError as exc:
+                    raise ConversionFailed("3MF triangle has non-integer indices") from exc
+            if len(local_vertices) + len(local_faces) > _MAX_ELEMENTS:
+                raise ConversionFailed("3MF element limit exceeded")
+        base = len(vertices)
+        for face in local_faces:
+            if any(index < 0 or index >= len(local_vertices) for index in face):
+                raise ConversionFailed("3MF triangle references an unknown vertex")
+            faces.append([base + index for index in face])
+        vertices.extend(local_vertices)
+    if not vertices:
+        raise ConversionFailed("3MF model has no vertices")
+    return {"vertices": vertices, "faces": faces}
+
+
+def _write_3mf(target: Path, mesh: dict[str, object]) -> None:
+    vertices = mesh.get("vertices", [])
+    faces = mesh.get("faces", [])
+    if not vertices:
+        raise ConversionFailed("mesh has no vertices")
+    lines = [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        f'<model unit="millimeter" xml:lang="en-US" xmlns="{_3MF_NS}">',
+        "  <resources>",
+        '    <object id="1" type="model">',
+        "      <mesh>",
+        "        <vertices>",
+    ]
+    for vertex in vertices:
+        coords = [_num(value) for value in list(vertex)[:3]]
+        while len(coords) < 3:
+            coords.append("0")
+        lines.append(
+            f'          <vertex x="{coords[0]}" y="{coords[1]}" z="{coords[2]}"/>'
+        )
+    lines.append("        </vertices>")
+    lines.append("        <triangles>")
+    for face in faces:
+        if len(face) < 3:
+            continue
+        for index in range(1, len(face) - 1):
+            lines.append(
+                f'          <triangle v1="{int(face[0])}" v2="{int(face[index])}" '
+                f'v3="{int(face[index + 1])}"/>'
+            )
+    lines += [
+        "        </triangles>",
+        "      </mesh>",
+        "    </object>",
+        "  </resources>",
+        "  <build>",
+        '    <item objectid="1"/>',
+        "  </build>",
+        "</model>",
+    ]
+    try:
+        with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("[Content_Types].xml", _3MF_CONTENT_TYPES)
+            archive.writestr("_rels/.rels", _3MF_RELS)
+            archive.writestr("3D/3dmodel.model", "\n".join(lines) + "\n")
+    except (OSError, zipfile.BadZipFile) as exc:
+        raise ConversionFailed(f"cannot write 3MF archive: {exc}") from exc
+
+
+class ThreeMfConverter(Converter):
+    name = "3mf-convert"
+    sources = frozenset({"3mf", *_MESH_FORMATS})
+    targets = frozenset({"3mf", *_MESH_FORMATS})
+    cost = 3
+    note = "Convert 3MF (3D Manufacturing Format) meshes to/from OBJ, STL, PLY, OFF, JSON and CSV"
+    pairs = frozenset(
+        (source, target)
+        for source in ("3mf", *_MESH_FORMATS)
+        for target in ("3mf", *_MESH_FORMATS)
+        if source != target and "3mf" in (source, target)
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "3mf":
+            mesh = _parse_3mf(source)
+        else:
+            mesh = _read_mesh(source, src)
+        if dst == "3mf":
+            _write_3mf(target, mesh)
+        else:
+            _write_mesh(target, dst, mesh)
+
+
+# -- glTF ----------------------------------------------------------------
+
+_GLTF_COMPONENTS: dict[int, tuple[str, int, float | None]] = {
+    5120: ("b", 1, 127.0),
+    5121: ("B", 1, 255.0),
+    5122: ("h", 2, 32767.0),
+    5123: ("H", 2, 65535.0),
+    5125: ("I", 4, 4294967295.0),
+    5126: ("f", 4, None),
+}
+_GLTF_TYPE_SIZES = {
+    "SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4,
+    "MAT2": 4, "MAT3": 9, "MAT4": 16,
+}
+
+
+def _gltf_buffers(source: Path, document: dict[str, Any]) -> list[bytes]:
+    entries = document.get("buffers", [])
+    if not isinstance(entries, list):
+        raise ConversionFailed("glTF buffers must be a list")
+    buffers: list[bytes] = []
+    for entry in entries:
+        if not isinstance(entry, dict):
+            raise ConversionFailed("glTF buffer must be an object")
+        uri = entry.get("uri")
+        if isinstance(uri, str) and uri.startswith("data:"):
+            _, _, payload = uri.partition(",")
+            try:
+                buffers.append(base64.b64decode(payload))
+            except (ValueError, TypeError) as exc:
+                raise ConversionFailed("invalid glTF data URI buffer") from exc
+        elif isinstance(uri, str) and uri:
+            candidate = (source.parent / uri).resolve()
+            try:
+                buffers.append(candidate.read_bytes())
+            except OSError as exc:
+                raise ConversionFailed(f"cannot read glTF buffer {uri!r}") from exc
+        else:
+            raise ConversionFailed("glTF buffer has no URI")
+    return buffers
+
+
+def _gltf_accessor(
+    document: dict[str, Any], buffers: list[bytes], index: int
+) -> list[list[float]]:
+    accessors = document.get("accessors", [])
+    views = document.get("bufferViews", [])
+    if not isinstance(accessors, list) or not isinstance(views, list):
+        raise ConversionFailed("glTF accessors and bufferViews must be lists")
+    try:
+        accessor = accessors[index]
+        view = views[accessor["bufferView"]]
+    except (IndexError, KeyError, TypeError) as exc:
+        raise ConversionFailed("glTF accessor or bufferView is missing") from exc
+    if not isinstance(accessor, dict) or not isinstance(view, dict):
+        raise ConversionFailed("glTF accessor must be an object")
+    component_type = accessor.get("componentType")
+    type_name = accessor.get("type")
+    if component_type not in _GLTF_COMPONENTS or type_name not in _GLTF_TYPE_SIZES:
+        raise ConversionFailed("unsupported glTF accessor componentType or type")
+    fmt, size, max_value = _GLTF_COMPONENTS[component_type]
+    components = _GLTF_TYPE_SIZES[type_name]
+    try:
+        count = int(accessor["count"])
+        buffer_index = int(view["buffer"])
+        buffer = buffers[buffer_index]
+        view_offset = int(view.get("byteOffset", 0))
+        accessor_offset = int(accessor.get("byteOffset", 0))
+    except (KeyError, IndexError, TypeError, ValueError) as exc:
+        raise ConversionFailed("invalid glTF accessor metadata") from exc
+    stride = int(view.get("byteStride") or size * components)
+    if stride < size * components:
+        raise ConversionFailed("glTF bufferView byteStride is too small")
+    normalized = bool(accessor.get("normalized"))
+    base = view_offset + accessor_offset
+    rows: list[list[float]] = []
+    fmt_string = f"<{components}{fmt}"
+    for row_index in range(count):
+        offset = base + row_index * stride
+        if offset + size * components > len(buffer):
+            raise ConversionFailed("glTF accessor reads past the end of its buffer")
+        values = struct.unpack_from(fmt_string, buffer, offset)
+        if normalized and max_value:
+            values = tuple(value / max_value for value in values)
+        rows.append([float(value) for value in values])
+    return rows
+
+
+def _parse_gltf(source: Path) -> dict[str, object]:
+    try:
+        document = json.loads(_read_text(source))
+    except json.JSONDecodeError as exc:
+        raise ConversionFailed(f"invalid glTF JSON: {exc}") from exc
+    if not isinstance(document, dict):
+        raise ConversionFailed("glTF document must be a JSON object")
+    asset = document.get("asset")
+    if not isinstance(asset, dict) or not asset.get("version"):
+        raise ConversionFailed("glTF document requires asset.version")
+    buffers = _gltf_buffers(source, document)
+    vertices: list[list[float]] = []
+    faces: list[list[int]] = []
+    meshes = document.get("meshes", [])
+    if not isinstance(meshes, list):
+        raise ConversionFailed("glTF meshes must be a list")
+    for mesh_entry in meshes:
+        if not isinstance(mesh_entry, dict):
+            continue
+        primitives = mesh_entry.get("primitives", [])
+        if not isinstance(primitives, list):
+            continue
+        for primitive in primitives:
+            if not isinstance(primitive, dict):
+                continue
+            if int(primitive.get("mode", 4)) != 4:
+                continue
+            attributes = primitive.get("attributes", {})
+            position_index = (
+                attributes.get("POSITION") if isinstance(attributes, dict) else None
+            )
+            if position_index is None:
+                continue
+            positions = _gltf_accessor(document, buffers, int(position_index))
+            base = len(vertices)
+            for row in positions:
+                vertices.append([row[0], row[1], row[2]])
+            indices_value = primitive.get("indices")
+            if indices_value is not None:
+                indices = [
+                    int(row[0])
+                    for row in _gltf_accessor(document, buffers, int(indices_value))
+                ]
+            else:
+                indices = list(range(len(positions)))
+            for offset in range(0, len(indices) - 2, 3):
+                face = [
+                    base + indices[offset],
+                    base + indices[offset + 1],
+                    base + indices[offset + 2],
+                ]
+                if any(index < base or index >= base + len(positions) for index in face):
+                    raise ConversionFailed("glTF primitive index out of range")
+                faces.append(face)
+            if len(vertices) + len(faces) > _MAX_ELEMENTS:
+                raise ConversionFailed("glTF element limit exceeded")
+    if not vertices:
+        raise ConversionFailed("glTF document has no triangle mesh primitives")
+    return {"vertices": vertices, "faces": faces}
+
+
+def _write_gltf(target: Path, mesh: dict[str, object]) -> None:
+    vertices = mesh.get("vertices", [])
+    faces = mesh.get("faces", [])
+    if not vertices:
+        raise ConversionFailed("mesh has no vertices")
+    position_bytes = bytearray()
+    min_v = [float("inf")] * 3
+    max_v = [float("-inf")] * 3
+    for vertex in vertices:
+        coords = [float(value) for value in list(vertex)[:3]]
+        while len(coords) < 3:
+            coords.append(0.0)
+        for axis in range(3):
+            min_v[axis] = min(min_v[axis], coords[axis])
+            max_v[axis] = max(max_v[axis], coords[axis])
+        position_bytes.extend(struct.pack("<3f", *coords))
+    indices: list[int] = []
+    for face in faces:
+        if len(face) < 3:
+            continue
+        for index in range(1, len(face) - 1):
+            indices.extend(
+                [int(face[0]), int(face[index]), int(face[index + 1])]
+            )
+    if not indices:
+        raise ConversionFailed("mesh has no faces to export to glTF")
+    index_bytes = struct.pack(f"<{len(indices)}I", *indices)
+    position_length = len(position_bytes)
+    buffer = bytes(position_bytes) + index_bytes
+    encoded = base64.b64encode(buffer).decode("ascii")
+    document = {
+        "asset": {"version": "2.0", "generator": "convert-anything"},
+        "scene": 0,
+        "scenes": [{"nodes": [0]}],
+        "nodes": [{"mesh": 0}],
+        "meshes": [
+            {
+                "primitives": [
+                    {"attributes": {"POSITION": 0}, "indices": 1, "mode": 4}
+                ]
+            }
+        ],
+        "accessors": [
+            {
+                "bufferView": 0,
+                "componentType": 5126,
+                "count": len(vertices),
+                "type": "VEC3",
+                "min": min_v,
+                "max": max_v,
+            },
+            {
+                "bufferView": 1,
+                "componentType": 5125,
+                "count": len(indices),
+                "type": "SCALAR",
+            },
+        ],
+        "bufferViews": [
+            {"buffer": 0, "byteOffset": 0, "byteLength": position_length, "target": 34962},
+            {
+                "buffer": 0,
+                "byteOffset": position_length,
+                "byteLength": len(index_bytes),
+                "target": 34963,
+            },
+        ],
+        "buffers": [
+            {
+                "byteLength": len(buffer),
+                "uri": "data:application/octet-stream;base64," + encoded,
+            }
+        ],
+    }
+    _write_text(target, json.dumps(document, ensure_ascii=False, indent=2) + "\n")
+
+
+class GltfConverter(Converter):
+    name = "gltf-convert"
+    sources = frozenset({"gltf", "obj", "json", "csv"})
+    targets = frozenset({"gltf", "obj", "json", "csv"})
+    cost = 3
+    note = "Convert glTF 2.0 triangle meshes (embedded buffers) to/from OBJ, JSON and CSV"
+    pairs = frozenset(
+        (source, target)
+        for source in ("gltf", "obj", "json", "csv")
+        for target in ("gltf", "obj", "json", "csv")
+        if source != target and "gltf" in (source, target)
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "gltf":
+            mesh = _parse_gltf(source)
+        else:
+            mesh = _read_mesh(source, src)
+        if dst == "gltf":
+            _write_gltf(target, mesh)
+        else:
+            _write_mesh(target, dst, mesh)
+
+
 register(MeshConverter())
 register(GcodeConverter())
+register(ThreeMfConverter())
+register(GltfConverter())

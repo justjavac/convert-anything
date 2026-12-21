@@ -379,20 +379,20 @@ def _write_sdf(molecules: list[dict[str, object]]) -> str:
 
 class SdfConverter(Converter):
     name = "sdf-convert"
-    sources = frozenset({"sdf", "json", "csv", "tsv"})
-    targets = frozenset({"sdf", "json", "csv", "tsv"})
+    sources = frozenset({"sdf", "mol", "json", "csv", "tsv"})
+    targets = frozenset({"sdf", "mol", "json", "csv", "tsv"})
     cost = 3
     note = "Convert MDL MOL/SDF chemical structures to/from JSON, CSV and TSV"
     pairs = frozenset(
         (source, target)
-        for source in ("sdf", "json", "csv", "tsv")
-        for target in ("sdf", "json", "csv", "tsv")
+        for source in ("sdf", "mol", "json", "csv", "tsv")
+        for target in ("sdf", "mol", "json", "csv", "tsv")
         if source != target
     )
 
     def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
         src, dst = ctx.source_ext(source), ctx.target_ext(target)
-        if src == "sdf":
+        if src in {"sdf", "mol"}:
             molecules = _parse_sdf(_read_text(source))
         elif src == "json":
             try:
@@ -405,6 +405,13 @@ class SdfConverter(Converter):
             molecules = _molecules_from_rows(rows)
         if dst == "sdf":
             _write_text(target, _write_sdf(molecules))
+        elif dst == "mol":
+            if len(molecules) > 1:
+                ctx.notes.append(
+                    f"MOL stores a single molecule; wrote the first of {len(molecules)} records."
+                )
+            single = _write_sdf(molecules[:1])
+            _write_text(target, single.rsplit("$$$$", 1)[0].rstrip() + "\n")
         elif dst == "json":
             _write_text(target, json.dumps(molecules, ensure_ascii=False, indent=2) + "\n")
         else:
@@ -1359,8 +1366,162 @@ class SmilesConverter(Converter):
             _write_text(target, _delimited(doc["molecules"], "\t" if dst == "tsv" else ","))
 
 
+# -- AutoDock PDBQT ------------------------------------------------------
+
+def _parse_pdbqt(text: str) -> list[dict[str, object]]:
+    rows: list[dict[str, object]] = []
+    for raw in text.splitlines():
+        line = raw.rstrip("\r")
+        if not (line.startswith("ATOM  ") or line.startswith("HETATM")):
+            continue
+        if len(line) < 54:
+            raise ConversionFailed(f"truncated PDBQT atom record: {line!r}")
+        record = line[0:6].strip()
+        try:
+            serial = int(line[6:11].strip() or "0")
+            res_seq = int(line[22:26].strip() or "0")
+            x = float(line[30:38])
+            y = float(line[38:46])
+            z = float(line[46:54])
+            occupancy = float(line[54:60]) if len(line) >= 60 and line[54:60].strip() else 1.0
+            bfactor = float(line[60:66]) if len(line) >= 66 and line[60:66].strip() else 0.0
+        except ValueError as exc:
+            raise ConversionFailed(f"invalid PDBQT numeric field: {line!r}") from exc
+        tail = line[66:].split()
+        charge = 0.0
+        atom_type = ""
+        if len(tail) >= 2:
+            try:
+                charge = float(tail[0])
+            except ValueError:
+                charge = 0.0
+            atom_type = tail[-1]
+        elif len(tail) == 1:
+            atom_type = tail[0]
+        atom = line[12:16].strip()
+        if not atom_type:
+            letters = "".join(char for char in atom if char.isalpha())
+            atom_type = letters[:1].upper() if letters else "C"
+        rows.append({
+            "record": record,
+            "serial": serial,
+            "atom": atom,
+            "residue": line[17:20].strip() or "UNK",
+            "chain": line[21:22].strip(),
+            "res_seq": res_seq,
+            "x": x,
+            "y": y,
+            "z": z,
+            "occupancy": occupancy,
+            "bfactor": bfactor,
+            "charge": charge,
+            "atom_type": atom_type,
+        })
+        if len(rows) > _MAX_ATOMS:
+            raise ConversionFailed("PDBQT atom limit exceeded")
+    if not rows:
+        raise ConversionFailed("no PDBQT atom records found")
+    return rows
+
+
+def _pdbqt_rows(value: object) -> list[dict[str, object]]:
+    raw_rows = _as_rows(value) if isinstance(value, (list, dict)) else []
+    if isinstance(value, dict):
+        raw_rows = _as_rows(value.get("atoms", [value]))
+    rows: list[dict[str, object]] = []
+    for item in raw_rows:
+        record = _stringify(item.get("record", "ATOM")).strip().upper() or "ATOM"
+        if record not in {"ATOM", "HETATM"}:
+            raise ConversionFailed(f"invalid PDBQT record type: {record!r}")
+        atom = _stringify(item.get("atom", item.get("name", "C"))).strip()
+        if not atom:
+            raise ConversionFailed("PDBQT atom requires an atom name")
+        residue = _stringify(item.get("residue", "UNK")).strip() or "UNK"
+        chain = _stringify(item.get("chain", "")).strip()
+        try:
+            serial = int(item.get("serial", len(rows) + 1))
+            res_seq = int(item.get("res_seq", 1))
+            x = float(item.get("x", 0.0))
+            y = float(item.get("y", 0.0))
+            z = float(item.get("z", 0.0))
+            occupancy = float(item.get("occupancy", 1.0) if item.get("occupancy") not in (None, "") else 1.0)
+            bfactor = float(item.get("bfactor", 0.0) if item.get("bfactor") not in (None, "") else 0.0)
+            charge = float(item.get("charge", 0.0) if item.get("charge") not in (None, "") else 0.0)
+        except (ValueError, TypeError) as exc:
+            raise ConversionFailed("PDBQT numeric fields must be valid numbers") from exc
+        atom_type = _stringify(item.get("atom_type", "")).strip()
+        if not atom_type:
+            letters = "".join(char for char in atom if char.isalpha())
+            atom_type = letters[:1].upper() if letters else "C"
+        rows.append({
+            "record": record, "serial": serial, "atom": atom, "residue": residue,
+            "chain": chain, "res_seq": res_seq, "x": x, "y": y, "z": z,
+            "occupancy": occupancy, "bfactor": bfactor, "charge": charge,
+            "atom_type": atom_type,
+        })
+    if not rows:
+        raise ConversionFailed("no PDBQT atoms to write")
+    return rows
+
+
+def _write_pdbqt(rows: list[dict[str, object]]) -> str:
+    lines: list[str] = []
+    for row in rows:
+        record = str(row.get("record", "ATOM"))
+        serial = int(row.get("serial", 0))
+        atom = str(row.get("atom", "C"))
+        residue = str(row.get("residue", "UNK"))
+        chain = str(row.get("chain", "") or "")
+        res_seq = int(row.get("res_seq", 1))
+        x, y, z = float(row.get("x", 0.0)), float(row.get("y", 0.0)), float(row.get("z", 0.0))
+        occupancy = float(row.get("occupancy", 1.0) if row.get("occupancy") not in (None, "") else 1.0)
+        bfactor = float(row.get("bfactor", 0.0) if row.get("bfactor") not in (None, "") else 0.0)
+        charge = float(row.get("charge", 0.0) if row.get("charge") not in (None, "") else 0.0)
+        atom_type = str(row.get("atom_type", "C") or "C")
+        lines.append(
+            f"{record:<6s}{serial:5d} {atom:^4s} {residue:>3s} {chain[:1]:1s}{res_seq:4d}    "
+            f"{x:8.3f}{y:8.3f}{z:8.3f}{occupancy:6.2f}{bfactor:6.2f}    "
+            f"{charge:6.3f} {atom_type:<2s}"
+        )
+    return "\n".join(lines) + "\n"
+
+
+class PdbqtConverter(Converter):
+    name = "pdbqt-convert"
+    sources = frozenset({"pdbqt", "json", "csv", "tsv"})
+    targets = frozenset({"pdbqt", "json", "csv", "tsv"})
+    cost = 3
+    note = "Convert AutoDock PDBQT ligand atom records to/from JSON, CSV and TSV"
+    pairs = frozenset(
+        (source, target)
+        for source in ("pdbqt", "json", "csv", "tsv")
+        for target in ("pdbqt", "json", "csv", "tsv")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "pdbqt":
+            rows = _parse_pdbqt(_read_text(source))
+        elif src == "json":
+            try:
+                value = json.loads(_read_text(source))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+            rows = _pdbqt_rows(value)
+        else:
+            rows = _pdbqt_rows(_from_delimited(_read_text(source), "\t" if src == "tsv" else ","))
+        if dst == "pdbqt":
+            _write_text(target, _write_pdbqt(rows))
+        elif dst == "json":
+            _write_text(target, json.dumps(rows, ensure_ascii=False, indent=2) + "\n")
+        else:
+            _write_text(target, _delimited(rows, "\t" if dst == "tsv" else ","))
+
+
 register(SdfConverter())
 register(XyzConverter())
 register(Mol2Converter())
 register(CmlConverter())
 register(SmilesConverter())
+register(PdbqtConverter())

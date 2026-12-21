@@ -472,5 +472,351 @@ class SgfConverter(Converter):
             raise ConversionFailed(f"unsupported target format: {dst}")
 
 
-for _converter in (PgnConverter(), SgfConverter()):
+# -- FEN and EPD chess positions -----------------------------------------
+
+_FEN_LINE = re.compile(
+    r"^\s*([rnbqkpRNBQKP1-8]{1,8}(?:/[rnbqkpRNBQKP1-8]{1,8}){7})\s+"
+    r"([wb])\s+([KQkq]{1,4}|-)\s+([a-h][1-8]|-)(?:\s+(\d+)\s+(\d+))?\s*$"
+)
+_FEN_PLACEMENT = re.compile(r"^[rnbqkpRNBQKP1-8]{1,8}(?:/[rnbqkpRNBQKP1-8]{1,8}){7}$")
+
+
+def _delimited(rows: list[dict[str, object]], delimiter: str = ",") -> str:
+    import csv
+    import io
+
+    fields: list[str] = []
+    for row in rows:
+        for key in row:
+            if key not in fields:
+                fields.append(key)
+    fields = fields or ["value"]
+    buffer = io.StringIO(newline="")
+    writer = csv.DictWriter(buffer, fieldnames=fields, delimiter=delimiter)
+    writer.writeheader()
+    for row in rows:
+        writer.writerow({key: str(row.get(key, "")) for key in fields})
+    return buffer.getvalue().replace("\r\n", "\n")
+
+
+def _from_delimited(text: str, delimiter: str = ",") -> list[dict[str, str]]:
+    import csv
+    import io
+
+    return list(csv.DictReader(io.StringIO(text), delimiter=delimiter))
+
+
+def _make_fen_doc(
+    placement: object,
+    active: object = "w",
+    castling: object = "-",
+    en_passant: object = "-",
+    halfmove: object = 0,
+    fullmove: object = 1,
+) -> dict[str, object]:
+    placement_text = str(placement or "").strip()
+    if not _FEN_PLACEMENT.match(placement_text):
+        raise ConversionFailed("invalid FEN piece placement")
+    ranks = placement_text.split("/")
+    for rank in ranks:
+        width = 0
+        for char in rank:
+            width += int(char) if char.isdigit() else 1
+        if width != 8:
+            raise ConversionFailed("FEN rank does not span 8 files")
+    active_text = str(active or "w").strip().lower()
+    if active_text not in {"w", "b"}:
+        raise ConversionFailed("FEN active color must be w or b")
+    castling_text = str(castling or "-").strip()
+    if castling_text != "-" and not re.fullmatch(r"K?Q?k?q?", castling_text):
+        raise ConversionFailed("invalid FEN castling rights")
+    ep_text = str(en_passant or "-").strip().lower()
+    if ep_text != "-" and not re.fullmatch(r"[a-h][36]", ep_text):
+        raise ConversionFailed("invalid FEN en-passant square")
+    try:
+        half = int(str(halfmove).strip() or "0")
+        full = int(str(fullmove).strip() or "1")
+    except (TypeError, ValueError) as exc:
+        raise ConversionFailed("FEN move counters must be integers") from exc
+    if half < 0 or full < 0:
+        raise ConversionFailed("FEN move counters must be non-negative")
+    return {
+        "fen": f"{placement_text} {active_text} {castling_text} {ep_text} {half} {full}",
+        "placement": placement_text,
+        "board": ranks,
+        "active_color": active_text,
+        "castling": castling_text,
+        "en_passant": ep_text,
+        "halfmove_clock": half,
+        "fullmove_number": full,
+    }
+
+
+def _fen_document(line: str) -> dict[str, object]:
+    match = _FEN_LINE.match(line)
+    if not match:
+        raise ConversionFailed(f"invalid FEN position: {line!r}")
+    placement, active, castling, en_passant, half, full = match.groups()
+    return _make_fen_doc(
+        placement, active, castling, en_passant, half or 0, full or 1
+    )
+
+
+def _fen_doc_from_mapping(item: object) -> dict[str, object]:
+    if not isinstance(item, dict):
+        raise ConversionFailed("FEN JSON entries must be objects")
+    if item.get("fen"):
+        return _fen_document(str(item["fen"]))
+    placement = item.get("placement")
+    if not placement and isinstance(item.get("board"), list):
+        placement = "/".join(str(rank) for rank in item["board"])
+    return _make_fen_doc(
+        placement,
+        item.get("active_color", "w"),
+        item.get("castling", "-"),
+        item.get("en_passant", "-"),
+        item.get("halfmove_clock", 0),
+        item.get("fullmove_number", 1),
+    )
+
+
+def _fen_docs_from_json(value: object) -> list[dict[str, object]]:
+    if isinstance(value, list):
+        return [_fen_doc_from_mapping(item) for item in value]
+    if isinstance(value, dict) and isinstance(value.get("positions"), list):
+        return [_fen_doc_from_mapping(item) for item in value["positions"]]
+    return [_fen_doc_from_mapping(value)]
+
+
+def _fen_rows(docs: list[dict[str, object]]) -> list[dict[str, object]]:
+    return [
+        {
+            "fen": doc["fen"],
+            "active_color": doc["active_color"],
+            "castling": doc["castling"],
+            "en_passant": doc["en_passant"],
+            "halfmove_clock": doc["halfmove_clock"],
+            "fullmove_number": doc["fullmove_number"],
+        }
+        for doc in docs
+    ]
+
+
+def _fen_doc_from_row(row: dict[str, str]) -> dict[str, object]:
+    if row.get("fen"):
+        return _fen_document(str(row["fen"]))
+    raise ConversionFailed("CSV/TSV chess position rows require a fen column")
+
+
+def _fen_string(doc: dict[str, object]) -> str:
+    return (
+        f"{doc['placement']} {doc['active_color']} {doc['castling']} "
+        f"{doc['en_passant']} {doc['halfmove_clock']} {doc['fullmove_number']}"
+    )
+
+
+def _parse_epd_operations(rest: str) -> list[dict[str, object]]:
+    operations: list[dict[str, object]] = []
+    pos = 0
+    length = len(rest)
+    while pos < length:
+        while pos < length and rest[pos].isspace():
+            pos += 1
+        if pos >= length:
+            break
+        if rest[pos] == ";":
+            pos += 1
+            continue
+        start = pos
+        while pos < length and not rest[pos].isspace() and rest[pos] != ";":
+            pos += 1
+        opcode = rest[start:pos]
+        args: list[str] = []
+        while pos < length:
+            while pos < length and rest[pos].isspace():
+                pos += 1
+            if pos >= length or rest[pos] == ";":
+                if pos < length:
+                    pos += 1
+                break
+            if rest[pos] == '"':
+                pos += 1
+                buffer: list[str] = []
+                while pos < length and rest[pos] != '"':
+                    if rest[pos] == "\\" and pos + 1 < length:
+                        buffer.append(rest[pos + 1])
+                        pos += 2
+                    else:
+                        buffer.append(rest[pos])
+                        pos += 1
+                if pos < length:
+                    pos += 1
+                args.append("".join(buffer))
+            else:
+                start = pos
+                while pos < length and not rest[pos].isspace() and rest[pos] != ";":
+                    pos += 1
+                args.append(rest[start:pos])
+        if opcode:
+            operations.append({"opcode": opcode, "args": args})
+    return operations
+
+
+def _parse_epd(text: str) -> list[dict[str, object]]:
+    docs: list[dict[str, object]] = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split(None, 4)
+        if len(parts) < 4:
+            raise ConversionFailed(f"invalid EPD line: {line!r}")
+        placement, active, castling, en_passant = parts[:4]
+        base = _make_fen_doc(placement, active, castling, en_passant)
+        operations = _parse_epd_operations(parts[4] if len(parts) > 4 else "")
+        half = base["halfmove_clock"]
+        full = base["fullmove_number"]
+        identifier = ""
+        for operation in operations:
+            opcode = str(operation["opcode"]).lower()
+            args = operation["args"]
+            assert isinstance(args, list)
+            if opcode == "hmvc" and args and str(args[0]).lstrip("-").isdigit():
+                half = int(args[0])
+            elif opcode == "fmvn" and args and str(args[0]).lstrip("-").isdigit():
+                full = int(args[0])
+            elif opcode == "id" and args:
+                identifier = str(args[0])
+        doc = _make_fen_doc(placement, active, castling, en_passant, half, full)
+        doc["operations"] = operations
+        if identifier:
+            doc["id"] = identifier
+        docs.append(doc)
+        if len(docs) > _MAX_GAMES:
+            raise ConversionFailed("EPD position limit exceeded")
+    if not docs:
+        raise ConversionFailed("no EPD positions found")
+    return docs
+
+
+def _epd_line(doc: dict[str, object]) -> str:
+    base = (
+        f"{doc['placement']} {doc['active_color']} {doc['castling']} {doc['en_passant']}"
+    )
+    operations = doc.get("operations")
+    if not isinstance(operations, list) or not operations:
+        operations = [
+            {"opcode": "hmvc", "args": [str(doc["halfmove_clock"])]},
+            {"opcode": "fmvn", "args": [str(doc["fullmove_number"])]},
+        ]
+    rendered: list[str] = []
+    for operation in operations:
+        if not isinstance(operation, dict):
+            continue
+        opcode = str(operation.get("opcode", "")).strip()
+        if not opcode:
+            continue
+        args = operation.get("args") or []
+        values: list[str] = []
+        for arg in args:
+            text = str(arg)
+            if not text or any(char.isspace() for char in text) or any(
+                char in text for char in ';"'
+            ):
+                escaped = text.replace("\\", "\\\\").replace('"', '\\"')
+                values.append(f'"{escaped}"')
+            else:
+                values.append(text)
+        rendered.append((opcode + (" " + " ".join(values) if values else "") + ";").strip())
+    return base + (" " + " ".join(rendered) if rendered else "")
+
+
+class FenConverter(Converter):
+    name = "fen-convert"
+    sources = frozenset({"fen", "json", "csv", "tsv"})
+    targets = frozenset({"fen", "json", "csv", "tsv"})
+    cost = 3
+    note = "Convert chess FEN positions to/from JSON, CSV and TSV"
+    pairs = frozenset(
+        (source, target)
+        for source in ("fen", "json", "csv", "tsv")
+        for target in ("fen", "json", "csv", "tsv")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "fen":
+            lines = [
+                line.strip()
+                for line in _read_text(source).splitlines()
+                if line.strip() and not line.strip().startswith("#")
+            ]
+            if not lines:
+                raise ConversionFailed("no FEN positions found")
+            docs = [_fen_document(line) for line in lines]
+        elif src == "json":
+            try:
+                value = json.loads(_read_text(source))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+            docs = _fen_docs_from_json(value)
+        else:
+            rows = _from_delimited(_read_text(source), "\t" if src == "tsv" else ",")
+            docs = [_fen_doc_from_row(row) for row in rows]
+        if dst == "fen":
+            _write_text(target, "\n".join(_fen_string(doc) for doc in docs) + "\n")
+        elif dst == "json":
+            payload: object = docs[0] if len(docs) == 1 else docs
+            _write_text(target, json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
+        else:
+            _write_text(target, _delimited(_fen_rows(docs), "\t" if dst == "tsv" else ","))
+
+
+class EpdConverter(Converter):
+    name = "epd-convert"
+    sources = frozenset({"epd", "fen", "json", "csv", "tsv"})
+    targets = frozenset({"epd", "fen", "json", "csv", "tsv"})
+    cost = 3
+    note = "Convert chess EPD positions to/from FEN, JSON, CSV and TSV"
+    pairs = frozenset(
+        (source, target)
+        for source in ("epd", "fen", "json", "csv", "tsv")
+        for target in ("epd", "fen", "json", "csv", "tsv")
+        if source != target and (source == "epd" or target == "epd")
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "epd":
+            docs = _parse_epd(_read_text(source))
+        elif src == "fen":
+            lines = [
+                line.strip()
+                for line in _read_text(source).splitlines()
+                if line.strip() and not line.strip().startswith("#")
+            ]
+            if not lines:
+                raise ConversionFailed("no FEN positions found")
+            docs = [_fen_document(line) for line in lines]
+        elif src == "json":
+            try:
+                value = json.loads(_read_text(source))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+            docs = _fen_docs_from_json(value)
+        else:
+            rows = _from_delimited(_read_text(source), "\t" if src == "tsv" else ",")
+            docs = [_fen_doc_from_row(row) for row in rows]
+        if dst == "epd":
+            _write_text(target, "\n".join(_epd_line(doc) for doc in docs) + "\n")
+        elif dst == "fen":
+            _write_text(target, "\n".join(_fen_string(doc) for doc in docs) + "\n")
+        elif dst == "json":
+            _write_text(target, json.dumps(docs, ensure_ascii=False, indent=2) + "\n")
+        else:
+            _write_text(target, _delimited(_fen_rows(docs), "\t" if dst == "tsv" else ","))
+
+
+for _converter in (PgnConverter(), SgfConverter(), FenConverter(), EpdConverter()):
     register(_converter)

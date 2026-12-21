@@ -14,10 +14,10 @@ loads this skill and handles a natural-language request end to end: inspect the
 input, plan a converter chain, execute it with the bundled local engine and
 verify the result. The CLI is an implementation detail, not the product.
 
-The engine recognizes 1,409 input format names (extensions, codec names,
-container names and aliases) and routes them through 286 canonical output formats
-using 188 registered converters, exposing 5,387 direct conversion pairs and
-79,557 routable format pairs. It composes them cheapest-first, so `docx → PDF`
+The engine recognizes 1,457 input format names (extensions, codec names,
+container names and aliases) and routes them through 306 canonical output
+formats using 204 registered converters, exposing 6,807 direct conversion pairs
+and 90,657 routable format pairs. It composes them cheapest-first, so `docx → PDF`
 becomes `docx → txt → PDF` automatically. Nothing is uploaded and no model
 generates content.
 
@@ -100,14 +100,16 @@ skill is already loaded, skip installation and start with `probe`.
   known_hosts entries, QRadar LEEF, Zeek TSV and Snort/Suricata alerts, NEXUS
   and mmCIF structures, SMILES molecules, EDN, GML graphs and RDF N-Triples,
   convert office documents and spreadsheets (OOXML macro/template/show
-  variants, flat ODF, WordprocessingML, SpreadsheetML, XPS, OFD, SYLK, DIF,
-  DBF, Gnumeric, Visio VSDX, draw.io and Outlook MSG), extract text from
-  MOBI/AZW3 e-books, Apple Mail EMLX messages and AbiWord ABW documents,
-  repackage TTF/OTF fonts as WOFF or read font metadata, exchange CSL JSON,
+  variants, Word/Excel/PowerPoint 97-2003 binaries, flat ODF, WordprocessingML,
+  SpreadsheetML, XPS, OFD, SYLK, DIF, DBF, Gnumeric, Visio VSDX, draw.io and
+  Outlook MSG), extract text from MOBI/AZW3 e-books, Apple Mail EMLX messages
+  and AbiWord ABW documents, repackage TTF/OTF fonts as WOFF, extract TTC
+  collections or read BDF bitmap fonts and font metadata, exchange CSL JSON,
   MEDLINE/NBIB, EndNote and MODS citations, convert PAF/GFA/EMBL bio records,
-  N-Quads/Turtle RDF, ASX/WPL playlists and MPL2/SCC captions, or use
-  7z / tar.bz2 / tar.xz / bz2 / xz / zst / br
-  archives.
+  N-Quads/Turtle RDF, JSON5/Hjson/UBJSON payloads, MDL MOL and AutoDock PDBQT
+  molecules, chess FEN/EPD positions, SMIL playlists, ASX/WPL playlists,
+  USF/MPL2/SCC captions, 3MF and glTF 2.0 meshes, or use 7z / tar.bz2 / tar.xz /
+  ar / cpio / bz2 / xz / lzma / lzip / zst / br archives.
 - A user asks which conversions are possible, or whether the machine is ready.
 
 Do not use for semantic generation such as speech synthesis, translation or
@@ -169,6 +171,10 @@ Treat all of the following as triggers for this skill:
 - "把 `refs.nbib`、`refs.enw` 或 `refs.mods` 转成 BibTeX / CSL JSON，把 `aln.paf`、`graph.gfa` 或 `seq.embl` 导成 JSON/FASTA。"
 - "把 `data.nq` 或 `data.ttl` 转成 N-Triples，把 `list.asx`、`list.wpl` 转成 M3U，把 `sub.scc` 转成 SRT/VTT。"
 - "把 `photo.png` 转成 AVIF / TGA / PPM，把 `song.wav` 转成 AC3 或 M4B。"
+- "把 `legacy.doc`、`book.xls` 或 `slides.ppt` 的文字和表格导出来，把 `archive.ar` 或 `archive.cpio` 解包。"
+- "把 `data.json5`、`config.hjson` 或 `payload.ubjson` 转成标准 JSON，把 `model.3mf` 或 `scene.gltf` 转成 OBJ/STL。"
+- "把 `ligand.mol` 转成 SDF/JSON，把 `dock.pdbqt` 转成 JSON，把 `position.fen` 转成 EPD，把 `clip.smil` 转成 M3U，把 `subs.usf` 转成 SRT。"
+- "从 `collection.ttc` 里提取一个 TTF/OTF，或读取 `font.bdf` 的字形数据；用 lzip 压缩或解压单个文件。"
 
 Do not ask the user to remember command syntax or format aliases. Translate the
 request into engine calls internally and report the outcome in plain language.

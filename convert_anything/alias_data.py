@@ -1,7 +1,7 @@
 """Extension aliases recognized by convert-anything.
 
 These aliases map real-world file extensions onto the canonical formats in
-``formats.GROUPS``. They make the skill accept 1,409 input format names while
+``formats.GROUPS``. They make the skill accept 1,457 input format names while
 keeping the routing graph small: every alias is resolved to one canonical
 format before conversion. Text-style aliases are read as UTF-8 text; media
 aliases are decoded by content sniffing in ffmpeg/Pillow.
@@ -58,8 +58,8 @@ ics ical vcf vcard ldif textile creole mediawiki wiki rdoc pod man
 man1 man3 todo readme authors news history changes changelog contributing
 license copyleft codeowners
 gpx kml osm xspf m3u m3u8 pls cue lst list idx ndx seq aln fasta fa fna
-fastq fq sam bed gff gtf genbank gb embl pdb mol sdf smi inchi xyz cif
-pdbqt gro top itp mdp
+fastq fq sam bed gff gtf genbank gb embl pdb sdf smi inchi xyz cif
+gro top itp mdp
 justfile rakefile brewfile procfile guardfile props targets nuspec
 podspec csproj fsproj vbproj vcproj vcxproj cmake makefile mk bazel ninja
 lock cargo
@@ -71,7 +71,7 @@ ddl dml
 
 # Structured text formats with a dedicated converter.
 _JSON = """
-json jsonc json5 jsonl ndjson geojson topojson jsonld jsonnet avsc
+json jsonc jsonl ndjson geojson topojson jsonld jsonnet avsc
 """
 
 _CSV = """
@@ -398,7 +398,7 @@ _CANONICAL_EXTENSIONS: dict[str, tuple[str, ...]] = {
     "vcf": ("vcf", "vcard"),
     "gpx": ("gpx", "gpx1", "gpx2"),
     "sub": ("sub", "subviewer"),
-    "smi": ("smi", "sami", "smil"),
+    "smi": ("smi", "sami"),
     "kml": ("kml", "kmlxml"),
     "geojson": ("geojson", "geo.json"),
     "wkt": ("wkt", "ewkt"),
@@ -447,9 +447,9 @@ _CANONICAL_EXTENSIONS: dict[str, tuple[str, ...]] = {
     "tex": ("tex", "latex"),
     "prometheus": ("prometheus", "prom"),
     "pcap": ("pcap",),
-    "sdf": ("sdf", "mol", "molfile"),
+    "sdf": ("sdf",),
     "osm": ("osm",),
-    "jsonc": ("jsonc", "json5"),
+    "jsonc": ("jsonc",),
     "pbtxt": ("pbtxt", "textproto", "prototxt", "textformat"),
     "systemd": ("systemd", "unit", "service", "socket", "timer", "target", "mount", "automount", "scope", "slice"),
     "sshconfig": ("sshconfig", "ssh_config", "ssh-config"),
@@ -570,6 +570,26 @@ _CANONICAL_EXTENSIONS: dict[str, tuple[str, ...]] = {
     "wpl": ("wpl", "wplplaylist"),
     "scc": ("scc", "scenarist", "cea608"),
     "mpl2": ("mpl2", "mpl2subtitle"),
+    "doc": ("doc", "word97", "wordbinary", "msword"),
+    "xls": ("xls", "excel97", "excelbinary", "msexcel"),
+    "ppt": ("ppt", "powerpoint97", "powerpointbinary", "mspowerpoint"),
+    "ar": ("ar", "unixar", "ararchive"),
+    "cpio": ("cpio", "newc", "odc"),
+    "lzma": ("lzma", "lzmaalone"),
+    "lzip": ("lzip", "lz"),
+    "ttc": ("ttc", "ttcollection", "truetypecollection"),
+    "bdf": ("bdf", "bitmapfont"),
+    "mol": ("mol", "molfile", "mdlmol"),
+    "pdbqt": ("pdbqt", "autodock", "autodockpdbqt"),
+    "fen": ("fen", "forsythedwards"),
+    "epd": ("epd", "extendedposition"),
+    "json5": ("json5", "json5file"),
+    "hjson": ("hjson", "humanjson"),
+    "ubjson": ("ubjson", "universalbinaryjson", "ubj"),
+    "3mf": ("3mf", "threemf"),
+    "gltf": ("gltf", "gltf2"),
+    "smil": ("smil", "smilplaylist"),
+    "usf": ("usf", "universalsubtitle", "usfsubtitle"),
 }
 for _canonical, _tokens in _CANONICAL_EXTENSIONS.items():
     for _token in _tokens:
@@ -999,5 +1019,8 @@ for _canonical in (
     "mobi", "azw3", "emlx", "abw", "csljson", "nbib", "endnote", "mods",
     "ttf", "otf", "woff", "paf", "gfa", "embl", "nquads", "turtle",
     "asx", "wpl", "scc", "mpl2",
+    "doc", "xls", "ppt", "ar", "cpio", "lzma", "lzip",
+    "ttc", "bdf", "mol", "pdbqt", "fen", "epd", "json5", "hjson", "ubjson",
+    "3mf", "gltf", "smil", "usf",
 ):
     EXTENSION_ALIASES[_canonical] = _canonical
