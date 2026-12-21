@@ -5739,5 +5739,476 @@ class LegacyExtendedFormatTests(unittest.TestCase):
                 self.assertTrue(find_route(source, target))
 
 
+class RoundNineFormatTests(unittest.TestCase):
+    """XPM/PSD, MP2/AU/MPG, compress .Z/Debian packages, ODF templates/graphics, MicroDVD, TAP, COLLADA/AMF, IGC, KDL, logrotate and AFM."""
+
+    def setUp(self) -> None:
+        self.temp = tempfile.TemporaryDirectory(prefix="ca-round9-test-")
+        self.work = Path(self.temp.name)
+
+    def tearDown(self) -> None:
+        self.temp.cleanup()
+
+    def write(self, name: str, text: str | None = None, data: bytes | None = None) -> Path:
+        path = self.work / name
+        if data is not None:
+            path.write_bytes(data)
+        else:
+            path.write_text(text or "", encoding="utf-8")
+        return path
+
+    def load(self, path: Path) -> object:
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    def test_xpm_and_psd_images(self) -> None:
+        from PIL import Image
+
+        xpm = self.write(
+            "pixel.xpm",
+            '/* XPM */\nstatic char *dummy[]={\n"2 2 2 1",\n'
+            '"a c #FF0000",\n"b c #0000FF",\n"ab",\n"ba"};\n',
+        )
+        self.assertEqual(sniff(xpm), "xpm")
+        png = convert(xpm, self.work / "pixel.png").target
+        with Image.open(png) as image:
+            self.assertEqual(image.size, (2, 2))
+            self.assertEqual(image.convert("RGB").getpixel((0, 0)), (255, 0, 0))
+            self.assertEqual(image.convert("RGB").getpixel((1, 1)), (255, 0, 0))
+
+        psd_bytes = b"8BPS" + struct.pack(">H", 1) + b"\x00" * 6
+        psd_bytes += struct.pack(">HIIHH", 3, 1, 1, 8, 3)
+        psd_bytes += struct.pack(">I", 0) * 3 + struct.pack(">H", 0) + bytes([0, 255, 0])
+        psd = self.write("pixel.psd", data=psd_bytes)
+        self.assertEqual(sniff(psd), "psd")
+        png_from_psd = convert(psd, self.work / "psd.png").target
+        with Image.open(png_from_psd) as image:
+            self.assertEqual(image.size, (1, 1))
+            self.assertEqual(image.convert("RGB").getpixel((0, 0)), (0, 255, 0))
+        self.assertTrue(find_route("xpm", "png"))
+        self.assertTrue(find_route("psd", "jpg"))
+
+    def test_audio_mp2_au_and_video_mpg(self) -> None:
+        import math
+        import shutil
+        import wave
+
+        self.assertTrue(find_route("wav", "mp2"))
+        self.assertTrue(find_route("mp2", "wav"))
+        self.assertTrue(find_route("wav", "au"))
+        self.assertTrue(find_route("au", "wav"))
+        if not shutil.which("ffmpeg"):
+            self.skipTest("ffmpeg is not available")
+        wav = self.work / "tone.wav"
+        with wave.open(str(wav), "wb") as handle:
+            handle.setnchannels(1)
+            handle.setsampwidth(2)
+            handle.setframerate(8000)
+            frames = bytearray()
+            for index in range(800):
+                sample = int(8000 * math.sin(2 * math.pi * 440 * index / 8000))
+                frames += struct.pack("<h", sample)
+            handle.writeframes(bytes(frames))
+        mp2 = convert(wav, self.work / "tone.mp2").target
+        self.assertGreater(mp2.stat().st_size, 0)
+        au = convert(wav, self.work / "tone.au").target
+        self.assertGreater(au.stat().st_size, 0)
+        self.assertEqual(sniff(au), "au")
+        back = convert(au, self.work / "tone-back.wav").target
+        self.assertGreater(back.stat().st_size, 0)
+
+        self.assertTrue(find_route("mp4", "mpg"))
+        self.assertTrue(find_route("mpg", "mp4"))
+        if not (_ffmpeg_has_encoder("mpeg2video") and _ffmpeg_has_encoder("mp2")):
+            self.skipTest("ffmpeg lacks mpeg2video/mp2 encoders")
+        from PIL import Image
+
+        frame = self.work / "frame.png"
+        Image.new("RGB", (32, 32), "navy").save(frame)
+        mpg = convert(frame, self.work / "clip.mpg").target
+        self.assertGreater(mpg.stat().st_size, 0)
+        self.assertEqual(sniff(mpg), "mpg")
+        rendered = convert(mpg, self.work / "rendered.png").target
+        with Image.open(rendered) as image:
+            self.assertEqual(image.size, (32, 32))
+
+    def test_compress_z_and_deb_package(self) -> None:
+        import io
+        import tarfile
+
+        source = self.write("notes.txt", "compress me " * 120)
+        archive = convert(source, self.work / "notes.txt.z").target
+        self.assertTrue(archive.read_bytes().startswith(b"\x1f\x9d"))
+        self.assertEqual(sniff(archive), "z")
+        restored = convert(archive, self.work / "restored.txt").target
+        self.assertEqual(restored.read_text(encoding="utf-8"), source.read_text(encoding="utf-8"))
+
+        def ar_member(name: str, body: bytes) -> bytes:
+            header = (
+                f"{name:<16}{0:<12}{0:<6}{0:<6}{'100644':<8}{len(body):<10}`\n"
+            ).encode("ascii")
+            padding = b"\n" if len(body) % 2 else b""
+            return header + body + padding
+
+        def tar_gz(name: str, content: str) -> bytes:
+            buffer = io.BytesIO()
+            with tarfile.open(fileobj=buffer, mode="w:gz") as handle:
+                info = tarfile.TarInfo(name)
+                raw = content.encode("utf-8")
+                info.size = len(raw)
+                handle.addfile(info, io.BytesIO(raw))
+            return buffer.getvalue()
+
+        deb = self.write(
+            "demo.deb",
+            data=(
+                b"!<arch>\n"
+                + ar_member("debian-binary", b"2.0\n")
+                + ar_member(
+                    "control.tar.gz",
+                    tar_gz(
+                        "./control",
+                        "Package: demo\nVersion: 1.0\nArchitecture: all\n"
+                        "Description: Demo package\n",
+                    ),
+                )
+                + ar_member("data.tar.gz", tar_gz("./usr/share/demo.txt", "demo\n"))
+            ),
+        )
+        self.assertEqual(sniff(deb), "deb")
+        info = self.load(convert(deb, self.work / "demo.json").target)
+        self.assertEqual(info["package"]["Package"], "demo")
+        self.assertEqual(info["package"]["Version"], "1.0")
+        self.assertTrue(any(member["name"].endswith("demo.txt") for member in info["data_members"]))
+        report = convert(deb, self.work / "demo.md").target.read_text(encoding="utf-8")
+        self.assertIn("Debian package", report)
+        self.assertIn("demo", report)
+
+    def test_odf_graphics_and_templates(self) -> None:
+        import zipfile
+
+        content = (
+            '<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" '
+            'xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" '
+            'xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0">'
+            '<office:body><office:drawing><draw:page draw:name="page1">'
+            "<text:p>Drawing hello</text:p></draw:page></office:drawing></office:body>"
+            "</office:document-content>"
+        )
+        for name, mime in (
+            ("demo.odg", "application/vnd.oasis.opendocument.graphics"),
+            ("demo.ott", "application/vnd.oasis.opendocument.text-template"),
+            ("demo.otp", "application/vnd.oasis.opendocument.presentation-template"),
+        ):
+            path = self.work / name
+            with zipfile.ZipFile(path, "w") as archive:
+                archive.writestr("mimetype", mime)
+                archive.writestr("content.xml", content)
+            text = convert(path, self.work / (name + ".txt")).target.read_text(encoding="utf-8")
+            self.assertIn("Drawing hello", text)
+
+        spreadsheet = (
+            '<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" '
+            'xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" '
+            'xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0">'
+            "<office:body><office:spreadsheet><table:table table:name=\"Sheet1\">"
+            '<table:table-row><table:table-cell office:value-type="string"><text:p>Name</text:p></table:table-cell>'
+            '<table:table-cell office:value-type="string"><text:p>Score</text:p></table:table-cell></table:table-row>'
+            '<table:table-row><table:table-cell office:value-type="string"><text:p>Ada</text:p></table:table-cell>'
+            '<table:table-cell office:value-type="float" office:value="10"><text:p>10</text:p></table:table-cell>'
+            "</table:table-row></table:table></office:spreadsheet></office:body></office:document-content>"
+        )
+        ots = self.work / "demo.ots"
+        with zipfile.ZipFile(ots, "w") as archive:
+            archive.writestr("mimetype", "application/vnd.oasis.opendocument.spreadsheet-template")
+            archive.writestr("content.xml", spreadsheet)
+        table = convert(ots, self.work / "demo.csv").target.read_text(encoding="utf-8")
+        self.assertIn("Name,Score", table)
+        self.assertIn("Ada,10", table)
+
+        fodg = self.write(
+            "flat.fodg",
+            '<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<office:document xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" '
+            'xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" '
+            'xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" '
+            'office:mimetype="application/vnd.oasis.opendocument.graphics">'
+            '<office:body><office:drawing><draw:page draw:name="page1">'
+            "<text:p>Flat drawing text</text:p></draw:page></office:drawing></office:body>"
+            "</office:document>",
+        )
+        self.assertEqual(sniff(fodg), "fodg")
+        self.assertIn("Flat drawing text", convert(fodg, self.work / "fodg.txt").target.read_text(encoding="utf-8"))
+        for source, target in (
+            ("odg", "txt"), ("odg", "md"), ("fodg", "txt"),
+            ("ott", "txt"), ("ots", "csv"), ("otp", "txt"),
+        ):
+            with self.subTest(source=source, target=target):
+                self.assertTrue(find_route(source, target))
+
+    def test_microdvd_subtitles(self) -> None:
+        microdvd = self.write(
+            "captions.microdvd",
+            "{1}{1}25.000\n{25}{50}Hello|World\n{75}{100}{Y:i}Italic line\n",
+        )
+        self.assertEqual(sniff(microdvd), "microdvd")
+        srt = convert(microdvd, self.work / "captions.srt").target.read_text(encoding="utf-8")
+        self.assertIn("00:00:01,000 --> 00:00:02,000", srt)
+        self.assertIn("Hello\nWorld", srt)
+        self.assertIn("Italic line", srt)
+        back = convert(self.work / "captions.srt", self.work / "captions-2.microdvd").target.read_text(encoding="utf-8")
+        self.assertIn("{1}{1}25.000", back)
+        self.assertIn("{25}{50}Hello|World", back)
+        self.assertTrue(find_route("microdvd", "srt"))
+        self.assertTrue(find_route("srt", "microdvd"))
+
+    def test_tap_results(self) -> None:
+        tap = self.write(
+            "results.tap",
+            "TAP version 13\n1..3\nok 1 - first test\n"
+            "not ok 2 - second test # TODO fix later\n"
+            "  ---\n  message: expected 1\n  severity: high\n  ...\n"
+            "ok 3 - skipped test # SKIP not implemented\n",
+        )
+        self.assertEqual(sniff(tap), "tap")
+        document = self.load(convert(tap, self.work / "results.json").target)
+        self.assertEqual(document["version"], 13)
+        self.assertEqual(document["plan"]["end"], 3)
+        self.assertEqual(len(document["tests"]), 3)
+        self.assertTrue(document["tests"][0]["ok"])
+        self.assertFalse(document["tests"][1]["ok"])
+        self.assertTrue(document["tests"][1]["todo"])
+        self.assertEqual(document["tests"][1]["diagnostics"]["message"], "expected 1")
+        self.assertTrue(document["tests"][2]["skip"])
+        markdown = convert(tap, self.work / "results.md").target.read_text(encoding="utf-8")
+        self.assertIn("not ok", markdown)
+        self.assertIn("TODO: fix later", markdown)
+        csv_path = convert(tap, self.work / "results.csv").target
+        rebuilt = convert(csv_path, self.work / "rebuilt.tap").target.read_text(encoding="utf-8")
+        self.assertIn("not ok 2 - second test # TODO fix later", rebuilt)
+        self.assertIn("ok 3 - skipped test # SKIP not implemented", rebuilt)
+        self.assertTrue(find_route("tap", "json"))
+        self.assertTrue(find_route("json", "tap"))
+
+    def test_collada_and_amf_meshes(self) -> None:
+        dae = self.write(
+            "triangle.dae",
+            '<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<COLLADA xmlns="http://www.collada.org/2005/11/COLLADASchema" version="1.4.1">'
+            "<library_geometries><geometry id=\"tri\" name=\"tri\"><mesh>"
+            '<source id="positions">'
+            '<float_array id="positions-array" count="9">0 0 0 1 0 0 0 1 0</float_array>'
+            '<technique_common><accessor source="#positions-array" count="3" stride="3">'
+            '<param name="X" type="float"/><param name="Y" type="float"/><param name="Z" type="float"/>'
+            "</accessor></technique_common></source>"
+            '<vertices id="verts"><input semantic="POSITION" source="#positions"/></vertices>'
+            '<triangles count="1"><input semantic="VERTEX" source="#verts" offset="0"/>'
+            "<p>0 1 2</p></triangles>"
+            "</mesh></geometry></library_geometries></COLLADA>",
+        )
+        self.assertEqual(sniff(dae), "dae")
+        mesh = self.load(convert(dae, self.work / "dae.json").target)
+        self.assertEqual(len(mesh["vertices"]), 3)
+        self.assertEqual(mesh["faces"], [[0, 1, 2]])
+        obj_text = convert(dae, self.work / "dae.obj").target.read_text(encoding="utf-8")
+        self.assertIn("v 0 0 0", obj_text)
+        self.assertIn("f 1 2 3", obj_text)
+        obj = self.write("square.obj", "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n")
+        dae_back = convert(obj, self.work / "square.dae").target
+        self.assertIn("<COLLADA", dae_back.read_text(encoding="utf-8"))
+
+        amf = self.write(
+            "triangle.amf",
+            '<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<amf unit="millimeter" version="1.1"><object id="0"><mesh><vertices>'
+            "<vertex><coordinates><x>0</x><y>0</y><z>0</z></coordinates></vertex>"
+            "<vertex><coordinates><x>1</x><y>0</y><z>0</z></coordinates></vertex>"
+            "<vertex><coordinates><x>0</x><y>1</y><z>0</z></coordinates></vertex>"
+            "</vertices><volume><triangle><v1>0</v1><v2>1</v2><v3>2</v3></triangle>"
+            "</volume></mesh></object></amf>",
+        )
+        self.assertEqual(sniff(amf), "amf")
+        stl = convert(amf, self.work / "amf.stl").target.read_text(encoding="utf-8")
+        self.assertIn("facet normal", stl)
+        amf_back = convert(obj, self.work / "square.amf").target.read_text(encoding="utf-8")
+        self.assertIn("<triangle>", amf_back)
+        self.assertTrue(find_route("dae", "obj"))
+        self.assertTrue(find_route("obj", "dae"))
+        self.assertTrue(find_route("amf", "stl"))
+        self.assertTrue(find_route("obj", "amf"))
+
+    def test_igc_flight_log(self) -> None:
+        igc = self.write(
+            "flight.igc",
+            "AXXX123\nHFDTE010524\nHFPLTPILOTINCHARGE:Jane Doe\n"
+            "HFGTYGLIDERTYPE:ASK 21\nHFGIDGLIDERID:D-1234\nHFTZNTIMEZONE:+0200\n"
+            "B1200005207123N01322123EA0100001200\n"
+            "B1200055207133N01322223EA0101001250\n"
+            "C0105241200001205005207123N01322123E\n",
+        )
+        self.assertEqual(sniff(igc), "igc")
+        document = self.load(convert(igc, self.work / "flight.json").target)
+        self.assertEqual(document["manufacturer"], "XXX")
+        self.assertEqual(document["serial"], "123")
+        self.assertEqual(document["headers"]["pilot"], "Jane Doe")
+        self.assertEqual(document["headers"]["date"], "2024-05-01")
+        self.assertEqual(document["headers"]["timezone"], "+0200")
+        self.assertEqual(len(document["fixes"]), 2)
+        self.assertAlmostEqual(document["fixes"][0]["lat"], 52.1187167, places=4)
+        self.assertEqual(document["fixes"][0]["gps_altitude"], 1200)
+        self.assertTrue(document["fixes"][0]["valid"])
+        gpx = convert(igc, self.work / "flight.gpx").target.read_text(encoding="utf-8")
+        self.assertIn('<trkpt lat="52.1187167" lon="13.3687167">', gpx)
+        self.assertIn("<time>2024-05-01T12:00:00+02:00</time>", gpx)
+        kml = convert(igc, self.work / "flight.kml").target.read_text(encoding="utf-8")
+        self.assertIn("<coordinates>", kml)
+        self.assertIn("Jane Doe", kml)
+        rebuilt = convert(self.work / "flight.json", self.work / "flight-2.igc").target.read_text(encoding="utf-8")
+        self.assertIn("B1200005207123N01322123EA0100001200", rebuilt)
+        self.assertIn("HFPLTPILOTINCHARGE:Jane Doe", rebuilt)
+        self.assertTrue(find_route("igc", "gpx"))
+        self.assertTrue(find_route("igc", "kml"))
+        self.assertTrue(find_route("json", "igc"))
+
+    def test_kdl_document(self) -> None:
+        kdl = self.write(
+            "config.kdl",
+            "// configuration\n"
+            "/* block comment */\n"
+            'package name="app" version="1.2" {\n'
+            '    /- ignored "commented out"\n'
+            "    dependencies {\n"
+            '        "foo" ">=1.0"\n'
+            "    }\n"
+            "    enabled true\n"
+            "    retries 3\n"
+            "    ratio 1.5\n"
+            '    raw r#"C:\\path\\to\\file"#\n'
+            '    note """\n'
+            "        line one\n"
+            "        line two\n"
+            '    """\n'
+            "}\n",
+        )
+        self.assertEqual(sniff(kdl), "kdl")
+        document = self.load(convert(kdl, self.work / "config.json").target)
+        node = document["nodes"][0]
+        self.assertEqual(node["name"], "package")
+        self.assertEqual(node["properties"], {"name": "app", "version": "1.2"})
+        child_names = [child["name"] for child in node["children"]]
+        self.assertNotIn("ignored", child_names)
+        self.assertIn("dependencies", child_names)
+        self.assertIn("enabled", child_names)
+        by_name = {child["name"]: child for child in node["children"]}
+        self.assertEqual(by_name["enabled"]["args"], [True])
+        self.assertEqual(by_name["retries"]["args"], [3])
+        self.assertEqual(by_name["ratio"]["args"], [1.5])
+        self.assertEqual(by_name["raw"]["args"], ["C:\\path\\to\\file"])
+        self.assertIn("line one", by_name["note"]["args"][0])
+        rebuilt = convert(self.work / "config.json", self.work / "config-2.kdl").target
+        self.assertIn("package name=\"app\" version=\"1.2\" {", rebuilt.read_text(encoding="utf-8"))
+        self.assertEqual(self.load(convert(rebuilt, self.work / "config-3.json").target), document)
+        self.assertTrue(find_route("kdl", "json"))
+        self.assertTrue(find_route("json", "kdl"))
+
+    def test_logrotate_config(self) -> None:
+        config = self.write(
+            "logrotate.conf",
+            "weekly\nrotate 4\ncreate 0640 root adm\ninclude /etc/logrotate.d\n\n"
+            "/var/log/syslog\n/var/log/mail.log {\n"
+            "    rotate 7\n    daily\n    missingok\n    notifempty\n"
+            "    delaycompress\n    compress\n"
+            "    postrotate\n        /usr/lib/rsyslog/rsyslog-rotate\n    endscript\n}\n",
+        )
+        self.assertEqual(sniff(config), "logrotate")
+        document = self.load(convert(config, self.work / "logrotate.json").target)
+        self.assertTrue(document["global"]["weekly"])
+        self.assertEqual(document["global"]["rotate"], 4)
+        self.assertEqual(document["global"]["create"], "0640 root adm")
+        self.assertEqual(len(document["blocks"]), 1)
+        block = document["blocks"][0]
+        self.assertEqual(block["paths"], ["/var/log/syslog", "/var/log/mail.log"])
+        self.assertEqual(block["directives"]["rotate"], 7)
+        self.assertTrue(block["directives"]["compress"])
+        self.assertIn("rsyslog-rotate", block["scripts"]["postrotate"])
+        rebuilt = convert(self.work / "logrotate.json", self.work / "logrotate-2.logrotate").target
+        text = rebuilt.read_text(encoding="utf-8")
+        self.assertIn("/var/log/syslog /var/log/mail.log {", text)
+        self.assertIn("    postrotate", text)
+        self.assertIn("        /usr/lib/rsyslog/rsyslog-rotate", text)
+        csv_path = convert(config, self.work / "logrotate.csv").target
+        csv_back = convert(csv_path, self.work / "logrotate-3.logrotate").target.read_text(encoding="utf-8")
+        self.assertIn("postrotate", csv_back)
+        self.assertIn("rotate 7", csv_back)
+        self.assertTrue(find_route("logrotate", "json"))
+        self.assertTrue(find_route("json", "logrotate"))
+
+    def test_afm_font_metrics(self) -> None:
+        afm = self.write(
+            "font.afm",
+            "StartFontMetrics 4.1\nFontName Helvetica\nFullName Helvetica\n"
+            "FamilyName Helvetica\nWeight Regular\nItalicAngle 0\n"
+            "FontBBox -166 -225 1000 931\nVersion 1.0\n"
+            "EncodingScheme AdobeStandardEncoding\nCapHeight 718\nXHeight 523\n"
+            "Ascender 718\nDescender -207\nStartCharMetrics 2\n"
+            "C 65 ; WX 667 ; N A ; B 14 0 654 718 ;\n"
+            "C 86 ; WX 667 ; N V ; B 14 0 654 718 ;\n"
+            "EndCharMetrics\nStartKernPairs 1\nKPX A V -80\nEndKernPairs\nEndFontMetrics\n",
+        )
+        self.assertEqual(sniff(afm), "afm")
+        document = self.load(convert(afm, self.work / "font.json").target)
+        self.assertEqual(document["font_name"], "Helvetica")
+        self.assertEqual(document["cap_height"], 718)
+        self.assertEqual(document["char_count"], 2)
+        self.assertEqual(document["chars"][0], {"code": 65, "name": "A", "width": 667, "bbox": [14.0, 0.0, 654.0, 718.0]})
+        self.assertEqual(document["kern_pairs"], [{"left": "A", "right": "V", "x": -80.0}])
+        text = convert(afm, self.work / "font.txt").target.read_text(encoding="utf-8")
+        self.assertIn("Font name: Helvetica", text)
+        self.assertIn("Glyph metrics: 2", text)
+        markdown = convert(afm, self.work / "font.md").target.read_text(encoding="utf-8")
+        self.assertIn("| 65 | A | 667 |", markdown)
+        self.assertTrue(find_route("afm", "json"))
+
+    def test_round9_aliases_and_routes(self) -> None:
+        import shutil
+
+        for alias, canonical in (
+            ("mvd", "microdvd"), ("microdvdsub", "microdvd"),
+            ("collada", "dae"), ("colladaxml", "dae"),
+            ("amfxml", "amf"), ("snd", "au"), ("sunaudio", "au"),
+            ("mpegps", "mpg"), ("mpegvideo", "mpg"),
+            ("photoshop", "psd"), ("xpixmap", "xpm"),
+            ("debian", "deb"), ("unixcompress", "z"),
+            ("opendocumentgraphics", "odg"), ("flatodg", "fodg"),
+            ("odttemplate", "ott"), ("odstemplate", "ots"), ("odptemplate", "otp"),
+            ("testanything", "tap"), ("kdlfile", "kdl"),
+            ("flightlog", "igc"), ("logrotateconf", "logrotate"),
+            ("adobefontmetrics", "afm"),
+        ):
+            with self.subTest(alias=alias):
+                self.assertEqual(normalize(alias), canonical)
+        for source, target in (
+            ("xpm", "png"), ("psd", "png"), ("psd", "jpg"),
+            ("wav", "mp2"), ("mp2", "wav"), ("wav", "au"), ("au", "wav"),
+            ("txt", "z"), ("z", "txt"), ("deb", "json"), ("deb", "md"), ("deb", "txt"),
+            ("odg", "txt"), ("odg", "md"), ("fodg", "txt"),
+            ("ott", "txt"), ("ots", "csv"), ("otp", "txt"),
+            ("microdvd", "srt"), ("srt", "microdvd"),
+            ("tap", "json"), ("json", "tap"), ("tap", "csv"), ("tap", "md"),
+            ("dae", "obj"), ("obj", "dae"), ("dae", "json"), ("amf", "stl"), ("obj", "amf"),
+            ("igc", "json"), ("igc", "gpx"), ("igc", "kml"), ("json", "igc"),
+            ("kdl", "json"), ("json", "kdl"),
+            ("logrotate", "json"), ("json", "logrotate"), ("logrotate", "csv"),
+            ("afm", "json"), ("afm", "md"), ("afm", "txt"),
+        ):
+            with self.subTest(source=source, target=target):
+                self.assertTrue(find_route(source, target))
+        if shutil.which("ffmpeg"):
+            for source, target in (("mp4", "mpg"), ("mpg", "mp4")):
+                with self.subTest(source=source, target=target):
+                    self.assertTrue(find_route(source, target))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -3329,7 +3329,535 @@ class TurtleConverter(Converter):
             _ser_write(target, _ser_delimited(rows, "\t" if dst == "tsv" else ","))
 
 
+# -- KDL (KDL Document Language) -----------------------------------------
+
+_KDL_NUMBER = re.compile(
+    r"^[+-]?(?:0x[0-9A-Fa-f_]+|0o[0-7_]+|0b[01_]+|"
+    r"(?:\d[\d_]*(?:\.\d[\d_]*)?|\.\d[\d_]*)(?:[eE][+-]?\d[\d_]*)?)$"
+)
+_KDL_IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_-]*$")
+_KDL_RESERVED = frozenset({"true", "false", "null", "inf", "nan"})
+_KDL_BARE_STOP = frozenset(" \t\r\n{}();=,[]\"")
+
+
+class _KdlParser:
+    def __init__(self, text: str) -> None:
+        self.text = text
+        self.pos = 0
+        self.length = len(text)
+
+    def error(self, message: str) -> None:
+        raise ConversionFailed(f"KDL parse error at offset {self.pos}: {message}")
+
+    def _starts_comment(self, pos: int) -> bool:
+        return self.text.startswith("//", pos) or self.text.startswith("/*", pos)
+
+    def skip_space(self, newlines: bool = True) -> None:
+        while self.pos < self.length:
+            char = self.text[self.pos]
+            if char in " \t\r":
+                self.pos += 1
+                continue
+            if char == "\n":
+                if not newlines:
+                    return
+                self.pos += 1
+                continue
+            if self.text.startswith("//", self.pos):
+                end = self.text.find("\n", self.pos + 2)
+                if end < 0:
+                    self.pos = self.length
+                    return
+                self.pos = end
+                if not newlines:
+                    return
+                continue
+            if self.text.startswith("/*", self.pos):
+                depth = 1
+                self.pos += 2
+                while self.pos < self.length and depth:
+                    if self.text.startswith("/*", self.pos):
+                        depth += 1
+                        self.pos += 2
+                    elif self.text.startswith("*/", self.pos):
+                        depth -= 1
+                        self.pos += 2
+                    else:
+                        self.pos += 1
+                if depth:
+                    self.error("unterminated block comment")
+                continue
+            return
+
+    def parse_string(self) -> str:
+        if self.text.startswith('"""', self.pos):
+            self.pos += 3
+            if self.pos < self.length and self.text[self.pos] == "\n":
+                self.pos += 1
+            end = self.text.find('"""', self.pos)
+            if end < 0:
+                self.error("unterminated multiline string")
+            raw = self.text[self.pos:end]
+            self.pos = end + 3
+            return self._unescape(raw)
+        if self.text[self.pos] != '"':
+            self.error("expected string")
+        self.pos += 1
+        out: list[str] = []
+        while self.pos < self.length:
+            char = self.text[self.pos]
+            if char == '"':
+                self.pos += 1
+                return "".join(out)
+            if char == "\\":
+                self.pos += 1
+                out.append(self._escape_char())
+                continue
+            if char == "\n":
+                self.error("newline in single-line string")
+            out.append(char)
+            self.pos += 1
+        self.error("unterminated string")
+
+    def _unescape(self, raw: str) -> str:
+        out: list[str] = []
+        index = 0
+        while index < len(raw):
+            char = raw[index]
+            if char != "\\":
+                out.append(char)
+                index += 1
+                continue
+            index += 1
+            if index >= len(raw):
+                self.error("unterminated string escape")
+            escape = raw[index]
+            if escape == "u":
+                if index + 1 < len(raw) and raw[index + 1] == "{":
+                    end = raw.find("}", index + 2)
+                    if end < 0:
+                        self.error("unterminated unicode escape")
+                    digits = raw[index + 2:end]
+                    try:
+                        out.append(chr(int(digits, 16)))
+                    except ValueError as exc:
+                        raise ConversionFailed(f"invalid unicode escape: {digits!r}") from exc
+                    index = end + 1
+                    continue
+                digits = raw[index + 1:index + 5]
+                try:
+                    out.append(chr(int(digits, 16)))
+                except ValueError as exc:
+                    raise ConversionFailed(f"invalid unicode escape: {digits!r}") from exc
+                index += 5
+                continue
+            mapping = {
+                "n": "\n", "r": "\r", "t": "\t", "\\": "\\", '"': '"',
+                "/": "/", "b": "\b", "f": "\f", "s": " ",
+            }
+            if escape not in mapping:
+                self.error(f"unknown string escape: \\{escape}")
+            out.append(mapping[escape])
+            index += 1
+        return "".join(out)
+
+    def _escape_char(self) -> str:
+        if self.pos >= self.length:
+            self.error("unterminated string escape")
+        escape = self.text[self.pos]
+        if escape == "u":
+            if self.pos + 1 < self.length and self.text[self.pos + 1] == "{":
+                end = self.text.find("}", self.pos + 2)
+                if end < 0:
+                    self.error("unterminated unicode escape")
+                digits = self.text[self.pos + 2:end]
+                self.pos = end + 1
+            else:
+                digits = self.text[self.pos + 1:self.pos + 5]
+                self.pos += 5
+            try:
+                return chr(int(digits, 16))
+            except ValueError as exc:
+                raise ConversionFailed(f"invalid unicode escape: {digits!r}") from exc
+        mapping = {
+            "n": "\n", "r": "\r", "t": "\t", "\\": "\\", '"': '"',
+            "/": "/", "b": "\b", "f": "\f", "s": " ",
+        }
+        if escape not in mapping:
+            self.error(f"unknown string escape: \\{escape}")
+        self.pos += 1
+        return mapping[escape]
+
+    def parse_raw_string(self) -> str:
+        self.pos += 1  # consume 'r'
+        hashes = 0
+        while self.pos < self.length and self.text[self.pos] == "#":
+            hashes += 1
+            self.pos += 1
+        if self.pos >= self.length or self.text[self.pos] != '"':
+            self.error("invalid raw string")
+        if self.text.startswith('"""', self.pos):
+            self.pos += 3
+            if self.pos < self.length and self.text[self.pos] == "\n":
+                self.pos += 1
+            closing = '"""' + "#" * hashes
+            end = self.text.find(closing, self.pos)
+            if end < 0:
+                self.error("unterminated raw multiline string")
+            value = self.text[self.pos:end]
+            self.pos = end + len(closing)
+            return value
+        self.pos += 1
+        closing = '"' + "#" * hashes
+        end = self.text.find(closing, self.pos)
+        if end < 0:
+            self.error("unterminated raw string")
+        value = self.text[self.pos:end]
+        self.pos = end + len(closing)
+        return value
+
+    def _is_raw_string(self) -> bool:
+        if self.pos >= self.length or self.text[self.pos] != "r":
+            return False
+        index = self.pos + 1
+        while index < self.length and self.text[index] == "#":
+            index += 1
+        return index < self.length and self.text[index] == '"'
+
+    def parse_bare(self) -> str:
+        start = self.pos
+        while self.pos < self.length:
+            char = self.text[self.pos]
+            if char in _KDL_BARE_STOP:
+                break
+            if self._starts_comment(self.pos) or self.text.startswith("/-", self.pos):
+                break
+            self.pos += 1
+        if self.pos == start:
+            self.error("expected value")
+        return self.text[start:self.pos]
+
+    def parse_scalar(self) -> Any:
+        if self.pos >= self.length:
+            self.error("expected value")
+        char = self.text[self.pos]
+        if char == '"':
+            return self.parse_string()
+        if self._is_raw_string():
+            return self.parse_raw_string()
+        token = self.parse_bare()
+        lowered = token.lower()
+        if token == "#true" or lowered == "true":
+            return True
+        if token == "#false" or lowered == "false":
+            return False
+        if token == "#null" or lowered == "null":
+            return None
+        if token in {"#inf", "inf", "+inf"}:
+            return float("inf")
+        if token in {"-inf"}:
+            return float("-inf")
+        if token in {"#nan", "nan", "+nan", "-nan"}:
+            return float("nan")
+        if _KDL_NUMBER.match(token):
+            cleaned = token.replace("_", "")
+            sign = 1
+            body = cleaned
+            if body.startswith(("+", "-")):
+                if body[0] == "-":
+                    sign = -1
+                body = body[1:]
+            try:
+                if body.startswith(("0x", "0X")):
+                    return sign * int(body, 16)
+                if body.startswith(("0o", "0O")):
+                    return sign * int(body, 8)
+                if body.startswith(("0b", "0B")):
+                    return sign * int(body, 2)
+                if "." in body or "e" in body.lower():
+                    return sign * float(body)
+                return sign * int(body)
+            except ValueError as exc:
+                raise ConversionFailed(f"invalid KDL number: {token!r}") from exc
+        return token
+
+    def parse_type_annotation(self) -> str | None:
+        if self.pos >= self.length or self.text[self.pos] != "(":
+            return None
+        self.pos += 1
+        self.skip_space(False)
+        if self.pos < self.length and self.text[self.pos] == '"':
+            name = self.parse_string()
+        else:
+            start = self.pos
+            while self.pos < self.length and self.text[self.pos] not in " \t\r\n)":
+                self.pos += 1
+            name = self.text[start:self.pos]
+        self.skip_space(False)
+        if self.pos >= self.length or self.text[self.pos] != ")":
+            self.error("unterminated type annotation")
+        self.pos += 1
+        return name
+
+    def parse_value(self) -> Any:
+        self.skip_space(False)
+        self.parse_type_annotation()
+        self.skip_space(False)
+        return self.parse_scalar()
+
+    def parse_key(self) -> str | None:
+        self.skip_space(False)
+        if self.pos >= self.length:
+            return None
+        if self.text[self.pos] == '"':
+            return self.parse_string()
+        if self._is_raw_string():
+            return self.parse_raw_string()
+        start = self.pos
+        while self.pos < self.length:
+            char = self.text[self.pos]
+            if char in _KDL_BARE_STOP:
+                break
+            if self._starts_comment(self.pos) or self.text.startswith("/-", self.pos):
+                break
+            self.pos += 1
+        if self.pos == start:
+            return None
+        return self.text[start:self.pos]
+
+    def try_parse_property(self, node: dict[str, Any], discard: bool = False) -> bool:
+        saved = self.pos
+        key = self.parse_key()
+        if key is None:
+            self.pos = saved
+            return False
+        self.skip_space(False)
+        if self.pos >= self.length or self.text[self.pos] != "=":
+            self.pos = saved
+            return False
+        self.pos += 1
+        value = self.parse_value()
+        if not discard:
+            node["properties"][key] = value
+        return True
+
+    def parse_children(self) -> list[dict[str, Any]]:
+        self.skip_space(False)
+        if self.pos >= self.length or self.text[self.pos] != "{":
+            self.error("expected '{'")
+        self.pos += 1
+        children = self.parse_nodes(inside=True)
+        self.skip_space(True)
+        if self.pos >= self.length or self.text[self.pos] != "}":
+            self.error("expected '}'")
+        self.pos += 1
+        return children
+
+    def parse_node(self) -> dict[str, Any]:
+        self.skip_space(False)
+        annotation = self.parse_type_annotation()
+        self.skip_space(False)
+        name = self.parse_key()
+        if name is None:
+            self.error("expected node name")
+        node: dict[str, Any] = {"name": name, "args": [], "properties": {}, "children": []}
+        if annotation:
+            node["type"] = annotation
+        while True:
+            self.skip_space(False)
+            if self.pos >= self.length:
+                break
+            char = self.text[self.pos]
+            if char in "\n;}":
+                break
+            if char == ";":
+                break
+            if self._starts_comment(self.pos):
+                self.skip_space(False)
+                continue
+            if self.text.startswith("/-", self.pos):
+                self.pos += 2
+                self.skip_space(False)
+                if self.pos < self.length and self.text[self.pos] == "{":
+                    self.parse_children()
+                elif not self.try_parse_property(node, discard=True):
+                    self.parse_value()
+                continue
+            if char == "{":
+                node["children"] = self.parse_children()
+                break
+            if self.try_parse_property(node):
+                continue
+            node["args"].append(self.parse_value())
+        return node
+
+    def parse_nodes(self, inside: bool = False) -> list[dict[str, Any]]:
+        nodes: list[dict[str, Any]] = []
+        while True:
+            self.skip_space(True)
+            if self.pos >= self.length:
+                if inside:
+                    self.error("unterminated child block")
+                break
+            char = self.text[self.pos]
+            if char == "}":
+                if not inside:
+                    self.error("unexpected '}'")
+                break
+            if char == ";":
+                self.pos += 1
+                continue
+            if self.text.startswith("/-", self.pos):
+                self.pos += 2
+                self.skip_space(True)
+                if self.pos < self.length and self.text[self.pos] not in ";}":
+                    self.parse_node()
+                continue
+            nodes.append(self.parse_node())
+        return nodes
+
+    def parse(self) -> dict[str, Any]:
+        nodes = self.parse_nodes()
+        if not nodes:
+            raise ConversionFailed("KDL document contains no nodes")
+        return {"nodes": nodes}
+
+
+def _parse_kdl(text: str) -> dict[str, Any]:
+    return _KdlParser(text).parse()
+
+
+def _kdl_scalar(value: Any, label: str) -> Any:
+    if value is None or isinstance(value, (str, bool, int, float)):
+        return value
+    raise ConversionFailed(f"KDL {label} must be a string, number, boolean or null")
+
+
+def _kdl_nodes(value: Any, depth: int = 0) -> list[dict[str, Any]]:
+    if depth > _MAX_DEPTH:
+        raise ConversionFailed("KDL node nesting limit exceeded")
+    if not isinstance(value, list):
+        raise ConversionFailed("KDL 'nodes' must be a list")
+    result: list[dict[str, Any]] = []
+    for raw in value:
+        if not isinstance(raw, dict):
+            raise ConversionFailed("KDL node must be an object")
+        name = raw.get("name")
+        if not isinstance(name, str) or not name:
+            raise ConversionFailed("KDL node requires a non-empty 'name'")
+        args = raw.get("args", [])
+        if not isinstance(args, list):
+            raise ConversionFailed("KDL node 'args' must be a list")
+        properties = raw.get("properties", {})
+        if not isinstance(properties, dict):
+            raise ConversionFailed("KDL node 'properties' must be an object")
+        children = raw.get("children", [])
+        node: dict[str, Any] = {
+            "name": name,
+            "args": [_kdl_scalar(item, "argument") for item in args],
+            "properties": {
+                str(key): _kdl_scalar(item, "property value")
+                for key, item in properties.items()
+            },
+            "children": _kdl_nodes(children, depth + 1) if children else [],
+        }
+        if isinstance(raw.get("type"), str) and raw["type"]:
+            node["type"] = raw["type"]
+        result.append(node)
+    return result
+
+
+def _kdl_document(value: Any) -> dict[str, Any]:
+    if isinstance(value, dict) and "nodes" in value:
+        return {"nodes": _kdl_nodes(value["nodes"])}
+    if isinstance(value, list):
+        return {"nodes": _kdl_nodes(value)}
+    raise ConversionFailed("KDL JSON must be an object with a 'nodes' list or a list of nodes")
+
+
+def _kdl_ident(value: str) -> str:
+    if _KDL_IDENT.match(value) and value not in _KDL_RESERVED:
+        return value
+    return json.dumps(value, ensure_ascii=False)
+
+
+def _kdl_value(value: Any) -> str:
+    if value is None:
+        return "null"
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, float):
+        if math.isnan(value):
+            return "nan"
+        if math.isinf(value):
+            return "inf" if value > 0 else "-inf"
+        return repr(value)
+    if isinstance(value, str):
+        return json.dumps(value, ensure_ascii=False)
+    raise ConversionFailed(f"unsupported KDL value: {type(value).__name__}")
+
+
+def _kdl_node_lines(node: dict[str, Any], indent: int) -> list[str]:
+    prefix = " " * indent
+    parts = [_kdl_ident(str(node.get("name", "")))]
+    if node.get("type"):
+        parts[0] = f"({_kdl_ident(str(node['type']))})" + parts[0]
+    parts += [_kdl_value(item) for item in node.get("args", [])]
+    for key, value in node.get("properties", {}).items():
+        parts.append(f"{_kdl_ident(str(key))}={_kdl_value(value)}")
+    children = node.get("children", [])
+    if children:
+        lines = [prefix + " ".join(parts) + " {"]
+        for child in children:
+            lines.extend(_kdl_node_lines(child, indent + 4))
+        lines.append(prefix + "}")
+        return lines
+    return [prefix + " ".join(parts)]
+
+
+def _write_kdl(document: dict[str, Any]) -> str:
+    nodes = document.get("nodes", [])
+    if not isinstance(nodes, list) or not nodes:
+        raise ConversionFailed("no KDL nodes to write")
+    lines: list[str] = []
+    for node in nodes:
+        if not isinstance(node, dict):
+            raise ConversionFailed("KDL node must be an object")
+        lines.extend(_kdl_node_lines(node, 0))
+    return "\n".join(lines) + "\n"
+
+
+class KdlConverter(Converter):
+    name = "kdl-convert"
+    sources = frozenset({"kdl", "json"})
+    targets = frozenset({"kdl", "json"})
+    cost = 3
+    note = "Convert KDL documents (nodes, arguments, properties and child blocks) to/from JSON"
+    pairs = frozenset({("kdl", "json"), ("json", "kdl")})
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "kdl":
+            document = _parse_kdl(_ser_read(source))
+        elif src == "json":
+            try:
+                document = _kdl_document(json.loads(_ser_read(source)))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            raise ConversionFailed(f"unsupported source format: {src}")
+        if dst == "json":
+            _ser_write(target, json.dumps(document, ensure_ascii=False, indent=2) + "\n")
+        elif dst == "kdl":
+            _ser_write(target, _write_kdl(document))
+        else:
+            raise ConversionFailed(f"unsupported target format: {dst}")
+
+
 for _converter in (
     EdnConverter(), GmlConverter(), NtriplesConverter(), NquadsConverter(), TurtleConverter(),
+    KdlConverter(),
 ):
     register(_converter)

@@ -1636,6 +1636,418 @@ class NmeaConverter(Converter):
             _write_text(target, _delimited(rows, "\t" if dst == "tsv" else ","))
 
 
+# -- IGC (glider flight recorder logs) -----------------------------------
+
+_IGC_HEADER_KEYS = {
+    "DTE": "date",
+    "PLTPILOTINCHARGE": "pilot",
+    "PLTPILOT": "pilot",
+    "GTYGLIDERTYPE": "glider_type",
+    "GIDGLIDERID": "glider_id",
+    "CIDCOMPETITIONID": "competition_id",
+    "TZNTIMEZONE": "timezone",
+    "FTYFRTYPE": "recorder_type",
+    "RFWFIRMWAREVERSION": "firmware_version",
+    "SITE": "site",
+}
+_IGC_HEADER_TAGS = {
+    "date": ("HFDTE", False),
+    "pilot": ("HFPLTPILOTINCHARGE", True),
+    "glider_type": ("HFGTYGLIDERTYPE", True),
+    "glider_id": ("HFGIDGLIDERID", True),
+    "competition_id": ("HFCIDCOMPETITIONID", True),
+    "timezone": ("HFTZNTIMEZONE", True),
+    "recorder_type": ("HFFTYFRTYPE", True),
+    "firmware_version": ("HFRFWFIRMWAREVERSION", True),
+    "site": ("HOSITE", True),
+}
+
+
+def _igc_date(value: str) -> str:
+    digits = "".join(char for char in value if char.isdigit())
+    if len(digits) >= 6:
+        day, month, year = digits[:2], digits[2:4], digits[4:6]
+        return f"20{year}-{month}-{day}"
+    return value.strip()
+
+
+def _igc_date_raw(value: str) -> str:
+    digits = "".join(char for char in value if char.isdigit())
+    if len(digits) >= 8 and "-" in value:
+        parts = value.split("-")
+        if len(parts) == 3 and len(parts[0]) == 4:
+            return f"{parts[2]}{parts[1]}{parts[0][2:]}"
+    if len(digits) >= 6:
+        return digits[:6]
+    return value.strip()
+
+
+def _igc_coord(raw: str, degree_digits: int) -> float:
+    body = raw.strip().upper()
+    hemisphere = body[-1]
+    digits = body[:-1]
+    if len(digits) < degree_digits + 4 or not digits.isdigit():
+        raise ConversionFailed(f"invalid IGC coordinate: {raw!r}")
+    degrees = int(digits[:degree_digits])
+    minutes = int(digits[degree_digits:degree_digits + 2])
+    thousandths = int(digits[degree_digits + 2:degree_digits + 5].ljust(3, "0"))
+    value = degrees + (minutes + thousandths / 1000.0) / 60.0
+    if hemisphere in {"S", "W"}:
+        value = -value
+    return round(value, 7)
+
+
+def _igc_altitude(raw: str) -> int:
+    text = raw.strip()
+    try:
+        return int(text)
+    except ValueError as exc:
+        raise ConversionFailed(f"invalid IGC altitude: {raw!r}") from exc
+
+
+def _parse_igc(text: str) -> dict[str, Any]:
+    document: dict[str, Any] = {
+        "format": "igc",
+        "manufacturer": "",
+        "serial": "",
+        "headers": {},
+        "fixes": [],
+        "records": [],
+    }
+    headers: dict[str, str] = document["headers"]
+    fixes: list[dict[str, Any]] = document["fixes"]
+    records: list[str] = document["records"]
+    for raw in text.replace("\r\n", "\n").replace("\r", "\n").splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        kind = line[0].upper()
+        if kind == "A":
+            body = line[1:]
+            if len(body) >= 4:
+                document["manufacturer"] = body[:3]
+                document["serial"] = body[3:]
+            else:
+                document["serial"] = body
+        elif kind == "H":
+            body = line[1:]
+            if body.upper().startswith("F"):
+                body = body[1:]
+            if ":" in body:
+                key, value = body.split(":", 1)
+            elif body.upper().startswith("DTE") and len(body) >= 9:
+                key, value = "DTE", body[3:]
+            else:
+                key, value = body[:3], body[3:]
+            key = key.strip().upper()
+            value = value.strip()
+            mapped = _IGC_HEADER_KEYS.get(key, key.lower())
+            if mapped == "date":
+                value = _igc_date(value)
+            headers[mapped] = value
+        elif kind == "B":
+            if len(line) < 35:
+                raise ConversionFailed("IGC B record is too short")
+            time_text = line[1:7]
+            if len(time_text) != 6 or not time_text.isdigit():
+                raise ConversionFailed(f"invalid IGC B record time: {time_text!r}")
+            lat = _igc_coord(line[7:15], 2)
+            lon = _igc_coord(line[15:24], 3)
+            validity = line[24].upper()
+            pressure = _igc_altitude(line[25:30])
+            gps = _igc_altitude(line[30:35])
+            fixes.append(
+                {
+                    "time": f"{time_text[:2]}:{time_text[2:4]}:{time_text[4:6]}",
+                    "lat": lat,
+                    "lon": lon,
+                    "valid": validity == "A",
+                    "pressure_altitude": pressure,
+                    "gps_altitude": gps,
+                }
+            )
+        else:
+            records.append(line)
+    if not fixes and not headers:
+        raise ConversionFailed("IGC file contains no header or fix records")
+    return document
+
+
+def _igc_document(value: Any) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        raise ConversionFailed("IGC JSON must be an object")
+    headers = value.get("headers")
+    if headers is None:
+        headers = {}
+    if not isinstance(headers, dict):
+        raise ConversionFailed("IGC JSON 'headers' must be an object")
+    fixes = value.get("fixes", value.get("rows", []))
+    if not isinstance(fixes, list):
+        raise ConversionFailed("IGC JSON 'fixes' must be a list")
+    normalized_fixes: list[dict[str, Any]] = []
+    for raw in fixes:
+        if not isinstance(raw, dict):
+            raise ConversionFailed("IGC fixes must be objects")
+        normalized_fixes.append(_igc_fix(raw))
+    records = value.get("records", [])
+    if not isinstance(records, list):
+        raise ConversionFailed("IGC JSON 'records' must be a list")
+    return {
+        "format": "igc",
+        "manufacturer": _stringify(value.get("manufacturer", "")),
+        "serial": _stringify(value.get("serial", "")),
+        "headers": {str(key): _stringify(item) for key, item in headers.items()},
+        "fixes": normalized_fixes,
+        "records": [_stringify(item) for item in records],
+    }
+
+
+def _igc_fix(raw: dict[str, Any]) -> dict[str, Any]:
+    try:
+        lat = float(raw.get("lat"))
+        lon = float(raw.get("lon"))
+    except (TypeError, ValueError) as exc:
+        raise ConversionFailed("IGC fix requires numeric lat and lon") from exc
+    if not -90 <= lat <= 90 or not -180 <= lon <= 180:
+        raise ConversionFailed("IGC fix latitude/longitude out of range")
+    time_value = _stringify(raw.get("time", "")).strip()
+    if time_value and ":" not in time_value and len(time_value) == 6 and time_value.isdigit():
+        time_value = f"{time_value[:2]}:{time_value[2:4]}:{time_value[4:6]}"
+    valid_value = raw.get("valid", True)
+    if isinstance(valid_value, str):
+        valid = valid_value.strip().lower() in {"1", "true", "yes", "a"}
+    else:
+        valid = bool(valid_value)
+    pressure = raw.get("pressure_altitude", raw.get("pressure", 0))
+    gps = raw.get("gps_altitude", raw.get("gps", 0))
+    try:
+        pressure_altitude = int(float(pressure or 0))
+        gps_altitude = int(float(gps or 0))
+    except (TypeError, ValueError) as exc:
+        raise ConversionFailed("IGC fix altitudes must be numeric") from exc
+    return {
+        "time": time_value,
+        "lat": round(lat, 7),
+        "lon": round(lon, 7),
+        "valid": valid,
+        "pressure_altitude": pressure_altitude,
+        "gps_altitude": gps_altitude,
+    }
+
+
+def _igc_rows(document: dict[str, Any]) -> list[dict[str, Any]]:
+    return [dict(fix) for fix in document.get("fixes", [])]
+
+
+def _igc_from_rows(rows: list[dict[str, str]]) -> dict[str, Any]:
+    fixes: list[dict[str, Any]] = []
+    for row in rows:
+        if not row.get("lat") and not row.get("lon"):
+            continue
+        fix = dict(row)
+        for key in ("pressure_altitude", "gps_altitude"):
+            if fix.get(key) in (None, ""):
+                fix[key] = 0
+        fixes.append(_igc_fix(fix))
+    if not fixes:
+        raise ConversionFailed("IGC CSV/TSV has no fix rows")
+    return {
+        "format": "igc",
+        "manufacturer": "",
+        "serial": "",
+        "headers": {},
+        "fixes": fixes,
+        "records": [],
+    }
+
+
+def _igc_coord_text(value: float, degree_digits: int, positive: str, negative: str) -> str:
+    hemisphere = positive if value >= 0 else negative
+    absolute = abs(value)
+    degrees = int(absolute)
+    minutes_total = (absolute - degrees) * 60.0
+    minutes = int(minutes_total)
+    thousandths = int(round((minutes_total - minutes) * 1000))
+    if thousandths >= 1000:
+        thousandths -= 1000
+        minutes += 1
+        if minutes >= 60:
+            minutes -= 60
+            degrees += 1
+    return (
+        f"{degrees:0{degree_digits}d}{minutes:02d}{thousandths:03d}{hemisphere}"
+    )
+
+
+def _write_igc(document: dict[str, Any]) -> str:
+    fixes = document.get("fixes", [])
+    headers = document.get("headers", {}) or {}
+    if not fixes and not headers:
+        raise ConversionFailed("no IGC fixes or headers to write")
+    lines: list[str] = []
+    manufacturer = _stringify(document.get("manufacturer", ""))
+    serial = _stringify(document.get("serial", ""))
+    if manufacturer or serial:
+        lines.append(f"A{manufacturer}{serial}")
+    for key, (tag, has_colon) in _IGC_HEADER_TAGS.items():
+        value = _stringify(headers.get(key, ""))
+        if not value:
+            continue
+        if key == "date":
+            lines.append(f"{tag}{_igc_date_raw(value)}")
+        elif has_colon:
+            lines.append(f"{tag}:{value}")
+    for key, value in headers.items():
+        if key in _IGC_HEADER_TAGS:
+            continue
+        text = _stringify(value)
+        if text:
+            lines.append(f"HF{str(key).upper()}:{text}")
+    for fix in fixes:
+        time_text = _stringify(fix.get("time", "")).replace(":", "")
+        if len(time_text) != 6 or not time_text.isdigit():
+            raise ConversionFailed(f"invalid IGC fix time: {fix.get('time')!r}")
+        lat_text = _igc_coord_text(float(fix.get("lat", 0.0)), 2, "N", "S")
+        lon_text = _igc_coord_text(float(fix.get("lon", 0.0)), 3, "E", "W")
+        validity = "A" if fix.get("valid", True) else "V"
+        try:
+            pressure = int(fix.get("pressure_altitude", 0) or 0)
+            gps = int(fix.get("gps_altitude", 0) or 0)
+        except (TypeError, ValueError) as exc:
+            raise ConversionFailed("IGC fix altitudes must be integers") from exc
+        lines.append(
+            f"B{time_text}{lat_text}{lon_text}{validity}{pressure:05d}{gps:05d}"
+        )
+    for record in document.get("records", []) or []:
+        text = _stringify(record).strip()
+        if text:
+            lines.append(text)
+    if not lines:
+        raise ConversionFailed("no IGC records to write")
+    return "\n".join(lines) + "\n"
+
+
+def _igc_time_iso(document: dict[str, Any], time_text: str) -> str:
+    headers = document.get("headers", {}) or {}
+    date = _stringify(headers.get("date", "")).strip()
+    if not time_text:
+        return ""
+    if date and len(date) == 10 and "-" in date:
+        timezone = _stringify(headers.get("timezone", "")).strip()
+        offset = "Z"
+        if timezone and len(timezone) >= 5:
+            sign = timezone[0] if timezone[0] in "+-" else "+"
+            digits = "".join(char for char in timezone if char.isdigit())
+            if len(digits) >= 4:
+                offset = f"{sign}{digits[:2]}:{digits[2:4]}"
+        return f"{date}T{time_text}{offset}"
+    return ""
+
+
+def _write_igc_gpx(document: dict[str, Any]) -> str:
+    fixes = document.get("fixes", [])
+    if not fixes:
+        raise ConversionFailed("IGC document has no fixes for GPX")
+    headers = document.get("headers", {}) or {}
+    name = _stringify(headers.get("pilot") or headers.get("glider_id") or "IGC flight")
+    lines = [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        '<gpx version="1.1" creator="convert-anything" '
+        'xmlns="http://www.topografix.com/GPX/1/1">',
+        "  <trk>",
+        f"    <name>{html.escape(name)}</name>",
+        "    <trkseg>",
+    ]
+    for fix in fixes:
+        if not isinstance(fix, dict):
+            continue
+        lat = float(fix.get("lat", 0.0))
+        lon = float(fix.get("lon", 0.0))
+        gps = fix.get("gps_altitude", fix.get("pressure_altitude", 0))
+        lines.append(f'      <trkpt lat="{lat}" lon="{lon}">')
+        if gps not in (None, ""):
+            lines.append(f"        <ele>{gps}</ele>")
+        stamp = _igc_time_iso(document, _stringify(fix.get("time", "")))
+        if stamp:
+            lines.append(f"        <time>{stamp}</time>")
+        lines.append("      </trkpt>")
+    lines += ["    </trkseg>", "  </trk>", "</gpx>"]
+    return "\n".join(lines) + "\n"
+
+
+def _write_igc_kml(document: dict[str, Any]) -> str:
+    fixes = document.get("fixes", [])
+    if not fixes:
+        raise ConversionFailed("IGC document has no fixes for KML")
+    headers = document.get("headers", {}) or {}
+    name = _stringify(headers.get("pilot") or headers.get("glider_id") or "IGC flight")
+    coordinates: list[str] = []
+    for fix in fixes:
+        if not isinstance(fix, dict):
+            continue
+        lon = float(fix.get("lon", 0.0))
+        lat = float(fix.get("lat", 0.0))
+        altitude = fix.get("gps_altitude", fix.get("pressure_altitude", 0)) or 0
+        coordinates.append(f"{lon},{lat},{altitude}")
+    lines = [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        '<kml xmlns="http://www.opengis.net/kml/2.2">',
+        "  <Document>",
+        f"    <name>{html.escape(name)}</name>",
+        "    <Placemark>",
+        f"      <name>{html.escape(name)}</name>",
+        "      <LineString>",
+        "        <tessellate>1</tessellate>",
+        "        <coordinates>",
+        "          " + " ".join(coordinates),
+        "        </coordinates>",
+        "      </LineString>",
+        "    </Placemark>",
+        "  </Document>",
+        "</kml>",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+class IgcConverter(Converter):
+    name = "igc-convert"
+    sources = frozenset({"igc", "json", "csv", "tsv"})
+    targets = frozenset({"igc", "json", "csv", "tsv", "gpx", "kml"})
+    cost = 3
+    note = "Convert IGC glider flight logs to/from JSON, CSV, TSV, GPX and KML tracks"
+    pairs = frozenset(
+        (source, target)
+        for source in ("igc", "json", "csv", "tsv")
+        for target in ("igc", "json", "csv", "tsv", "gpx", "kml")
+        if source != target
+        and (source == "igc" or target in {"igc", "json", "csv", "tsv"})
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "igc":
+            document = _parse_igc(_read_text(source))
+        elif src == "json":
+            try:
+                document = _igc_document(json.loads(_read_text(source)))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            document = _igc_from_rows(
+                _from_delimited(_read_text(source), "\t" if src == "tsv" else ",")
+            )
+        if dst == "igc":
+            _write_text(target, _write_igc(document))
+        elif dst == "json":
+            _write_text(target, json.dumps(document, ensure_ascii=False, indent=2) + "\n")
+        elif dst == "gpx":
+            _write_text(target, _write_igc_gpx(document))
+        elif dst == "kml":
+            _write_text(target, _write_igc_kml(document))
+        else:
+            _write_text(target, _delimited(_igc_rows(document), "\t" if dst == "tsv" else ","))
+
+
 for _converter in (
     KmlConverter(),
     GeoJsonConverter(),
@@ -1650,5 +2062,6 @@ for _converter in (
     OpmlConverter(),
     TcxConverter(),
     NmeaConverter(),
+    IgcConverter(),
 ):
     register(_converter)

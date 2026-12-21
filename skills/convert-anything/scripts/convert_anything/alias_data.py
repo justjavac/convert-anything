@@ -1,7 +1,7 @@
 """Extension aliases recognized by convert-anything.
 
 These aliases map real-world file extensions onto the canonical formats in
-``formats.GROUPS``. They make the skill accept 1,457 input format names while
+``formats.GROUPS``. They make the skill accept 1,512 input format names while
 keeping the routing graph small: every alias is resolved to one canonical
 format before conversion. Text-style aliases are read as UTF-8 text; media
 aliases are decoded by content sniffing in ffmpeg/Pillow.
@@ -982,6 +982,34 @@ _CODEC_ALIASES = {
 for _k, _v in _CODEC_ALIASES.items():
     EXTENSION_ALIASES.setdefault(_k, _v)
 
+# Round 9 aliases: ODF templates/graphics, Debian packages, Unix compress,
+# MicroDVD, COLLADA/AMF, XPM/PSD, MP2/AU/MPG, KDL, TAP, AFM, IGC and logrotate.
+_EXTRA_ALIASES = {
+    "odg": ("odg", "opendocumentgraphics", "odgraphics"),
+    "fodg": ("fodg", "flatodg", "flatodgraphics"),
+    "ott": ("ott", "opendocumenttexttemplate", "odttemplate"),
+    "ots": ("ots", "opendocumentspreadsheettemplate", "odstemplate"),
+    "otp": ("otp", "opendocumentpresentationtemplate", "odptemplate"),
+    "deb": ("deb", "debian", "debianpackage", "udeb"),
+    "z": ("z", "unixcompress"),
+    "microdvd": ("microdvd", "microdvdsub", "mvd"),
+    "dae": ("dae", "collada", "colladaxml"),
+    "amf": ("amf", "amfxml", "additivemanufacturing"),
+    "xpm": ("xpm", "xpixmap", "xpixmapimage"),
+    "psd": ("psd", "photoshop", "photoshopdocument"),
+    "mp2": ("mp2", "mpeg2audio", "mpa"),
+    "au": ("au", "snd", "sunaudio", "nextaudio"),
+    "mpg": ("mpg", "mpegps", "mpeg1", "mpeg2", "mpegvideo", "mpegprogramstream"),
+    "kdl": ("kdl", "kdlfile"),
+    "tap": ("tap", "testanything", "testanythingprotocol"),
+    "afm": ("afm", "adobefontmetrics", "fontmetrics"),
+    "igc": ("igc", "igcfile", "flightlog"),
+    "logrotate": ("logrotate", "logrotateconf", "logrotateconfig"),
+}
+for _canonical, _names in _EXTRA_ALIASES.items():
+    for _name in _names:
+        EXTENSION_ALIASES[_name] = _canonical
+
 # Keep canonical names authoritative even if they appeared in a blob above.
 for _canonical in (
     "txt", "md", "html", "xml", "json", "csv", "tsv", "yaml", "ini",
@@ -1022,5 +1050,8 @@ for _canonical in (
     "doc", "xls", "ppt", "ar", "cpio", "lzma", "lzip",
     "ttc", "bdf", "mol", "pdbqt", "fen", "epd", "json5", "hjson", "ubjson",
     "3mf", "gltf", "smil", "usf",
+    "odg", "fodg", "ott", "ots", "otp", "deb", "z", "microdvd",
+    "dae", "amf", "xpm", "psd", "mp2", "au", "mpg", "kdl", "tap", "afm",
+    "igc", "logrotate",
 ):
     EXTENSION_ALIASES[_canonical] = _canonical

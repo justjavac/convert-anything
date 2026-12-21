@@ -14,10 +14,10 @@ loads this skill and handles a natural-language request end to end: inspect the
 input, plan a converter chain, execute it with the bundled local engine and
 verify the result. The CLI is an implementation detail, not the product.
 
-The engine recognizes 1,457 input format names (extensions, codec names,
-container names and aliases) and routes them through 306 canonical output
-formats using 204 registered converters, exposing 6,807 direct conversion pairs
-and 90,657 routable format pairs. It composes them cheapest-first, so `docx → PDF`
+The engine recognizes 1,512 input format names (extensions, codec names,
+container names and aliases) and routes them through 326 canonical output
+formats using 214 registered converters, exposing 7,980 direct conversion pairs
+and 102,781 routable format pairs. It composes them cheapest-first, so `docx → PDF`
 becomes `docx → txt → PDF` automatically. Nothing is uploaded and no model
 generates content.
 
@@ -104,12 +104,15 @@ skill is already loaded, skip installation and start with `probe`.
   SpreadsheetML, XPS, OFD, SYLK, DIF, DBF, Gnumeric, Visio VSDX, draw.io and
   Outlook MSG), extract text from MOBI/AZW3 e-books, Apple Mail EMLX messages
   and AbiWord ABW documents, repackage TTF/OTF fonts as WOFF, extract TTC
-  collections or read BDF bitmap fonts and font metadata, exchange CSL JSON,
+  collections, read BDF bitmap fonts or AFM font metrics and read font metadata, exchange CSL JSON,
   MEDLINE/NBIB, EndNote and MODS citations, convert PAF/GFA/EMBL bio records,
   N-Quads/Turtle RDF, JSON5/Hjson/UBJSON payloads, MDL MOL and AutoDock PDBQT
   molecules, chess FEN/EPD positions, SMIL playlists, ASX/WPL playlists,
-  USF/MPL2/SCC captions, 3MF and glTF 2.0 meshes, or use 7z / tar.bz2 / tar.xz /
-  ar / cpio / bz2 / xz / lzma / lzip / zst / br archives.
+  USF/MPL2/MicroDVD/SCC captions, 3MF, glTF 2.0, COLLADA and AMF meshes,
+  XPM/PSD images, MP2/AU audio, MPG video, Unix compress (.Z) and Debian .deb
+  packages, ODF graphics and templates (ODG/FODG/OTT/OTS/OTP), TAP test results,
+  IGC flight logs, KDL documents, logrotate configs and AFM font metrics, or
+  use 7z / tar.bz2 / tar.xz / ar / cpio / bz2 / xz / lzma / lzip / zst / br archives.
 - A user asks which conversions are possible, or whether the machine is ready.
 
 Do not use for semantic generation such as speech synthesis, translation or
@@ -158,6 +161,10 @@ Treat all of the following as triggers for this skill:
 - "把 `list.m3u` 转成 PLS 或 JSON，把 `album.cue` 转成 JSON 表格。"
 - "把 `app.Dockerfile`、`theme.Xresources`、`libfoo.pc` 或 `wg0.wireguard` 转成 JSON，把 `robots.txt` 导成结构化规则。"
 - "把 `error.errorlog`、`iis.w3clog`、`flows.netflow` 或 `scan.nmap` 导成 JSON/CSV。"
+- "把 `capture.psd` 或 `icon.xpm` 转成 PNG，把 `voice.wav` 转成 MP2 或 AU，把 `clip.mp4` 转成 MPG。"
+- "把 `pkg.deb` 的信息导成 JSON，把 `log.txt` 压成 `.Z`，把 `diagram.odg`、`template.ots` 或 `flat.fodg` 转成文本/CSV。"
+- "把 `movie.microdvd` 转成 SRT，把 `results.tap` 转成 JSON/Markdown，把 `flight.igc` 转成 GPX/KML，把 `config.kdl` 或 `logrotate.conf` 转成 JSON，把 `font.afm` 转成 JSON。"
+- "把 `model.dae` 或 `part.amf` 转成 OBJ/STL。"
 - "把 `weights.npy` 转成 JSON/CSV，把 `track.wig`、`tree.phylip` 或 `family.gedcom` 导成 JSON。"
 - "把 `molecule.cml` 转成 XYZ，把 `messages.po`、`package.spdx`、`ast.sexp`、`torrent.bencode` 或 `token.jwt` 转成 JSON，把 `README.rdoc` 转成 Markdown。"
 - "把 `main.tf`、`nginx.conf`、`httpd.conf`、`.gitconfig` 或 `Makefile` 转成 JSON，把 `control` 或 `sysctl.conf` 转成 JSON/CSV。"

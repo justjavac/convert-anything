@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import bz2
 import gzip
+import io
+import json
 import lzma
 import shutil
 import struct
@@ -285,6 +287,274 @@ def _lzip_decompress(data: bytes) -> bytes:
     return bytes(out)
 
 
+def _lzw_compress(data: bytes, maxbits: int = 16) -> bytes:
+    """Compress bytes into the Unix compress (.Z) LZW format."""
+    if maxbits < 9 or maxbits > 16:
+        raise ConversionFailed("LZW maxbits must be between 9 and 16")
+    out = bytearray(b"\x1f\x9d" + bytes([0x80 | maxbits, 0]))
+    if not data:
+        return bytes(out)
+    max_code = 1 << maxbits
+    clear = 256
+    width = 9
+    maxcode = (1 << width) - 1
+    free = 257
+    bitbuf = 0
+    bitcount = 0
+
+    def emit(code: int, bits: int) -> None:
+        nonlocal bitbuf, bitcount
+        bitbuf |= code << bitcount
+        bitcount += bits
+        while bitcount >= 8:
+            out.append(bitbuf & 0xFF)
+            bitbuf >>= 8
+            bitcount -= 8
+
+    def emit_code(code: int) -> None:
+        nonlocal width, maxcode
+        while free > maxcode and width < maxbits:
+            width += 1
+            maxcode = (1 << width) - 1
+        emit(code, width)
+
+    table: dict[tuple[int, int], int] = {}
+    emit(clear, width)
+    w_code = data[0]
+    for byte in data[1:]:
+        key = (w_code, byte)
+        if key in table:
+            w_code = table[key]
+            continue
+        emit_code(w_code)
+        if free < max_code:
+            table[key] = free
+            free += 1
+        else:
+            emit(clear, width)
+            table.clear()
+            width = 9
+            maxcode = (1 << width) - 1
+            free = 257
+        w_code = byte
+    emit_code(w_code)
+    if bitcount:
+        out.append(bitbuf & 0xFF)
+    return bytes(out)
+
+
+def _lzw_decompress(data: bytes) -> bytes:
+    """Decompress a Unix compress (.Z) LZW stream."""
+    if len(data) < 3 or data[:2] != b"\x1f\x9d":
+        raise ConversionFailed("not a Unix compress (.Z) stream")
+    flags = data[2]
+    maxbits = flags & 0x1F
+    if maxbits < 9 or maxbits > 16:
+        raise ConversionFailed("invalid .Z maxbits")
+    block_mode = bool(flags & 0x80)
+    pos = 4 if block_mode else 3
+    if pos > len(data):
+        raise ConversionFailed("truncated .Z header")
+    max_code = 1 << maxbits
+    clear = 256
+    width = 9
+    maxcode = (1 << width) - 1
+    free = 257 if block_mode else 256
+    bitbuf = 0
+    bitcount = 0
+    table: dict[int, bytes] = {}
+    out = bytearray()
+
+    def read_code() -> int | None:
+        nonlocal bitbuf, bitcount, pos
+        while bitcount < width:
+            if pos >= len(data):
+                return None
+            bitbuf |= data[pos] << bitcount
+            pos += 1
+            bitcount += 8
+        code = bitbuf & ((1 << width) - 1)
+        bitbuf >>= width
+        bitcount -= width
+        return code
+
+    def seq(code: int) -> bytes:
+        return bytes([code]) if code < 256 else table[code]
+
+    prev: int | None = None
+    while True:
+        if free + 1 > maxcode and width < maxbits:
+            width += 1
+            maxcode = (1 << width) - 1
+        code = read_code()
+        if code is None:
+            break
+        if block_mode and code == clear:
+            table.clear()
+            width = 9
+            maxcode = (1 << width) - 1
+            free = 257
+            prev = None
+            continue
+        if prev is None:
+            if code >= 256:
+                raise ConversionFailed("invalid initial LZW code")
+            out.append(code)
+            prev = code
+            continue
+        if code < 256:
+            entry = bytes([code])
+        elif code < free:
+            entry = table[code]
+        elif code == free:
+            entry = seq(prev) + seq(prev)[:1]
+        else:
+            raise ConversionFailed("invalid LZW code")
+        out += entry
+        if free < max_code:
+            table[free] = seq(prev) + entry[:1]
+            free += 1
+        prev = code
+        if len(out) > _MAX_TOTAL_BYTES:
+            raise ConversionFailed(
+                f"Decompressed stream exceeds the "
+                f"{_MAX_TOTAL_BYTES // (1024 * 1024 * 1024)} GiB limit"
+            )
+    return bytes(out)
+
+
+def _parse_deb_control(text: str) -> dict[str, str]:
+    fields: dict[str, str] = {}
+    key = ""
+    for line in text.splitlines():
+        if line[:1] in {" ", "\t"} and key:
+            fields[key] += "\n" + line.strip()
+        elif ":" in line:
+            name, value = line.split(":", 1)
+            key = name.strip()
+            fields[key] = value.strip()
+    return fields
+
+
+def _open_tar_member(name: str, body: bytes) -> tarfile.TarFile:
+    if name.endswith(".zst"):
+        try:
+            import zstandard
+
+            body = zstandard.ZstdDecompressor().decompress(body)
+        except Exception as exc:
+            raise ConversionFailed(f"cannot decompress {name}: {exc}") from exc
+        return tarfile.open(fileobj=io.BytesIO(body), mode="r:")
+    return tarfile.open(fileobj=io.BytesIO(body), mode="r:*")
+
+
+def _deb_info(path: Path) -> dict[str, object]:
+    members = dict(_ar_members(path.read_bytes()))
+    if "debian-binary" not in members:
+        raise ConversionFailed("not a Debian package: missing debian-binary member")
+    control_name = next(
+        (name for name in members if name.startswith("control.tar")), None
+    )
+    data_name = next((name for name in members if name.startswith("data.tar")), None)
+    if control_name is None or data_name is None:
+        raise ConversionFailed("Debian package is missing control.tar or data.tar")
+    control_text = ""
+    control_files: list[str] = []
+    with _open_tar_member(control_name, members[control_name]) as archive:
+        for member in archive.getmembers():
+            control_files.append(member.name)
+            if member.isfile() and member.name.rsplit("/", 1)[-1] == "control":
+                handle = archive.extractfile(member)
+                if handle is not None:
+                    control_text = handle.read().decode("utf-8", errors="replace")
+    data_files: list[dict[str, object]] = []
+    truncated = False
+    with _open_tar_member(data_name, members[data_name]) as archive:
+        for index, member in enumerate(archive.getmembers()):
+            if index >= 10000:
+                truncated = True
+                break
+            data_files.append(
+                {
+                    "name": member.name,
+                    "size": member.size,
+                    "type": "dir" if member.isdir() else "file",
+                }
+            )
+    document: dict[str, object] = {
+        "format": "deb",
+        "package": _parse_deb_control(control_text),
+        "control_members": sorted(control_files),
+        "data_members": data_files,
+        "data_truncated": truncated,
+    }
+    return document
+
+
+def _write_deb_report(target: Path, document: dict[str, object], dst: str) -> None:
+    if dst == "json":
+        target.write_text(
+            json.dumps(document, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+        )
+        return
+    package = document["package"]
+    assert isinstance(package, dict)
+    lines = ["Format: deb"]
+    for key in (
+        "Package", "Version", "Architecture", "Maintainer", "Section",
+        "Priority", "Installed-Size", "Depends", "Description",
+    ):
+        if package.get(key):
+            lines.append(f"{key}: {package[key]}")
+    members = document["data_members"]
+    assert isinstance(members, list)
+    lines.append(f"Data files: {len(members)}")
+    for member in members:
+        assert isinstance(member, dict)
+        lines.append(f"  {member['name']} ({member['size']} bytes)")
+    if dst == "md":
+        lines = ["# Debian package", ""] + [
+            f"- **{line.split(': ', 1)[0]}:** {line.split(': ', 1)[1]}"
+            if ": " in line
+            else f"- {line.strip()}"
+            for line in lines[1:]
+        ]
+    target.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+class DebConverter(Converter):
+    name = "deb-info"
+    sources = frozenset({"deb"})
+    targets = frozenset({"json", "md", "txt"})
+    cost = 5
+    note = "Inspect a Debian package: control fields and member list"
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        _write_deb_report(target, _deb_info(source), ctx.target_ext(target))
+
+
+class FileToZ(Converter):
+    name = "compress-z"
+    sources = frozenset(_SINGLE_FILES)
+    targets = frozenset({"z"})
+    cost = 20
+    note = "Compress a single file with Unix LZW compress (.Z)"
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        target.write_bytes(_lzw_compress(source.read_bytes()))
+
+
+class ZToFile(Converter):
+    name = "uncompress-z"
+    sources = frozenset({"z"})
+    targets = frozenset(_SINGLE_FILES)
+    cost = 20
+    note = "Decompress a Unix compress (.Z) file into its original content"
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        target.write_bytes(_lzw_decompress(source.read_bytes()))
+
+
 class DirectoryToArchive(Converter):
     name = "pack-directory"
     sources = frozenset({"dir"})
@@ -561,5 +831,8 @@ for _converter in (
     LzipToFile(),
     FileToModernCompressed(),
     ModernCompressedToFile(),
+    DebConverter(),
+    FileToZ(),
+    ZToFile(),
 ):
     register(_converter)

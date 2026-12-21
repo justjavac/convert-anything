@@ -1666,6 +1666,336 @@ class SysctlConverter(Converter):
             _write_text(target, _delimited(doc["settings"], "\t" if dst == "tsv" else ","))
 
 
+# -- logrotate -----------------------------------------------------------
+
+_LOG_FLAGS = frozenset(
+    {
+        "missingok", "notifempty", "compress", "delaycompress", "sharedscripts",
+        "copytruncate", "dateext", "nocreate", "nocompress", "nomail",
+        "noolddir", "mailfirst", "maillast", "ifempty", "createolddir",
+        "shred", "noshred", "allowhardlink", "ignoreduplicates", "nocheck",
+        "daily", "weekly", "monthly", "yearly", "hourly",
+    }
+)
+_LOG_INTS = frozenset({"rotate", "maxage", "minage", "start"})
+_LOG_SCRIPTS = frozenset({"prerotate", "postrotate", "firstaction", "lastaction", "preremove"})
+
+
+def _log_split(line: str) -> list[str]:
+    import shlex
+
+    try:
+        return shlex.split(line, posix=True)
+    except ValueError:
+        return line.split()
+
+
+def _log_strip_comment(line: str) -> str:
+    out: list[str] = []
+    quote: str | None = None
+    for char in line:
+        if quote is not None:
+            out.append(char)
+            if char == quote:
+                quote = None
+        elif char in {"'", '"'}:
+            quote = char
+            out.append(char)
+        elif char == "#":
+            break
+        else:
+            out.append(char)
+    return "".join(out).strip()
+
+
+def _log_directive(line: str) -> tuple[str, object]:
+    parts = line.split(None, 1)
+    key = parts[0]
+    value = parts[1].strip() if len(parts) > 1 else ""
+    lowered = key.lower()
+    if lowered in _LOG_FLAGS:
+        return key, True
+    if lowered in _LOG_INTS:
+        try:
+            return key, int(value.split()[0])
+        except (ValueError, IndexError):
+            return key, value
+    if not value:
+        return key, True
+    return key, value
+
+
+def _log_script_body(lines: list[str]) -> str:
+    non_empty = [line for line in lines if line.strip()]
+    if not non_empty:
+        return ""
+    indent = min(len(line) - len(line.lstrip()) for line in non_empty)
+    body = [line[indent:] if len(line) >= indent else line for line in lines]
+    return "\n".join(body).strip("\n")
+
+
+def _parse_logrotate(text: str) -> dict[str, object]:
+    document: dict[str, object] = {"format": "logrotate", "global": {}, "blocks": []}
+    global_directives: dict[str, object] = document["global"]  # type: ignore[assignment]
+    blocks: list[dict[str, object]] = document["blocks"]  # type: ignore[assignment]
+    pending_paths: list[str] = []
+    current: dict[str, object] | None = None
+    in_script = False
+    script_name = ""
+    script_lines: list[str] = []
+    for raw in text.replace("\r\n", "\n").replace("\r", "\n").splitlines():
+        if in_script:
+            if raw.strip().lower() == "endscript":
+                if current is not None:
+                    scripts = current["scripts"]
+                    assert isinstance(scripts, dict)
+                    scripts[script_name] = _log_script_body(script_lines)
+                in_script = False
+                script_name = ""
+                script_lines = []
+            else:
+                script_lines.append(raw)
+            continue
+        line = _log_strip_comment(raw)
+        if not line:
+            continue
+        if current is not None:
+            if line == "}":
+                current = None
+                continue
+            keyword = line.split(None, 1)[0].lower()
+            if keyword in _LOG_SCRIPTS and len(line.split(None, 1)) == 1:
+                in_script = True
+                script_name = line.split(None, 1)[0]
+                script_lines = []
+                continue
+            key, value = _log_directive(line)
+            directives = current["directives"]
+            assert isinstance(directives, dict)
+            directives[key] = value
+            continue
+        if line.endswith("{"):
+            head = line[:-1].strip()
+            paths = pending_paths + (_log_split(head) if head else [])
+            pending_paths = []
+            if not paths:
+                raise ConversionFailed("logrotate block is missing log file paths")
+            current = {"paths": paths, "directives": {}, "scripts": {}}
+            blocks.append(current)
+            continue
+        if "{" in line and line.endswith("}"):
+            head, rest = line.split("{", 1)
+            paths = pending_paths + _log_split(head.strip())
+            pending_paths = []
+            if not paths:
+                raise ConversionFailed("logrotate block is missing log file paths")
+            current = {"paths": paths, "directives": {}, "scripts": {}}
+            blocks.append(current)
+            body = rest.rsplit("}", 1)[0].strip()
+            if body:
+                for piece in body.split(";"):
+                    piece = piece.strip()
+                    if piece:
+                        key, value = _log_directive(piece)
+                        current["directives"][key] = value  # type: ignore[index]
+            current = None
+            continue
+        if line.startswith(("/", '"', "'")):
+            pending_paths.extend(_log_split(line))
+            continue
+        key, value = _log_directive(line)
+        global_directives[key] = value
+    if in_script:
+        raise ConversionFailed("logrotate script directive is missing endscript")
+    if current is not None:
+        raise ConversionFailed("logrotate block is missing closing '}'")
+    if pending_paths:
+        raise ConversionFailed("logrotate path list is missing '{'")
+    if not blocks and not global_directives:
+        raise ConversionFailed("no logrotate directives or blocks found")
+    return document
+
+
+def _logrotate_document(value: object) -> dict[str, object]:
+    if isinstance(value, list):
+        global_value: object = {}
+        blocks_value: object = value
+    elif isinstance(value, dict):
+        if "blocks" in value or "global" in value:
+            global_value = value.get("global", {})
+            blocks_value = value.get("blocks", [])
+        else:
+            global_value = value
+            blocks_value = []
+    else:
+        raise ConversionFailed("logrotate JSON must be an object or a list of blocks")
+    if not isinstance(global_value, dict):
+        raise ConversionFailed("logrotate 'global' must be an object")
+    if not isinstance(blocks_value, list):
+        raise ConversionFailed("logrotate 'blocks' must be a list")
+    blocks: list[dict[str, object]] = []
+    for raw in blocks_value:
+        if not isinstance(raw, dict):
+            raise ConversionFailed("logrotate block must be an object")
+        paths = raw.get("paths")
+        if isinstance(paths, str):
+            paths = _log_split(paths)
+        if not isinstance(paths, list) or not paths:
+            raise ConversionFailed("logrotate block requires a non-empty 'paths' list")
+        directives = raw.get("directives", {})
+        if not isinstance(directives, dict):
+            raise ConversionFailed("logrotate block 'directives' must be an object")
+        scripts = raw.get("scripts", {})
+        if not isinstance(scripts, dict):
+            raise ConversionFailed("logrotate block 'scripts' must be an object")
+        blocks.append(
+            {
+                "paths": [str(path) for path in paths],
+                "directives": {str(key): item for key, item in directives.items()},
+                "scripts": {str(key): str(item) for key, item in scripts.items()},
+            }
+        )
+    return {
+        "format": "logrotate",
+        "global": {str(key): item for key, item in global_value.items()},
+        "blocks": blocks,
+    }
+
+
+def _logrotate_directive_line(key: str, value: object) -> str:
+    if value is True or value is None:
+        return key
+    if value is False:
+        return f"no{key}" if not key.startswith("no") else key[2:]
+    if isinstance(value, list):
+        return f"{key} {' '.join(str(item) for item in value)}"
+    if isinstance(value, dict):
+        return f"{key} {json.dumps(value, ensure_ascii=False)}"
+    return f"{key} {value}"
+
+
+def _logrotate_path(path: str) -> str:
+    if any(char.isspace() for char in path) and not path.startswith(('"', "'")):
+        return json.dumps(path)
+    return path
+
+
+def _write_logrotate(document: dict[str, object]) -> str:
+    global_directives = document.get("global", {})
+    blocks = document.get("blocks", [])
+    if not isinstance(global_directives, dict) or not isinstance(blocks, list):
+        raise ConversionFailed("invalid logrotate document")
+    if not global_directives and not blocks:
+        raise ConversionFailed("no logrotate directives to write")
+    lines: list[str] = []
+    for key, value in global_directives.items():
+        lines.append(_logrotate_directive_line(str(key), value))
+    if global_directives and blocks:
+        lines.append("")
+    for block in blocks:
+        if not isinstance(block, dict):
+            raise ConversionFailed("logrotate block must be an object")
+        paths = block.get("paths", [])
+        if not isinstance(paths, list) or not paths:
+            raise ConversionFailed("logrotate block requires paths")
+        lines.append(" ".join(_logrotate_path(str(path)) for path in paths) + " {")
+        directives = block.get("directives", {})
+        if isinstance(directives, dict):
+            for key, value in directives.items():
+                lines.append("    " + _logrotate_directive_line(str(key), value))
+        scripts = block.get("scripts", {})
+        if isinstance(scripts, dict):
+            for name, body in scripts.items():
+                lines.append(f"    {name}")
+                for script_line in str(body).splitlines():
+                    lines.append("        " + script_line)
+                lines.append("    endscript")
+        lines.append("}")
+        lines.append("")
+    while lines and lines[-1] == "":
+        lines.pop()
+    return "\n".join(lines) + "\n"
+
+
+def _logrotate_rows(document: dict[str, object]) -> list[dict[str, object]]:
+    blocks = document.get("blocks", [])
+    if not isinstance(blocks, list) or not blocks:
+        raise ConversionFailed("logrotate config has no path blocks to export as CSV/TSV")
+    rows: list[dict[str, object]] = []
+    for block in blocks:
+        if not isinstance(block, dict):
+            continue
+        rows.append(
+            {
+                "paths": json.dumps(block.get("paths", []), ensure_ascii=False),
+                "directives": json.dumps(block.get("directives", {}), ensure_ascii=False),
+                "scripts": json.dumps(block.get("scripts", {}), ensure_ascii=False),
+            }
+        )
+    return rows
+
+
+def _logrotate_from_rows(rows: list[dict[str, str]]) -> dict[str, object]:
+    blocks: list[dict[str, object]] = []
+    for row in rows:
+        paths_text = (row.get("paths") or "").strip()
+        directives_text = (row.get("directives") or "").strip() or "{}"
+        scripts_text = (row.get("scripts") or "").strip() or "{}"
+        try:
+            paths = json.loads(paths_text)
+            directives = json.loads(directives_text)
+            scripts = json.loads(scripts_text)
+        except json.JSONDecodeError as exc:
+            raise ConversionFailed("logrotate CSV columns must contain JSON") from exc
+        if not isinstance(paths, list) or not paths:
+            raise ConversionFailed("logrotate CSV row requires a non-empty paths list")
+        if not isinstance(directives, dict) or not isinstance(scripts, dict):
+            raise ConversionFailed("logrotate CSV directives/scripts must be JSON objects")
+        blocks.append(
+            {
+                "paths": [str(path) for path in paths],
+                "directives": {str(key): item for key, item in directives.items()},
+                "scripts": {str(key): str(item) for key, item in scripts.items()},
+            }
+        )
+    if not blocks:
+        raise ConversionFailed("logrotate CSV/TSV has no block rows")
+    return {"format": "logrotate", "global": {}, "blocks": blocks}
+
+
+class LogrotateConverter(Converter):
+    name = "logrotate-convert"
+    sources = frozenset({"logrotate", "json", "csv", "tsv"})
+    targets = frozenset({"logrotate", "json", "csv", "tsv"})
+    cost = 3
+    note = "Convert logrotate configuration files (global directives, path blocks and scripts) to/from JSON, CSV and TSV"
+    pairs = frozenset(
+        (source, target)
+        for source in ("logrotate", "json", "csv", "tsv")
+        for target in ("logrotate", "json", "csv", "tsv")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "logrotate":
+            document = _parse_logrotate(_read_text(source))
+        elif src == "json":
+            try:
+                document = _logrotate_document(json.loads(_read_text(source)))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            rows = _from_delimited(_read_text(source), "\t" if src == "tsv" else ",")
+            document = _logrotate_from_rows(rows)
+        if dst == "logrotate":
+            _write_text(target, _write_logrotate(document))
+        elif dst == "json":
+            _write_text(target, json.dumps(document, ensure_ascii=False, indent=2) + "\n")
+        else:
+            _write_text(target, _delimited(_logrotate_rows(document), "\t" if dst == "tsv" else ","))
+
+
 for _converter in (
     HclConverter(),
     NginxConverter(),
@@ -1676,5 +2006,6 @@ for _converter in (
     NetrcConverter(),
     ResolvConverter(),
     SysctlConverter(),
+    LogrotateConverter(),
 ):
     register(_converter)

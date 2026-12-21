@@ -27,6 +27,8 @@ _AUDIO_CODEC = {
     "wv": "wavpack",
     "mka": "flac",
     "tta": "tta",
+    "mp2": "mp2",
+    "au": "pcm_s16be",
 }
 
 _AUDIO_CONTAINER = {
@@ -38,6 +40,8 @@ _AUDIO_CONTAINER = {
     "wv": "wv",
     "mka": "matroska",
     "tta": "tta",
+    "mp2": "mp2",
+    "au": "au",
 }
 
 _VIDEO_CODEC = {
@@ -56,6 +60,7 @@ _VIDEO_CODEC = {
     "m2ts": ("libx264", "aac"),
     "asf": ("wmv2", "wmav2"),
     "f4v": ("libx264", "aac"),
+    "mpg": ("mpeg2video", "mp2"),
 }
 
 _VIDEO_CONTAINER = {
@@ -67,6 +72,7 @@ _VIDEO_CONTAINER = {
     "m2ts": "mpegts",
     "asf": "asf",
     "f4v": "f4v",
+    "mpg": "mpeg",
 }
 
 _FASTSTART = frozenset({"mp4", "mov", "m4v"})
@@ -92,7 +98,7 @@ def _ffmpeg(args: list[str]) -> None:
 def _audio_args(target: str, ctx: ConvertContext) -> list[str]:
     codec = ctx.options.get("codec") or _AUDIO_CODEC.get(target, "libmp3lame")
     args = ["-vn", "-c:a", codec]
-    if ctx.options.get("bitrate") and target not in {"wav", "flac", "aiff", "caf", "wv"}:
+    if ctx.options.get("bitrate") and target not in {"wav", "flac", "aiff", "caf", "wv", "au"}:
         args += ["-b:a", ctx.options["bitrate"]]
     if target == "amr":
         args += ["-ar", ctx.options.get("sample_rate", "8000"), "-ac", ctx.options.get("channels", "1")]

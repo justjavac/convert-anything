@@ -479,6 +479,201 @@ class BdfConverter(Converter):
         target.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
+def _parse_afm(text: str) -> dict[str, object]:
+    lines = text.splitlines()
+    if not lines or not lines[0].strip().upper().startswith("STARTFONTMETRICS"):
+        raise ConversionFailed("not an AFM font metrics file")
+    document: dict[str, object] = {
+        "format": "afm",
+        "version": lines[0].strip().split(None, 1)[1] if len(lines[0].split(None, 1)) > 1 else "",
+        "font_name": "",
+        "full_name": "",
+        "family_name": "",
+        "weight": "",
+        "italic_angle": None,
+        "font_bbox": [],
+        "version_note": "",
+        "encoding_scheme": "",
+        "cap_height": None,
+        "x_height": None,
+        "ascender": None,
+        "descender": None,
+        "chars": [],
+        "kern_pairs": [],
+    }
+    chars: list[dict[str, object]] = document["chars"]  # type: ignore[assignment]
+    kern_pairs: list[dict[str, object]] = document["kern_pairs"]  # type: ignore[assignment]
+    header_keys = {
+        "FontName": "font_name",
+        "FullName": "full_name",
+        "FamilyName": "family_name",
+        "Weight": "weight",
+        "Version": "version_note",
+        "EncodingScheme": "encoding_scheme",
+    }
+    numeric_keys = {
+        "ItalicAngle": "italic_angle",
+        "CapHeight": "cap_height",
+        "XHeight": "x_height",
+        "Ascender": "ascender",
+        "Descender": "descender",
+    }
+    in_char_metrics = False
+    for raw in lines[1:]:
+        line = raw.strip()
+        if not line:
+            continue
+        if line.upper().startswith("STARTCHARMETRICS"):
+            in_char_metrics = True
+            continue
+        if line.upper().startswith("ENDCHARMETRICS"):
+            in_char_metrics = False
+            continue
+        if line.upper().startswith("ENDFONTMETRICS"):
+            break
+        if in_char_metrics:
+            fields: dict[str, str] = {}
+            tokens = [token.strip() for token in line.split(";") if token.strip()]
+            for token in tokens:
+                parts = token.split(None, 1)
+                if len(parts) == 2:
+                    fields[parts[0].upper()] = parts[1].strip()
+            if "C" not in fields and "N" not in fields:
+                continue
+            try:
+                code = int(fields.get("C", "-1").split()[0])
+            except (ValueError, IndexError):
+                code = -1
+            try:
+                width = float(fields.get("WX", fields.get("W0X", "0")).split()[0])
+            except (ValueError, IndexError):
+                width = 0.0
+            bbox: list[float] = []
+            if "B" in fields:
+                try:
+                    bbox = [float(part) for part in fields["B"].split()[:4]]
+                except ValueError:
+                    bbox = []
+            entry: dict[str, object] = {
+                "code": code,
+                "name": fields.get("N", ""),
+                "width": int(width) if width == int(width) else width,
+            }
+            if bbox:
+                entry["bbox"] = bbox
+            if "L" in fields:
+                entry["ligatures"] = fields["L"].split()
+            chars.append(entry)
+            continue
+        if line.upper().startswith("KPX "):
+            parts = line.split()
+            if len(parts) >= 4:
+                try:
+                    kern_pairs.append(
+                        {"left": parts[1], "right": parts[2], "x": float(parts[3])}
+                    )
+                except ValueError:
+                    continue
+            continue
+        parts = line.split(None, 1)
+        key = parts[0]
+        value = parts[1].strip() if len(parts) > 1 else ""
+        if key in header_keys:
+            document[header_keys[key]] = value
+        elif key in numeric_keys:
+            try:
+                document[numeric_keys[key]] = float(value)
+            except ValueError:
+                pass
+        elif key == "FontBBox":
+            try:
+                document["font_bbox"] = [float(part) for part in value.split()[:4]]
+            except ValueError:
+                pass
+        elif key == "Characters":
+            try:
+                document["char_count"] = int(value.split()[0])
+            except (ValueError, IndexError):
+                pass
+    if not chars:
+        raise ConversionFailed("AFM font metrics contain no character metrics")
+    document.setdefault("char_count", len(chars))
+    return document
+
+
+def _write_afm_report(
+    target: Path, document: dict[str, object], dst: str, fallback_name: str
+) -> None:
+    if dst == "json":
+        target.write_text(
+            json.dumps(document, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        return
+    lines = [f"Format: AFM metrics (version {document.get('version', '')})"]
+    for label, key in (
+        ("Font name", "font_name"),
+        ("Full name", "full_name"),
+        ("Family", "family_name"),
+        ("Weight", "weight"),
+        ("Italic angle", "italic_angle"),
+        ("Font bbox", "font_bbox"),
+        ("Version note", "version_note"),
+        ("Encoding scheme", "encoding_scheme"),
+        ("Cap height", "cap_height"),
+        ("X height", "x_height"),
+        ("Ascender", "ascender"),
+        ("Descender", "descender"),
+        ("Characters", "char_count"),
+    ):
+        value = document.get(key)
+        if value in (None, "", []):
+            continue
+        if isinstance(value, list):
+            value = ", ".join(str(item) for item in value)
+        lines.append(f"{label}: {value}")
+    chars = document.get("chars", [])
+    assert isinstance(chars, list)
+    lines.append(f"Glyph metrics: {len(chars)}")
+    kern_pairs = document.get("kern_pairs", [])
+    if isinstance(kern_pairs, list) and kern_pairs:
+        lines.append(f"Kerning pairs: {len(kern_pairs)}")
+    if dst == "md":
+        title = document.get("full_name") or document.get("font_name") or fallback_name
+        md = [f"# {title}", ""] + [
+            f"- **{line.split(': ', 1)[0]}:** {line.split(': ', 1)[1]}"
+            for line in lines
+            if ": " in line
+        ]
+        md += [
+            "",
+            "| Code | Name | Width | BBox |",
+            "| --- | --- | --- | --- |",
+        ]
+        for entry in chars[:512]:
+            bbox = entry.get("bbox", [])
+            bbox_text = " ".join(str(value) for value in bbox) if isinstance(bbox, list) else ""
+            md.append(
+                f"| {entry.get('code')} | {entry.get('name')} | {entry.get('width')} | {bbox_text} |"
+            )
+        target.write_text("\n".join(md) + "\n", encoding="utf-8")
+        return
+    target.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+class AfmConverter(Converter):
+    name = "afm-convert"
+    sources = frozenset({"afm"})
+    targets = frozenset({"json", "txt", "md"})
+    cost = 4
+    note = "Extract Adobe Font Metrics (AFM) metadata, glyph widths and kerning pairs as JSON, text or Markdown"
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        document = _parse_afm(source.read_text(encoding="utf-8-sig", errors="replace"))
+        _write_afm_report(target, document, ctx.target_ext(target), source.name)
+
+
 register(FontConverter())
 register(TtcConverter())
 register(BdfConverter())
+register(AfmConverter())
