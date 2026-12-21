@@ -688,6 +688,125 @@ class ZipPackageConverter(Converter):
         _write_package_report(target, _package_info(source, fmt), fmt)
 
 
+def _iso_info(path: Path) -> dict[str, object]:
+    """Read the ISO 9660 Primary Volume Descriptor at sector 16."""
+    try:
+        with open(path, "rb") as handle:
+            handle.seek(32768)
+            pvd = handle.read(2048)
+    except OSError as exc:
+        raise ConversionFailed(f"cannot read ISO image: {exc}") from exc
+    if len(pvd) < 2048 or pvd[1:6] != b"CD001":
+        raise ConversionFailed("not an ISO 9660 image (no primary volume descriptor)")
+    def _text(offset: int, size: int) -> str:
+        return pvd[offset : offset + size].decode("ascii", errors="replace").strip(" \x00")
+    def _both(offset: int) -> int:
+        return int.from_bytes(pvd[offset : offset + 4], "little") or int.from_bytes(
+            pvd[offset + 4 : offset + 8], "big"
+        )
+    return {
+        "format": "iso",
+        "system_identifier": _text(8, 32),
+        "volume_identifier": _text(40, 32),
+        "volume_space_size": _both(80),
+        "volume_set_size": int.from_bytes(pvd[120:122], "little"),
+        "volume_sequence_number": int.from_bytes(pvd[124:126], "little"),
+        "logical_block_size": int.from_bytes(pvd[128:130], "little"),
+        "volume_set_identifier": _text(190, 128),
+        "publisher": _text(318, 128),
+        "data_preparer": _text(446, 128),
+        "application": _text(574, 128),
+        "creation_date": _text(813, 17),
+        "modification_date": _text(830, 17),
+    }
+
+
+def _egg_info(path: Path) -> dict[str, object]:
+    """Extract metadata from a Python Egg (ZIP with an EGG-INFO directory)."""
+    try:
+        with zipfile.ZipFile(path) as archive:
+            infos = archive.infolist()
+            names = {info.filename for info in infos}
+            lowered = {name.lower().replace("\\", "/"): name for name in names}
+            entries = [
+                {"name": info.filename, "size": info.file_size, "compressed_size": info.compress_size}
+                for info in infos[:10000]
+            ]
+            document: dict[str, object] = {
+                "format": "egg",
+                "entry_count": len(entries),
+                "total_size": sum(info.file_size for info in infos),
+                "entries": entries,
+            }
+            pkg = next(
+                (
+                    name
+                    for key, name in lowered.items()
+                    if key.endswith("egg-info/pkg-info")
+                ),
+                None,
+            )
+            if pkg:
+                document["metadata"] = _manifest_fields(
+                    archive.read(pkg)[:262144].decode("utf-8", errors="replace")
+                )
+            for label, suffix in (
+                ("requires", "requires.txt"),
+                ("sources", "sources.txt"),
+                ("top_level", "top_level.txt"),
+            ):
+                member = next(
+                    (name for key, name in lowered.items() if key.endswith("egg-info/" + suffix)),
+                    None,
+                )
+                if member:
+                    document[label] = [
+                        line.strip()
+                        for line in archive.read(member)[:262144].decode("utf-8", errors="replace").splitlines()
+                        if line.strip()
+                    ][:1000]
+            return document
+    except (OSError, zipfile.BadZipFile, RuntimeError) as exc:
+        raise ConversionFailed(f"cannot read egg package: {exc}") from exc
+
+
+class IsoConverter(Converter):
+    name = "iso-info"
+    sources = frozenset({"iso"})
+    targets = frozenset({"json", "md", "txt"})
+    cost = 5
+    note = "Inspect ISO 9660 images: primary volume descriptor metadata"
+    pairs = frozenset(("iso", target) for target in ("json", "md", "txt"))
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        document = _iso_info(source)
+        dst = ctx.target_ext(target)
+        if dst == "json":
+            target.write_text(
+                json.dumps(document, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+            )
+            return
+        lines = ["Format: ISO 9660"]
+        for key, value in document.items():
+            if key != "format":
+                lines.append(f"{key}: {value}")
+        if dst == "md":
+            lines = ["# ISO 9660 image", ""] + [f"- {line}" for line in lines[1:]]
+        target.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+class EggConverter(Converter):
+    name = "egg-info"
+    sources = frozenset({"egg"})
+    targets = frozenset({"json", "md", "txt"})
+    cost = 5
+    note = "Inspect Python Eggs: member list, PKG-INFO metadata, requirements and sources"
+    pairs = frozenset(("egg", target) for target in ("json", "md", "txt"))
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        _write_package_report(target, _egg_info(source), "egg")
+
+
 class FileToZ(Converter):
     name = "compress-z"
     sources = frozenset(_SINGLE_FILES)
@@ -990,5 +1109,7 @@ for _converter in (
     FileToZ(),
     ZToFile(),
     ZipPackageConverter(),
+    IsoConverter(),
+    EggConverter(),
 ):
     register(_converter)

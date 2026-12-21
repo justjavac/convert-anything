@@ -1778,6 +1778,130 @@ class PqrConverter(Converter):
             _write_text(target, _delimited(_pqr_rows(document), "\t" if dst == "tsv" else ","))
 
 
+# -- Gaussian input (GJF) --------------------------------------------------
+
+def _is_int_token(token: str) -> bool:
+    try:
+        int(float(token))
+        return True
+    except ValueError:
+        return False
+
+
+def _parse_gjf(text: str) -> dict[str, object]:
+    """Parse a Gaussian input file: route section, title, charge/multiplicity and atoms."""
+    lines = text.splitlines()
+    document: dict[str, object] = {
+        "format": "gjf", "route": [], "title": "", "charge": 0, "multiplicity": 1, "atoms": [],
+    }
+    index = 0
+    # Skip leading blank lines.
+    while index < len(lines) and not lines[index].strip():
+        index += 1
+    # Route section starts with # and may span continuation lines until blank.
+    if index < len(lines) and lines[index].lstrip().startswith("#"):
+        while index < len(lines) and lines[index].strip():
+            # A charge/multiplicity line ends the route section even if the
+            # author omitted the customary blank separator line.
+            fields = lines[index].split()
+            if len(fields) <= 2 and all(_is_int_token(token) for token in fields):
+                break
+            document["route"].append(lines[index].strip())  # type: ignore[union-attr]
+            index += 1
+        while index < len(lines) and not lines[index].strip():
+            index += 1
+    if index < len(lines):
+        document["title"] = lines[index].strip()
+        index += 1
+    if index < len(lines):
+        parts = lines[index].split()
+        if parts:
+            try:
+                document["charge"] = int(float(parts[0]))
+                if len(parts) > 1:
+                    document["multiplicity"] = int(float(parts[1]))
+            except ValueError:
+                pass
+        index += 1
+    atoms: list[dict[str, object]] = []
+    for line in lines[index:]:
+        parts = line.split()
+        if len(parts) < 4:
+            continue
+        try:
+            x, y, z = float(parts[1]), float(parts[2]), float(parts[3])
+        except ValueError:
+            continue
+        atoms.append({"element": parts[0], "x": x, "y": y, "z": z})
+    document["atoms"] = atoms
+    return document
+
+
+def _write_gjf(document: dict[str, object]) -> str:
+    lines: list[str] = []
+    route = document.get("route", [])
+    assert isinstance(route, list)
+    if route:
+        lines.append(route[0] if str(route[0]).lstrip().startswith("#") else "# " + str(route[0]))
+        lines.extend(str(item) for item in route[1:])
+        lines.append("")
+    lines.append(str(document.get("title", "")))
+    lines.append(f"{document.get('charge', 0)} {document.get('multiplicity', 1)}")
+    atoms = document.get("atoms", [])
+    assert isinstance(atoms, list)
+    for atom in atoms:
+        assert isinstance(atom, dict)
+        lines.append(
+            f"{atom.get('element','')} {atom.get('x',0):.6f} {atom.get('y',0):.6f} {atom.get('z',0):.6f}"
+        )
+    return "\n".join(lines) + "\n"
+
+
+class GjfConverter(Converter):
+    name = "gjf-convert"
+    sources = frozenset({"gjf", "json", "xyz"})
+    targets = frozenset({"gjf", "json", "xyz", "txt"})
+    cost = 3
+    note = "Convert Gaussian GJF inputs to/from JSON and XYZ coordinates"
+    pairs = frozenset(
+        (source, target)
+        for source in ("gjf", "json", "xyz")
+        for target in ("gjf", "json", "xyz", "txt")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "gjf":
+            document = _parse_gjf(_read_text(source))
+        elif src == "json":
+            try:
+                document = json.loads(_read_text(source))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            molecules = _parse_xyz(_read_text(source))
+            first = molecules[0] if molecules else {"title": "", "atoms": []}
+            atoms = first.get("atoms", [])
+            assert isinstance(atoms, list)
+            document = {
+                "format": "gjf", "route": [], "title": first.get("title", ""),
+                "charge": 0, "multiplicity": 1, "atoms": atoms,
+            }
+        if dst == "gjf":
+            _write_text(target, _write_gjf(document))
+        elif dst == "xyz":
+            atoms = document.get("atoms", [])
+            assert isinstance(atoms, list)
+            _write_text(target, _write_xyz([{"title": document.get("title", ""), "atoms": atoms}]))
+        elif dst == "json":
+            _write_text(target, json.dumps(document, ensure_ascii=False, indent=2) + "\n")
+        else:
+            atoms = document.get("atoms", [])
+            assert isinstance(atoms, list)
+            _write_text(target, "\n".join(f"{a.get('element','')} {a.get('x',0)} {a.get('y',0)} {a.get('z',0)}" for a in atoms if isinstance(a, dict)) + "\n")
+
+
 register(GroConverter())
 register(PqrConverter())
 register(SdfConverter())
@@ -1786,3 +1910,4 @@ register(Mol2Converter())
 register(CmlConverter())
 register(SmilesConverter())
 register(PdbqtConverter())
+register(GjfConverter())

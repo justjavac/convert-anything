@@ -1540,8 +1540,117 @@ class CucumberConverter(Converter):
             raise ConversionFailed(f"unsupported target format: {dst}")
 
 
+# -- XML test reports: TestNG and NUnit ------------------------------------
+
+def _xml_test_rows(root: "ET.Element", kind: str) -> list[dict[str, object]]:
+    """Flatten test cases from a TestNG or NUnit XML report."""
+    rows: list[dict[str, object]] = []
+    if kind == "testng":
+        for case in root.iter():
+            if _local_xml(case.tag) != "test-method":
+                continue
+            rows.append({
+                "suite": case.attrib.get("name", ""),
+                "name": case.attrib.get("name", ""),
+                "status": case.attrib.get("status", ""),
+                "duration_ms": case.attrib.get("duration-ms", ""),
+                "class": case.attrib.get("class", ""),
+                "message": _first_child_text(case, "exception"),
+            })
+    else:  # nunit
+        for case in root.iter():
+            if _local_xml(case.tag) not in {"test-case", "testcase"}:
+                continue
+            rows.append({
+                "suite": case.attrib.get("classname", case.attrib.get("className", "")),
+                "name": case.attrib.get("name", ""),
+                "status": case.attrib.get("result", case.attrib.get("status", "")),
+                "duration_ms": _numeric(case.attrib.get("duration", case.attrib.get("time", ""))),
+                "class": case.attrib.get("classname", case.attrib.get("className", "")),
+                "message": _first_child_text(case, "message"),
+            })
+    return rows
+
+
+def _local_xml(tag: str) -> str:
+    return tag.rsplit("}", 1)[-1]
+
+
+def _first_child_text(node: "ET.Element", local: str) -> str:
+    for child in node.iter():
+        if _local_xml(child.tag) == local:
+            return "".join(child.itertext()).strip()[:500]
+    return ""
+
+
+def _numeric(value: str) -> str:
+    try:
+        return str(round(float(value.replace(",", "")) * 1000))
+    except (ValueError, TypeError):
+        return value
+
+
+def _xml_test_summary(kind: str, rows: list[dict[str, object]]) -> dict[str, object]:
+    totals: dict[str, int] = {}
+    for row in rows:
+        status = str(row.get("status", "")).lower() or "unknown"
+        totals[status] = totals.get(status, 0) + 1
+    return {
+        "format": kind,
+        "total": len(rows),
+        "counts": totals,
+        "cases": rows,
+    }
+
+
+def _write_xml_test_report(document: dict[str, object], dst: str) -> str:
+    cases = document.get("cases", [])
+    assert isinstance(cases, list)
+    if dst == "json":
+        return json.dumps(document, ensure_ascii=False, indent=2) + "\n"
+    if dst in {"csv", "tsv"}:
+        return _delimited(cases, "\t" if dst == "tsv" else ",")
+    lines = [f"Format: {document['format']}", f"Total: {document['total']}"]
+    counts = document.get("counts", {})
+    assert isinstance(counts, dict)
+    for status, count in counts.items():
+        lines.append(f"{status}: {count}")
+    lines.append("Cases:")
+    for row in cases[:500]:
+        assert isinstance(row, dict)
+        lines.append(f"  [{row.get('status', '')}] {row.get('name', '')} ({row.get('duration_ms', '')} ms)")
+    if dst == "md":
+        lines = [f"# {str(document['format']).upper()} report", ""] + [
+            f"- **{line.strip()}**" if line.startswith("  ") else f"- {line}" for line in lines[1:]
+        ]
+    return "\n".join(lines) + "\n"
+
+
+class XmlTestReportConverter(Converter):
+    name = "xml-test-report"
+    sources = frozenset({"testng", "nunit"})
+    targets = frozenset({"json", "csv", "tsv", "md", "txt"})
+    cost = 4
+    note = "Convert TestNG and NUnit XML test reports to JSON, CSV, TSV and Markdown"
+    pairs = frozenset(
+        (source, target)
+        for source in ("testng", "nunit")
+        for target in ("json", "csv", "tsv", "md", "txt")
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        from xml.etree import ElementTree as ET
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        try:
+            root = ET.parse(source).getroot()
+        except ET.ParseError as exc:
+            raise ConversionFailed(f"invalid XML: {exc}") from exc
+        document = _xml_test_summary(src, _xml_test_rows(root, src))
+        _write_text(target, _write_xml_test_report(document, dst))
+
+
 for _converter in (
     DockerfileConverter(), PkgConfigConverter(), PoConverter(), SpdxConverter(), TapConverter(),
-    SarifConverter(), CucumberConverter(),
+    SarifConverter(), CucumberConverter(), XmlTestReportConverter(),
 ):
     register(_converter)

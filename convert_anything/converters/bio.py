@@ -2862,6 +2862,152 @@ class EmblConverter(Converter):
         _emit(rows, dst, target)
 
 
+# -- bedGraph and MAF ------------------------------------------------------
+
+def _parse_bedgraph(text: str) -> list[dict[str, object]]:
+    rows: list[dict[str, object]] = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith(("track", "browser", "#")):
+            continue
+        parts = line.split()
+        if len(parts) < 4:
+            continue
+        try:
+            start, end = int(parts[1]), int(parts[2])
+            value = float(parts[3])
+        except ValueError as exc:
+            raise ConversionFailed(f"invalid bedGraph record: {line}") from exc
+        rows.append({"chrom": parts[0], "start": start, "end": end, "value": value})
+    return rows
+
+
+def _write_bedgraph(rows: list[dict[str, object]]) -> str:
+    lines = ["track type=bedGraph"]
+    for row in rows:
+        lines.append(f"{row.get('chrom', '')} {row.get('start', 0)} {row.get('end', 0)} {row.get('value', 0)}")
+    return "\n".join(lines) + "\n"
+
+
+class BedgraphConverter(Converter):
+    name = "bedgraph-convert"
+    sources = frozenset({"bedgraph", "json", "csv", "tsv"})
+    targets = frozenset({"bedgraph", "json", "csv", "tsv"})
+    cost = 3
+    note = "Convert bedGraph signal tracks to/from JSON, CSV and TSV"
+    pairs = frozenset(
+        (source, target)
+        for source in ("bedgraph", "json", "csv", "tsv")
+        for target in ("bedgraph", "json", "csv", "tsv")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "bedgraph":
+            rows = _parse_bedgraph(_read_text(source))
+        elif src == "json":
+            rows = _as_rows(json.loads(_read_text(source)))
+        else:
+            rows = _from_delimited(_read_text(source), "\t" if src == "tsv" else ",")
+        if dst == "bedgraph":
+            _write_text(target, _write_bedgraph(rows))
+        else:
+            _emit(rows, dst, target)
+
+
+def _parse_maf(text: str) -> list[dict[str, object]]:
+    """Parse a Multiple Alignment Format document into alignment blocks."""
+    blocks: list[dict[str, object]] = []
+    current: dict[str, object] | None = None
+    for raw in text.splitlines():
+        line = raw.strip()
+        if line.startswith("##maf") or line.startswith("#"):
+            continue
+        if not line:
+            continue
+        if line == "a" or line.startswith("a "):
+            if current is not None:
+                blocks.append(current)
+            current = {"params": line[1:].strip(), "sequences": []}
+        elif line.startswith("s ") and current is not None:
+            fields = line.split()
+            if len(fields) >= 6:
+                seqs = current.get("sequences")
+                assert isinstance(seqs, list)
+                seqs.append({
+                    "name": fields[1],
+                    "start": int(fields[2]) if fields[2].lstrip("-").isdigit() else fields[2],
+                    "size": fields[3],
+                    "strand": fields[4],
+                    "aligned_size": fields[5],
+                    "text": fields[6] if len(fields) > 6 else "",
+                })
+    if current is not None:
+        blocks.append(current)
+    return blocks
+
+
+def _write_maf(blocks: list[dict[str, object]]) -> str:
+    lines = ["##maf version=1"]
+    for block in blocks:
+        params = str(block.get("params", ""))
+        lines.append("a " + params if params else "a")
+        seqs = block.get("sequences", [])
+        assert isinstance(seqs, list)
+        for seq in seqs:
+            assert isinstance(seq, dict)
+            lines.append(
+                f"s {seq.get('name','')} {seq.get('start',0)} {seq.get('size',0)} "
+                f"{seq.get('strand','+')} {seq.get('aligned_size',0)} {seq.get('text','')}"
+            )
+        lines.append("")
+    return "\n".join(lines) + "\n"
+
+
+class MafConverter(Converter):
+    name = "maf-convert"
+    sources = frozenset({"maf", "json"})
+    targets = frozenset({"maf", "json", "txt", "md"})
+    cost = 3
+    note = "Convert MAF multiple-alignment blocks to/from JSON and Markdown"
+    pairs = frozenset(
+        (source, target)
+        for source in ("maf", "json")
+        for target in ("maf", "json", "txt", "md")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "maf":
+            blocks = _parse_maf(_read_text(source))
+        else:
+            try:
+                value = json.loads(_read_text(source))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+            blocks = value if isinstance(value, list) else [value]
+        document = {"format": "maf", "blocks": blocks}
+        if dst == "maf":
+            _write_text(target, _write_maf(blocks))
+        elif dst == "json":
+            _write_text(target, json.dumps(document, ensure_ascii=False, indent=2) + "\n")
+        else:
+            lines = [f"MAF alignments: {len(blocks)} blocks", ""]
+            for index, block in enumerate(blocks, 1):
+                seqs = block.get("sequences", [])
+                assert isinstance(seqs, list)
+                lines.append(f"## Block {index}")
+                for seq in seqs:
+                    assert isinstance(seq, dict)
+                    lines.append(f"  {seq.get('name','')}: {seq.get('text','')}")
+                lines.append("")
+            if dst == "md":
+                lines = ["# MAF alignments", ""] + lines[2:]
+            _write_text(target, "\n".join(lines) + "\n")
+
+
 for _converter in (
     FastaConverter(),
     FastqConverter(),
@@ -2881,5 +3027,7 @@ for _converter in (
     PafConverter(),
     GfaConverter(),
     EmblConverter(),
+    BedgraphConverter(),
+    MafConverter(),
 ):
     register(_converter)

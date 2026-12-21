@@ -2222,6 +2222,150 @@ class DnsmasqConverter(Converter):
             _write_text(target, _delimited(_dnsmasq_rows(document), "\t" if dst == "tsv" else ","))
 
 
+# -- sudoers and squid ----------------------------------------------------
+
+def _parse_sudoers(text: str) -> dict[str, object]:
+    entries: list[dict[str, str]] = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("Defaults"):
+            entries.append({"kind": "defaults", "user": "", "host": "", "runas": "", "tag": "", "command": line})
+            continue
+        if line.startswith("Cmnd_Alias") or line.startswith("User_Alias") or line.startswith("Runas_Alias") or line.startswith("Host_Alias"):
+            entries.append({"kind": "alias", "user": "", "host": "", "runas": "", "tag": "", "command": line})
+            continue
+        # user host=(runas) [TAG:] command
+        match = re.match(r"^(\S+)\s+(\S+)\s*=\s*(\([^)]*\))?\s*(.*)$", line)
+        if match:
+            entries.append({
+                "kind": "rule",
+                "user": match.group(1),
+                "host": match.group(2),
+                "runas": match.group(3) or "",
+                "tag": "",
+                "command": match.group(4),
+            })
+        else:
+            entries.append({"kind": "raw", "user": "", "host": "", "runas": "", "tag": "", "command": line})
+    if not entries:
+        raise ConversionFailed("no sudoers rules found")
+    return {"format": "sudoers", "entries": entries}
+
+
+def _parse_squid(text: str) -> dict[str, object]:
+    entries: list[dict[str, str]] = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split(None, 1)
+        entries.append({"directive": parts[0], "value": parts[1] if len(parts) > 1 else ""})
+    if not entries:
+        raise ConversionFailed("no squid directives found")
+    return {"format": "squid", "entries": entries}
+
+
+def _write_sudoers(document: dict[str, object]) -> str:
+    entries = document.get("entries", [])
+    assert isinstance(entries, list)
+    lines: list[str] = []
+    for entry in entries:
+        assert isinstance(entry, dict)
+        if entry.get("kind") in {"defaults", "alias", "raw"} or not entry.get("user"):
+            lines.append(str(entry.get("command", "")))
+        else:
+            lines.append(
+                f"{entry.get('user','')} {entry.get('host','')} = {entry.get('runas','')} {entry.get('command','')}".rstrip()
+            )
+    return "\n".join(lines) + "\n"
+
+
+def _write_squid(document: dict[str, object]) -> str:
+    entries = document.get("entries", [])
+    assert isinstance(entries, list)
+    lines = []
+    for entry in entries:
+        assert isinstance(entry, dict)
+        value = entry.get("value", "")
+        lines.append(f"{entry.get('directive','')} {value}".rstrip())
+    return "\n".join(lines) + "\n"
+
+
+class SudoersConverter(Converter):
+    name = "sudoers-convert"
+    sources = frozenset({"sudoers", "json", "csv", "tsv"})
+    targets = frozenset({"sudoers", "json", "csv", "tsv"})
+    cost = 3
+    note = "Convert sudoers rules to/from JSON, CSV and TSV"
+    pairs = frozenset(
+        (source, target)
+        for source in ("sudoers", "json", "csv", "tsv")
+        for target in ("sudoers", "json", "csv", "tsv")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "sudoers":
+            document = _parse_sudoers(_read_text(source))
+        elif src == "json":
+            try:
+                document = json.loads(_read_text(source))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            rows = _from_delimited(_read_text(source), "\t" if src == "tsv" else ",")
+            document = {"format": "sudoers", "entries": rows}
+        if dst == "sudoers":
+            _write_text(target, _write_sudoers(document))
+        elif dst in {"csv", "tsv"}:
+            entries = document.get("entries", [])
+            assert isinstance(entries, list)
+            _write_text(target, _delimited(entries, "\t" if dst == "tsv" else ","))
+        else:
+            _write_text(target, json.dumps(document, ensure_ascii=False, indent=2) + "\n")
+
+
+class SquidConverter(Converter):
+    name = "squid-convert"
+    sources = frozenset({"squid", "json", "csv", "tsv"})
+    targets = frozenset({"squid", "json", "csv", "tsv"})
+    cost = 3
+    note = "Convert squid proxy directives to/from JSON, CSV and TSV"
+    pairs = frozenset(
+        (source, target)
+        for source in ("squid", "json", "csv", "tsv")
+        for target in ("squid", "json", "csv", "tsv")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "squid":
+            document = _parse_squid(_read_text(source))
+        elif src == "json":
+            try:
+                document = json.loads(_read_text(source))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            rows = _from_delimited(_read_text(source), "\t" if src == "tsv" else ",")
+            document = {
+                "format": "squid",
+                "entries": [{"directive": row.get("directive", ""), "value": row.get("value", "")} for row in rows],
+            }
+        if dst == "squid":
+            _write_text(target, _write_squid(document))
+        elif dst in {"csv", "tsv"}:
+            entries = document.get("entries", [])
+            assert isinstance(entries, list)
+            _write_text(target, _delimited(entries, "\t" if dst == "tsv" else ","))
+        else:
+            _write_text(target, json.dumps(document, ensure_ascii=False, indent=2) + "\n")
+
+
 for _converter in (
     HclConverter(),
     NginxConverter(),
@@ -2235,5 +2379,7 @@ for _converter in (
     LogrotateConverter(),
     HaproxyConverter(),
     DnsmasqConverter(),
+    SudoersConverter(),
+    SquidConverter(),
 ):
     register(_converter)
