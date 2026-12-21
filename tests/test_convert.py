@@ -1898,7 +1898,7 @@ class ExpandedFormatTests(unittest.TestCase):
         self.assertEqual(sniff(self.write("sniff.pcap", data=capture)), "pcap")
         for alias, canonical in (
             ("latex", "tex"), ("asciidoc", "adoc"), ("bibtex", "bib"),
-            ("mol", "sdf"), ("nwk", "newick"), ("prom", "prometheus"),
+            ("mdlmol", "mol"), ("nwk", "newick"), ("prom", "prometheus"),
             ("cron", "crontab"), ("mpk", "msgpack"),
         ):
             with self.subTest(alias=alias):
@@ -2527,7 +2527,7 @@ class ExtendedFormatTests(unittest.TestCase):
         self.assertEqual(sniff(self.write("sniff-warc.bin", data=b"WARC/1.0\r\nWARC-Type: warcinfo\r\nContent-Length: 0\r\n\r\n\r\n\r\n")), "warc")
 
         for alias, canonical in (
-            ("json5", "jsonc"), ("textproto", "pbtxt"), ("service", "systemd"),
+            ("json5file", "json5"), ("textproto", "pbtxt"), ("service", "systemd"),
             ("ssh_config", "sshconfig"), ("zone", "dns"), ("influxdb", "influx"),
             ("hledger", "ledger"), ("camt053", "camt"), ("roff", "man"),
             ("mht", "mhtml"), ("g-code", "gcode"), ("nmea0183", "nmea"),
@@ -5222,6 +5222,518 @@ class EbookFontCitationTests(unittest.TestCase):
             ("wpl", "json"), ("wpl", "csv"), ("wpl", "m3u"), ("json", "wpl"),
             ("mpl2", "srt"), ("mpl2", "vtt"), ("srt", "mpl2"),
             ("scc", "vtt"), ("scc", "srt"), ("srt", "scc"), ("vtt", "scc"),
+        ):
+            with self.subTest(source=source, target=target):
+                self.assertTrue(find_route(source, target))
+
+
+class LegacyExtendedFormatTests(unittest.TestCase):
+    """Word/Excel/PowerPoint 97-2003, archive, font, chemistry, chess and serialization additions."""
+
+    def setUp(self) -> None:
+        self.temp = tempfile.TemporaryDirectory(prefix="ca-round8-test-")
+        self.work = Path(self.temp.name)
+
+    def tearDown(self) -> None:
+        self.temp.cleanup()
+
+    def write(self, name: str, text: str | None = None, data: bytes | None = None) -> Path:
+        path = self.work / name
+        if data is not None:
+            path.write_bytes(data)
+        else:
+            path.write_text(text or "", encoding="utf-8")
+        return path
+
+    def load(self, path: Path) -> object:
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    def make_cfb(self, streams: dict[str, bytes]) -> bytes:
+        sector = 512
+        fat_entries = [0xFFFFFFFD, 0xFFFFFFFE]
+        next_sector = 2
+        data = bytearray()
+        entries = []
+        for name, raw in streams.items():
+            if len(raw) < 4096:
+                raw = raw + b"\x00" * (4096 - len(raw))
+            raw = raw + b"\x00" * (-len(raw) % sector)
+            count = len(raw) // sector
+            start = next_sector
+            for index in range(count):
+                fat_entries.append(
+                    next_sector + 1 if index + 1 < count else 0xFFFFFFFE
+                )
+                next_sector += 1
+            data += raw
+            entries.append((name, start, len(raw)))
+        while len(fat_entries) < 128:
+            fat_entries.append(0xFFFFFFFF)
+        header = bytearray(512)
+        header[0:8] = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
+        struct.pack_into("<HHH", header, 24, 0x003E, 0x0003, 0xFFFE)
+        struct.pack_into("<HH", header, 30, 9, 6)
+        struct.pack_into("<I", header, 44, 1)
+        struct.pack_into("<I", header, 48, 1)
+        struct.pack_into("<I", header, 56, 4096)
+        struct.pack_into("<I", header, 60, 0xFFFFFFFE)
+        struct.pack_into("<I", header, 68, 0xFFFFFFFE)
+        header[76:76 + 436] = struct.pack("<109I", 0, *([0xFFFFFFFF] * 108))
+
+        def dir_entry(name: str, kind: int, start: int, size: int, right: int = 0xFFFFFFFF) -> bytes:
+            entry = bytearray(128)
+            encoded = name.encode("utf-16-le") + b"\x00\x00"
+            entry[:min(len(encoded), 64)] = encoded[:64]
+            struct.pack_into("<H", entry, 64, min(len(encoded), 64))
+            entry[66] = kind
+            entry[67] = 1
+            struct.pack_into("<I", entry, 68, 0xFFFFFFFF)
+            struct.pack_into("<I", entry, 72, right)
+            struct.pack_into("<I", entry, 76, 0xFFFFFFFF)
+            struct.pack_into("<I", entry, 116, start)
+            struct.pack_into("<Q", entry, 120, size)
+            return bytes(entry)
+
+        directory = bytearray()
+        directory += dir_entry("Root Entry", 5, 0xFFFFFFFE, 0, right=0xFFFFFFFF)
+        # Root child pointer is patched after the directory entries are known.
+        root = bytearray(dir_entry("Root Entry", 5, 0xFFFFFFFE, 0))
+        struct.pack_into("<I", root, 76, 1 if entries else 0xFFFFFFFF)
+        directory = bytearray(root)
+        for index, (name, start, size) in enumerate(entries):
+            right = index + 2 if index + 2 <= len(entries) else 0xFFFFFFFF
+            directory += dir_entry(name, 2, start, size, right=right)
+        while len(directory) < sector:
+            directory += b"\x00" * 128
+        directory = directory[:sector]
+        fat_bytes = struct.pack("<128I", *fat_entries)
+        return bytes(header) + fat_bytes + bytes(directory) + bytes(data)
+
+    def make_doc(self) -> bytes:
+        word = bytearray(4096)
+        struct.pack_into("<H", word, 0, 0xA5EC)
+        struct.pack_into("<H", word, 0x0A, 0x0200)
+        text = "Hello Word\rSecond paragraph"
+        encoded = text.encode("utf-16-le")
+        word[0x400:0x400 + len(encoded)] = encoded
+        piece_table = struct.pack("<II", 0, len(text)) + struct.pack("<HHI", 0, 0x400, 0)
+        clx = b"\x02" + struct.pack("<I", len(piece_table)) + piece_table
+        table = bytearray(4096)
+        table[0x20:0x20 + len(clx)] = clx
+        struct.pack_into("<I", word, 0x01A2, 0x20)
+        struct.pack_into("<I", word, 0x01A6, len(clx))
+        return self.make_cfb({"WordDocument": bytes(word), "1Table": bytes(table)})
+
+    def make_xls(self) -> bytes:
+        def record(opcode: int, payload: bytes) -> bytes:
+            return struct.pack("<HH", opcode, len(payload)) + payload
+
+        def bof(dt: int) -> bytes:
+            return record(0x0809, struct.pack("<HHHHII", 0x0600, dt, 0, 0, 0, 0))
+
+        strings = [b"Name", b"Score", b"Alice", b"Bob"]
+        sst = struct.pack("<II", len(strings), len(strings))
+        for value in strings:
+            sst += struct.pack("<HB", len(value), 0) + value
+        globals_part = bof(0x0005)
+        sheet_start = (
+            len(globals_part) + 4 + 8 + len("Sheet1") + len(record(0x00FC, sst)) + 4
+        )
+        globals_part += record(
+            0x0085, struct.pack("<IHBB", sheet_start, 0, 6, 0) + b"Sheet1"
+        )
+        globals_part += record(0x00FC, sst)
+        globals_part += record(0x000A, b"")
+        sheet = bof(0x0010)
+        sheet += record(0x00FD, struct.pack("<HHHI", 0, 0, 0, 0))
+        sheet += record(0x00FD, struct.pack("<HHHI", 0, 1, 0, 1))
+        sheet += record(0x00FD, struct.pack("<HHHI", 1, 0, 0, 2))
+        sheet += record(0x0203, struct.pack("<HHH", 1, 1, 0) + struct.pack("<d", 42.0))
+        sheet += record(0x00FD, struct.pack("<HHHI", 2, 0, 0, 3))
+        sheet += record(0x027E, struct.pack("<HHHI", 2, 1, 0, (7 << 2) | 2))
+        sheet += record(0x000A, b"")
+        return self.make_cfb({"Workbook": globals_part + sheet})
+
+    def make_ppt(self) -> bytes:
+        def record(ver_inst: int, rec_type: int, payload: bytes) -> bytes:
+            return struct.pack("<HHI", ver_inst, rec_type, len(payload)) + payload
+
+        text1 = "Slide title".encode("utf-16-le")
+        text2 = b"Second line"
+        slide = record(0, 4000, text1) + record(0, 4008, text2)
+        slide_container = record(0x000F, 1006, slide)
+        document = record(0x000F, 1000, slide_container)
+        return self.make_cfb({"PowerPoint Document": document})
+
+    def build_sfnt(self, flavor: int, family: str, base: int) -> bytes:
+        entries = [
+            (1, family),
+            (2, "Regular"),
+            (4, family + " Regular"),
+            (6, family.replace(" ", "") + "-Regular"),
+        ]
+        string_offset = 6 + len(entries) * 12
+        name_data = struct.pack(">HHH", 0, len(entries), string_offset)
+        payload = b""
+        for name_id, value in entries:
+            encoded = value.encode("utf-16-be")
+            name_data += struct.pack(
+                ">HHHHHH", 3, 1, 0x409, name_id, len(encoded), len(payload)
+            )
+            payload += encoded
+        tables = [
+            (b"name", name_data + payload),
+            (b"head", struct.pack(">I", 0x00010000) + b"\x00" * 12 + struct.pack(">H", 1000) + b"\x00" * 32),
+            (b"maxp", struct.pack(">IH", 0x5000, 42) + b"\x00" * 4),
+        ]
+        count = len(tables)
+        offset = 12 + 16 * count
+        directory = b""
+        blobs = b""
+        for tag, raw in tables:
+            directory += tag + struct.pack(">III", 0, base + offset, len(raw))
+            padded = raw + b"\x00" * (-len(raw) % 4)
+            blobs += padded
+            offset += len(padded)
+        return struct.pack(">IHHHH", flavor, count, 0, 0, 0) + directory + blobs
+
+    def test_legacy_office_documents(self) -> None:
+        doc = self.write("legacy.doc", data=self.make_doc())
+        self.assertEqual(sniff(doc), "doc")
+        self.assertEqual(convert(doc, self.work / "legacy.txt").target.read_text(encoding="utf-8"),
+                         "Hello Word\nSecond paragraph\n")
+        doc_json = self.load(convert(doc, self.work / "legacy.json").target)
+        self.assertEqual(doc_json["type"], "doc")
+        self.assertEqual(doc_json["text"], "Hello Word\nSecond paragraph")
+
+        xls = self.write("legacy.xls", data=self.make_xls())
+        self.assertEqual(sniff(xls), "xls")
+        self.assertEqual(convert(xls, self.work / "legacy.csv").target.read_text(encoding="utf-8"),
+                         "Name,Score\nAlice,42\nBob,7\n")
+        xls_json = self.load(convert(xls, self.work / "legacy-xls.json").target)
+        self.assertEqual(xls_json["type"], "xls")
+        self.assertEqual(xls_json["sheets"][0]["name"], "Sheet1")
+        self.assertEqual(xls_json["sheets"][0]["rows"][0], ["Name", "Score"])
+
+        ppt = self.write("legacy.ppt", data=self.make_ppt())
+        self.assertEqual(sniff(ppt), "ppt")
+        self.assertEqual(convert(ppt, self.work / "legacy-ppt.txt").target.read_text(encoding="utf-8"),
+                         "Slide title\n\nSecond line\n")
+        ppt_json = self.load(convert(ppt, self.work / "legacy-ppt.json").target)
+        self.assertEqual(ppt_json["type"], "ppt")
+        self.assertEqual(ppt_json["slides"], ["Slide title", "Second line"])
+
+    def test_archive_and_compression_formats(self) -> None:
+        source = self.work / "bundle"
+        (source / "nested").mkdir(parents=True)
+        (source / "a.txt").write_text("hello ar\n", encoding="utf-8")
+        (source / "nested" / "b.bin").write_bytes(bytes(range(64)))
+        for ext in ("ar", "cpio"):
+            archive = self.work / f"bundle.{ext}"
+            convert(source, archive)
+            self.assertEqual(sniff(archive), ext)
+            output = self.work / f"out-{ext}"
+            convert(archive, output)
+            self.assertEqual((output / "a.txt").read_text(encoding="utf-8"), "hello ar\n")
+            self.assertEqual((output / "nested" / "b.bin").read_bytes(), bytes(range(64)))
+
+        data = self.write("payload.txt", "lzma and lzip test " * 40)
+        for ext in ("lzma", "lzip"):
+            packed = self.work / f"payload.{ext}"
+            convert(data, packed)
+            self.assertEqual(sniff(packed), ext)
+            restored = self.work / f"restored-{ext}.txt"
+            convert(packed, restored)
+            self.assertEqual(restored.read_bytes(), data.read_bytes())
+
+    def test_font_collection_and_bdf(self) -> None:
+        offset1 = 20
+        first = self.build_sfnt(0x00010000, "Demo Sans", offset1)
+        offset2 = offset1 + len(first)
+        second = self.build_sfnt(0x4F54544F, "Demo CFF", offset2)
+        ttc = (
+            b"ttcf" + struct.pack(">II", 0x00010000, 2)
+            + struct.pack(">II", offset1, offset2) + first + second
+        )
+        path = self.write("collection.ttc", data=ttc)
+        self.assertEqual(sniff(path), "ttc")
+        info = self.load(convert(path, self.work / "collection.json").target)
+        self.assertEqual(info["family"], "Demo Sans")
+        self.assertEqual(info["collection_size"], 2)
+        self.assertEqual(info["font_index"], 0)
+        self.assertEqual(info["outline"], "truetype")
+        second_info = self.load(
+            convert(path, self.work / "collection-1.json", options={"index": "1"}).target
+        )
+        self.assertEqual(second_info["family"], "Demo CFF")
+        self.assertEqual(second_info["font_index"], 1)
+        self.assertEqual(second_info["outline"], "opentype-cff")
+        ttf = convert(path, self.work / "extracted.ttf").target
+        self.assertEqual(ttf.read_bytes()[:4], b"\x00\x01\x00\x00")
+        otf = convert(path, self.work / "extracted.otf", options={"index": "1"}).target
+        self.assertEqual(otf.read_bytes()[:4], b"OTTO")
+
+        bdf_text = (
+            "STARTFONT 2.1\n"
+            "FONT -demo-medium-r-normal--12-120-75-75-c-60-iso8859-1\n"
+            "SIZE 12 75 75\n"
+            "FONTBOUNDINGBOX 6 12 0 -2\n"
+            "CHARS 1\n"
+            "STARTCHAR A\n"
+            "ENCODING 65\n"
+            "DWIDTH 6 0\n"
+            "BBX 6 12 0 -2\n"
+            "BITMAP\n"
+            "70\n"
+            "88\n"
+            "ENDCHAR\n"
+            "ENDFONT\n"
+        )
+        bdf = self.write("demo.bdf", bdf_text)
+        self.assertEqual(sniff(bdf), "bdf")
+        glyphs = self.load(convert(bdf, self.work / "demo.json").target)
+        self.assertEqual(glyphs["font"], "-demo-medium-r-normal--12-120-75-75-c-60-iso8859-1")
+        self.assertEqual(glyphs["size"], [12, 75, 75])
+        self.assertEqual(glyphs["chars"][0]["encoding"], 65)
+        self.assertEqual(glyphs["chars"][0]["rows"], ["70", "88"])
+        text = convert(bdf, self.work / "demo.txt").target.read_text(encoding="utf-8")
+        self.assertIn("Glyphs: 1", text)
+        markdown = convert(bdf, self.work / "demo.md").target.read_text(encoding="utf-8")
+        self.assertTrue(markdown.startswith("# -demo-medium-r-normal"))
+
+    def test_chemistry_mol_and_pdbqt(self) -> None:
+        mol_text = (
+            "Demo molecule\n"
+            "  convert-anything\n"
+            "\n"
+            "  2  1  0  0  0  0  0  0  0  0999 V2000\n"
+            "    0.0000    0.0000    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0\n"
+            "    1.5000    0.0000    0.0000 O   0  0  0  0  0  0  0  0  0  0  0  0\n"
+            "  1  2  1  0  0  0  0\n"
+            "M  END\n"
+        )
+        mol = self.write("molecule.mol", mol_text)
+        self.assertEqual(sniff(mol), "mol")
+        molecules = self.load(convert(mol, self.work / "molecule.json").target)
+        self.assertEqual(len(molecules), 1)
+        self.assertEqual(molecules[0]["title"], "Demo molecule")
+        self.assertEqual([atom["element"] for atom in molecules[0]["atoms"]], ["C", "O"])
+        self.assertEqual(molecules[0]["bonds"][0]["order"], 1)
+        sdf = convert(mol, self.work / "molecule.sdf").target.read_text(encoding="utf-8")
+        self.assertTrue(sdf.endswith("$$$$\n"))
+        back_mol = convert(self.work / "molecule.sdf", self.work / "molecule-2.mol").target.read_text(encoding="utf-8")
+        self.assertIn("M  END", back_mol)
+        self.assertNotIn("$$$$", back_mol)
+        csv_text = convert(mol, self.work / "molecule.csv").target.read_text(encoding="utf-8")
+        self.assertIn("kind", csv_text)
+        self.assertIn("atom,C", csv_text)
+
+        pdbqt_text = (
+            "ROOT\n"
+            "ATOM      1  C1  LIG     1      -1.234   1.234   0.000  1.00  0.00     0.000 C \n"
+            "ATOM      2  O1  LIG     1       0.500  -0.500   1.000  1.00  0.00    -0.250 OA\n"
+            "ENDROOT\n"
+            "TORSDOF 0\n"
+        )
+        pdbqt = self.write("ligand.pdbqt", pdbqt_text)
+        self.assertEqual(sniff(pdbqt), "pdbqt")
+        atoms = self.load(convert(pdbqt, self.work / "ligand.json").target)
+        self.assertEqual(len(atoms), 2)
+        self.assertEqual(atoms[0]["x"], -1.234)
+        self.assertEqual(atoms[0]["atom_type"], "C")
+        self.assertEqual(atoms[1]["atom_type"], "OA")
+        self.assertEqual(atoms[1]["charge"], -0.25)
+        roundtrip = convert(pdbqt, self.work / "ligand-2.pdbqt").target.read_text(encoding="utf-8")
+        self.assertIn("ROOT", roundtrip)
+        self.assertIn("TORSDOF 0", roundtrip)
+
+    def test_chess_fen_and_epd(self) -> None:
+        start = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+        fen = self.write("start.fen", start + "\n")
+        self.assertEqual(sniff(fen), "fen")
+        position = self.load(convert(fen, self.work / "position.json").target)
+        self.assertEqual(position["fen"], start)
+        self.assertEqual(position["active_color"], "w")
+        self.assertEqual(position["castling"], "KQkq")
+        self.assertEqual(position["halfmove_clock"], 0)
+        self.assertEqual(position["fullmove_number"], 1)
+        csv_path = convert(fen, self.work / "position.csv").target
+        self.assertIn("active_color", csv_path.read_text(encoding="utf-8"))
+        back = convert(csv_path, self.work / "position-2.fen").target.read_text(encoding="utf-8")
+        self.assertEqual(back.strip(), start)
+
+        epd = self.write(
+            "start.epd",
+            start.rsplit(" ", 2)[0] + ' hmvc 0; fmvn 1; id "start";\n',
+        )
+        self.assertEqual(sniff(epd), "epd")
+        records = self.load(convert(epd, self.work / "epd.json").target)
+        self.assertEqual(records[0]["fen"], start)
+        self.assertEqual(records[0].get("id"), "start")
+        converted = convert(epd, self.work / "epd.fen").target.read_text(encoding="utf-8")
+        self.assertEqual(converted.strip(), start)
+        epd_out = convert(epd, self.work / "epd-2.epd").target.read_text(encoding="utf-8")
+        self.assertIn("hmvc 0; fmvn 1;", epd_out)
+        self.assertIn('id "start";', epd_out)
+
+    def test_serialization_json5_hjson_ubjson(self) -> None:
+        json5 = self.write(
+            "config.json5",
+            "{\n"
+            "  // comment\n"
+            "  unquoted: 'single quoted',\n"
+            "  trailing: [1, 2, 3,],\n"
+            "  hex: 0xFF,\n"
+            "  half: .5,\n"
+            "  signed: +2,\n"
+            "  nested: {a: true, b: null,},\n"
+            "}\n",
+        )
+        self.assertEqual(sniff(json5), "json5")
+        parsed = self.load(convert(json5, self.work / "config.json").target)
+        self.assertEqual(parsed["unquoted"], "single quoted")
+        self.assertEqual(parsed["trailing"], [1, 2, 3])
+        self.assertEqual(parsed["hex"], 255)
+        self.assertEqual(parsed["half"], 0.5)
+        self.assertEqual(parsed["signed"], 2)
+        self.assertEqual(parsed["nested"], {"a": True, "b": None})
+        json5_back = convert(self.work / "config.json", self.work / "config-2.json5").target
+        self.assertEqual(self.load(convert(json5_back, self.work / "config-3.json").target), parsed)
+
+        hjson = self.write(
+            "settings.hjson",
+            "# Hjson example\n"
+            "{\n"
+            "  name: convert-anything\n"
+            "  version: 2\n"
+            "  enabled: true\n"
+            "  ratio: 1.5\n"
+            "  nothing: null\n"
+            '  tags: [alpha, beta, "gamma"]\n'
+            "  nested: {\n"
+            "    url: https://example.com/path\n"
+            "    multiline: '''\n"
+            "      line one\n"
+            "      line two\n"
+            "    '''\n"
+            "  }\n"
+            "}\n",
+        )
+        self.assertEqual(sniff(hjson), "hjson")
+        settings = self.load(convert(hjson, self.work / "settings.json").target)
+        self.assertEqual(settings["name"], "convert-anything")
+        self.assertEqual(settings["version"], 2)
+        self.assertEqual(settings["tags"], ["alpha", "beta", "gamma"])
+        self.assertEqual(settings["nested"]["multiline"], "line one\nline two")
+        hjson_back = convert(self.work / "settings.json", self.work / "settings-2.hjson").target
+        self.assertEqual(
+            self.load(convert(hjson_back, self.work / "settings-3.json").target), settings
+        )
+
+        payload = {"name": "demo", "count": 3, "items": [1, True, None, "x"], "nested": {"pi": 3.5}}
+        json_path = self.write("payload.json", json.dumps(payload))
+        ubjson = self.work / "payload.ubjson"
+        convert(json_path, ubjson)
+        self.assertEqual(sniff(ubjson), "ubjson")
+        self.assertTrue(ubjson.read_bytes().startswith(b"{#"))
+        self.assertEqual(self.load(convert(ubjson, self.work / "payload-2.json").target), payload)
+        typed = self.write("typed.ubjson", data=b"[$i#i\x03\x01\x02\x03")
+        self.assertEqual(self.load(convert(typed, self.work / "typed.json").target), [1, 2, 3])
+
+    def test_mesh_3mf_and_gltf(self) -> None:
+        obj = self.write(
+            "mesh.obj",
+            "v 0 0 0\nv 1 0 0\nv 0 1 0\nv 0 0 1\nf 1 2 3\nf 1 2 4\n",
+        )
+        three_mf = self.work / "mesh.3mf"
+        convert(obj, three_mf)
+        self.assertEqual(sniff(three_mf), "3mf")
+        mesh = self.load(convert(three_mf, self.work / "mesh.json").target)
+        self.assertEqual(len(mesh["vertices"]), 4)
+        self.assertEqual(len(mesh["faces"]), 2)
+        self.assertEqual(mesh["faces"][0], [0, 1, 2])
+        back_obj = convert(three_mf, self.work / "mesh-from-3mf.obj").target.read_text(encoding="utf-8")
+        self.assertEqual(back_obj.count("\nv "), 4)
+        self.assertEqual(back_obj.count("\nf "), 2)
+
+        gltf = self.work / "mesh.gltf"
+        convert(obj, gltf)
+        self.assertEqual(sniff(gltf), "gltf")
+        gltf_mesh = self.load(convert(gltf, self.work / "mesh-from-gltf.json").target)
+        self.assertEqual(len(gltf_mesh["vertices"]), 4)
+        self.assertEqual(len(gltf_mesh["faces"]), 2)
+        self.assertEqual(gltf_mesh["vertices"][1], [1.0, 0.0, 0.0])
+        gltf_to_3mf = self.work / "mesh-from-gltf.3mf"
+        convert(gltf, gltf_to_3mf)
+        self.assertEqual(sniff(gltf_to_3mf), "3mf")
+
+    def test_smil_playlist_and_usf_subtitles(self) -> None:
+        smil = self.write(
+            "playlist.smil",
+            '<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<smil xmlns="http://www.w3.org/ns/SMIL">\n'
+            "  <body><seq>\n"
+            '    <audio src="track1.mp3" title="First" dur="3:20"/>\n'
+            '    <video src="clip.mp4" dur="12.5s"/>\n'
+            '    <ref src="extra.ogg" dur="500ms"/>\n'
+            "  </seq></body>\n"
+            "</smil>\n",
+        )
+        self.assertEqual(sniff(smil), "smil")
+        entries = self.load(convert(smil, self.work / "playlist.json").target)
+        self.assertEqual([entry["duration"] for entry in entries], [200, 12.5, 0.5])
+        self.assertEqual(entries[0]["title"], "First")
+        self.assertEqual(entries[1]["path"], "clip.mp4")
+        smil_back = convert(smil, self.work / "playlist-2.smil").target
+        self.assertEqual(
+            self.load(convert(smil_back, self.work / "playlist-2.json").target), entries
+        )
+
+        srt = self.write(
+            "captions.srt",
+            "1\n00:00:01,000 --> 00:00:02,500\nHello & <world>\nSecond line\n",
+        )
+        usf = self.work / "captions.usf"
+        convert(srt, usf)
+        self.assertEqual(sniff(usf), "usf")
+        usf_text = usf.read_text(encoding="utf-8")
+        self.assertIn('Start="00:00:01.000"', usf_text)
+        self.assertIn("Hello &amp; &lt;world&gt;", usf_text)
+        back_srt = convert(usf, self.work / "captions-2.srt").target.read_text(encoding="utf-8")
+        self.assertIn("00:00:01,000 --> 00:00:02,500", back_srt)
+        self.assertIn("Hello & <world>", back_srt)
+        self.assertIn("Second line", back_srt)
+
+    def test_round8_aliases_and_routes(self) -> None:
+        for alias, canonical in (
+            ("word97", "doc"), ("msword", "doc"), ("excel97", "xls"),
+            ("powerpoint97", "ppt"), ("unixar", "ar"), ("newc", "cpio"),
+            ("lzmaalone", "lzma"), ("lz", "lzip"), ("ttcollection", "ttc"),
+            ("bitmapfont", "bdf"), ("molfile", "mol"), ("autodock", "pdbqt"),
+            ("forsythedwards", "fen"), ("extendedposition", "epd"),
+            ("json5file", "json5"), ("humanjson", "hjson"), ("ubj", "ubjson"),
+            ("threemf", "3mf"), ("gltf2", "gltf"), ("smilplaylist", "smil"),
+            ("universalsubtitle", "usf"), ("usfsubtitle", "usf"),
+        ):
+            with self.subTest(alias=alias):
+                self.assertEqual(normalize(alias), canonical)
+        for source, target in (
+            ("doc", "txt"), ("doc", "md"), ("doc", "json"),
+            ("xls", "csv"), ("xls", "json"), ("ppt", "txt"), ("ppt", "json"),
+            ("dir", "ar"), ("ar", "dir"), ("dir", "cpio"), ("cpio", "dir"),
+            ("txt", "lzma"), ("lzma", "txt"), ("txt", "lzip"), ("lzip", "txt"),
+            ("ttc", "ttf"), ("ttc", "otf"), ("ttc", "json"),
+            ("bdf", "json"), ("bdf", "txt"), ("bdf", "md"),
+            ("mol", "sdf"), ("mol", "json"), ("sdf", "mol"),
+            ("pdbqt", "json"), ("pdbqt", "csv"), ("json", "pdbqt"),
+            ("fen", "json"), ("json", "fen"), ("epd", "fen"), ("epd", "json"), ("fen", "epd"),
+            ("json5", "json"), ("json", "json5"), ("hjson", "json"), ("json", "hjson"),
+            ("ubjson", "json"), ("json", "ubjson"),
+            ("3mf", "obj"), ("obj", "3mf"), ("3mf", "json"),
+            ("gltf", "obj"), ("obj", "gltf"), ("gltf", "json"), ("json", "gltf"),
+            ("gltf", "3mf"), ("stl", "gltf"),
+            ("smil", "json"), ("json", "smil"), ("smil", "m3u"),
+            ("usf", "srt"), ("srt", "usf"), ("usf", "vtt"),
         ):
             with self.subTest(source=source, target=target):
                 self.assertTrue(find_route(source, target))

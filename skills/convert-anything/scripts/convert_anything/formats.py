@@ -13,7 +13,7 @@ from .alias_data import EXTENSION_ALIASES
 
 # Canonical names are lowercase, without a leading dot.
 # EXTENSION_ALIASES holds 1,403 alias tokens; together with canonical names the
-# engine recognizes 1,409 input format names (real-world extensions, codec names,
+# engine recognizes 1,457 input format names (real-world extensions, codec names,
 # MIME-ish tokens and ffmpeg container names). The small core map overrides any
 # collision so the canonical routing vocabulary stays authoritative.
 _CORE_ALIASES: dict[str, str] = {
@@ -48,17 +48,17 @@ GROUPS: dict[str, set[str]] = {
     },
     "archive": {
         "zip", "tar", "tar.gz", "tar.bz2", "tar.xz", "7z", "gz", "bz2",
-        "xz", "zst", "br",
+        "xz", "zst", "br", "ar", "cpio", "lzma", "lzip",
     },
     "document": {
         "docx", "docm", "dotx", "dotm", "xlsx", "xlsm", "xltx", "xltm", "xlam",
         "pptx", "pptm", "potx", "potm", "ppsx", "ppsm", "odt", "ods", "odp",
         "fodt", "fods", "fodp", "wordml", "spreadsheetml", "xps", "ofd",
         "sylk", "dif", "dbf", "gnumeric", "vsdx", "drawio", "msg",
-        "mobi", "azw3", "emlx", "abw",
+        "mobi", "azw3", "emlx", "abw", "doc", "xls", "ppt",
         "epub", "rtf", "ipynb", "fb2", "sqlite", "eml", "mbox", "ics", "vcf",
     },
-    "subtitle": {"srt", "vtt", "ass", "ssa", "sbv", "lrc", "ttml", "sub", "smi", "scc", "mpl2"},
+    "subtitle": {"srt", "vtt", "ass", "ssa", "sbv", "lrc", "ttml", "sub", "smi", "scc", "mpl2", "usf"},
     "structured": {
         "rss", "atom", "sitemap", "opml", "har", "junit", "dot", "dotenv",
         "mermaid", "qif", "ofx", "patch", "mt940", "ledger", "camt",
@@ -68,18 +68,18 @@ GROUPS: dict[str, set[str]] = {
     "markup": {"rst", "org", "adoc", "mediawiki", "tex", "bbcode", "man", "textile", "creole", "pod", "rdoc"},
     "ops": {"syslog", "accesslog", "hosts", "errorlog", "w3clog", "netflow", "nmap", "zeek", "snort"},
     "ml": {"arff", "libsvm", "npy"},
-    "mesh": {"obj", "stl", "ply", "off", "gcode"},
+    "mesh": {"obj", "stl", "ply", "off", "gcode", "3mf", "gltf"},
     "geospatial": {"gpx", "kml", "geojson", "wkt", "osm", "tcx", "nmea"},
     "citation": {"bib", "ris", "csljson", "nbib", "endnote", "mods"},
-    "serialization": {"cbor", "msgpack", "bson", "pbtxt", "sexp", "bencode", "edn", "gml", "ntriples", "nquads", "turtle"},
+    "serialization": {"cbor", "msgpack", "bson", "pbtxt", "sexp", "bencode", "edn", "gml", "ntriples", "nquads", "turtle", "json5", "hjson", "ubjson"},
     "config": {"crontab", "fstab", "ldif", "desktop", "systemd", "sshconfig", "dns", "reg", "xresources", "dockerfile", "pkgconfig", "wireguard", "robots", "hcl", "nginx", "apacheconf", "gitconfig", "makefile", "netrc", "resolv", "sysctl"},
     "telemetry": {"prometheus", "pcap", "logfmt", "influx", "statsd", "graphite", "cef", "ltsv", "pcapng", "leef"},
-    "chemistry": {"sdf", "xyz", "mol2", "cml", "smiles"},
-    "games": {"pgn", "sgf"},
+    "chemistry": {"sdf", "xyz", "mol2", "cml", "smiles", "mol", "pdbqt"},
+    "games": {"pgn", "sgf", "fen", "epd"},
     "webarchive": {"mhtml", "warc"},
     "crypto": {"pem", "der", "jwt", "sshpubkey", "knownhosts"},
-    "playlist": {"m3u", "pls", "xspf", "cue", "asx", "wpl"},
-    "font": {"ttf", "otf", "woff"},
+    "playlist": {"m3u", "pls", "xspf", "cue", "asx", "wpl", "smil"},
+    "font": {"ttf", "otf", "woff", "ttc", "bdf"},
 }
 
 ALL_FORMATS: frozenset[str] = frozenset(
@@ -96,38 +96,44 @@ ENGINE_BY_GROUP: dict[str, str] = {
     "image": "Pillow / pypdfium2 / ffmpeg",
     "audio": "ffmpeg",
     "video": "ffmpeg",
-    "archive": "Python standard library / zstandard / brotli / py7zr",
+    "archive": "Python standard library (ar/cpio/LZMA/lzip) / zstandard / brotli / py7zr",
     "document": (
         "Python standard library (OOXML / ODF / flat ODF / WordprocessingML / "
         "SpreadsheetML / XPS / OFD / SYLK / DIF / DBF / Gnumeric / Visio / "
-        "draw.io / Outlook MSG / MOBI / AZW3 / EMLX / AbiWord / EPUB / RTF / "
-        "notebook / sqlite3 / email / mailbox)"
+        "draw.io / Outlook MSG / Word-Excel-PowerPoint 97-2003 / MOBI / AZW3 / "
+        "EMLX / AbiWord / EPUB / RTF / notebook / sqlite3 / email / mailbox)"
     ),
-    "subtitle": "Python standard library (subtitle, MPL2 and SCC/CEA-608 codecs)",
+    "subtitle": "Python standard library (subtitle, MPL2, USF and SCC/CEA-608 codecs)",
     "geospatial": "Python standard library (xml.etree / json)",
     "structured": "Python standard library (xml.etree / json / config, control-file and localization parsers)",
     "bio": "Python standard library (sequence, feature, alignment, PAF, GFA, EMBL, PHYLIP, WIG, NEXUS and mmCIF parsers)",
     "markup": "Python standard library (lightweight markup, roff, RDoc and POD parsers)",
     "ops": "Python standard library (log, host, W3C, NetFlow, Nmap, Zeek and Snort parsers)",
     "ml": "Python standard library (dataset and NumPy array parsers)",
-    "mesh": "Python standard library (plain-text 3D mesh and G-code parsers)",
+    "mesh": "Python standard library (OBJ/STL/PLY/OFF, 3MF, glTF and G-code parsers)",
     "citation": "Python standard library (BibTeX, RIS, CSL JSON, MEDLINE, EndNote and MODS parsers)",
-    "serialization": "Python standard library (CBOR, MessagePack, BSON, pbtxt, S-expression, bencode, EDN, GML, N-Triples, N-Quads and Turtle codecs)",
+    "serialization": "Python standard library (CBOR, MessagePack, BSON, pbtxt, S-expression, bencode, EDN, GML, N-Triples, N-Quads, Turtle, JSON5, Hjson and UBJSON codecs)",
     "config": "Python standard library (configuration, registry, Xresources, Dockerfile, pkg-config, WireGuard, robots, HCL, nginx, Apache, gitconfig, Makefile, netrc, resolv.conf, sysctl and DNS zone parsers)",
     "telemetry": "Python standard library (Prometheus, StatsD, Graphite, logfmt, LTSV, CEF, LEEF, InfluxDB and PCAP/PCAPNG parsers)",
-    "chemistry": "Python standard library (MDL V2000, XYZ, MOL2, CML and SMILES structure parsers)",
-    "games": "Python standard library (chess PGN and Go SGF parsers)",
+    "chemistry": "Python standard library (MDL V2000 MOL/SDF, XYZ, MOL2, CML, SMILES and PDBQT structure parsers)",
+    "games": "Python standard library (chess PGN, FEN/EPD and Go SGF parsers)",
     "webarchive": "Python standard library (MIME and WARC archive parsers)",
     "crypto": "Python standard library (PEM, DER, JWT, OpenSSH public key and known_hosts codecs)",
-    "playlist": "Python standard library (playlist, ASX, WPL and cue-sheet parsers)",
-    "font": "Python standard library (SFNT/TrueType, OpenType and WOFF table readers/writers)",
+    "playlist": "Python standard library (playlist, ASX, WPL, SMIL and cue-sheet parsers)",
+    "font": "Python standard library (SFNT/TrueType, OpenType, WOFF, TTC and BDF table readers/writers)",
 }
 
 _MAGIC: list[tuple[bytes, str]] = [
     (b"\x89PNG\r\n\x1a\n", "png"),
+    (b"ttcf", "ttc"),
     (b"\x00\x01\x00\x00", "ttf"),
     (b"OTTO", "otf"),
     (b"wOFF", "woff"),
+    (b"!<arch>\n", "ar"),
+    (b"070701", "cpio"),
+    (b"070702", "cpio"),
+    (b"070707", "cpio"),
+    (b"LZIP", "lzip"),
     (b"\x93NUMPY", "npy"),
     (b"\xff\xd8\xff", "jpg"),
     (b"GIF87a", "gif"),
@@ -269,6 +275,8 @@ def _sniff_zip_container(path: str | Path) -> str:
                 if marker in names:
                     return fmt
             lowered = {name.lower() for name in names}
+            if "3d/3dmodel.model" in lowered:
+                return "3mf"
             if "ofd.xml" in lowered:
                 return "ofd"
             if any(name.startswith("visio/") for name in lowered):
@@ -329,7 +337,27 @@ def _sniff_cfb(path: str | Path) -> str | None:
         return "msg"
     if "__substg1.0_".encode("utf-16-le") in directory:
         return "msg"
+    if "WordDocument".encode("utf-16-le") in directory:
+        return "doc"
+    if "Workbook".encode("utf-16-le") in directory or "Book".encode("utf-16-le") in directory:
+        return "xls"
+    if "PowerPoint Document".encode("utf-16-le") in directory:
+        return "ppt"
     return None
+
+
+def _looks_like_pdbqt(head: bytes) -> bool:
+    """PDBQT atom records carry a partial charge and AutoDock atom type tail."""
+    if re.search(rb"(?m)^(?:ROOT|ENDROOT|BRANCH|ENDBRANCH|TORSDOF)\b", head):
+        return True
+    for line in head.split(b"\n"):
+        if line.startswith((b"ATOM  ", b"HETATM")) and len(line) >= 70:
+            if re.match(
+                rb"^[ \t]*[-+]?\d+(?:\.\d+)?[ \t]+[A-Za-z][A-Za-z0-9]*\s*$",
+                line[66:],
+            ):
+                return True
+    return False
 
 
 def sniff(path: str | Path) -> str | None:
@@ -365,6 +393,17 @@ def sniff(path: str | Path) -> str | None:
                 return "webp"
             return None
         return candidate
+    # LZMA "alone" streams: 0x5D properties byte plus a power-of-two dictionary
+    # size and either an unknown (all-ones) or plausible uncompressed size.
+    if len(head) >= 13 and head[0] == 0x5D:
+        dict_size = int.from_bytes(head[1:5], "little")
+        if dict_size in {1 << power for power in range(12, 29)} and (
+            head[5:13] == b"\xff" * 8
+            or int.from_bytes(head[5:13], "little") < (1 << 40)
+        ):
+            return "lzma"
+    if head[:2] in {b"\xc7\x71", b"\x71\xc7"}:
+        return "cpio"
     # Mobipocket/Kindle books: PalmDB type+creator "BOOKMOBI" at offset 60.
     if len(head) >= 68 and head[60:68] == b"BOOKMOBI":
         return "mobi"
@@ -464,6 +503,10 @@ def sniff(path: str | Path) -> str | None:
     wide_xml = head[:4000].upper()
     if b"<ABIWORD" in upper_xml:
         return "abw"
+    if b"<SMIL" in upper_xml:
+        return "smil"
+    if b"<USF" in upper_xml:
+        return "usf"
     if b"<MODSCOLLECTION" in upper_xml or (b"<MODS" in upper_xml and b"LOC.GOV/MODS" in wide_xml):
         return "mods"
     if b"<ASX" in upper_xml:
@@ -508,7 +551,11 @@ def sniff(path: str | Path) -> str | None:
     if b"<TESTSUITE" in xml_head:
         return "junit"
     # JSON-based application formats.
-    json_head = head[:400].upper()
+    json_head = head[:2000].upper()
+    if b'"ASSET"' in json_head and b'"VERSION"' in json_head and (
+        b'"MESHES"' in json_head or b'"ACCESSORS"' in json_head or b'"SCENES"' in json_head
+    ):
+        return "gltf"
     if b'"LOG"' in json_head and b'"ENTRIES"' in json_head:
         return "har"
     geo_tokens = (
@@ -524,6 +571,31 @@ def sniff(path: str | Path) -> str | None:
         and b'"FEATURECOLLECTION"' not in json_head
     ):
         return "csljson"
+    # UBJSON optimized containers start with '{' or '[' followed by '$' or '#'.
+    if head[:2] in {b"{#", b"{$", b"[#", b"[$"}:
+        return "ubjson"
+    # Hjson: unquoted keys with quoteless values or '#' comments.
+    stripped_json = head.lstrip(b"\xef\xbb\xbf \t\r\n")
+    json_like = stripped_json[:1] in (b"{", b"[") or (
+        stripped_json[:1] in (b"#", b"/")
+        and re.search(rb"(?m)^\s*[{\[]\s*$", head) is not None
+    )
+    if json_like and (
+        re.search(rb"(?m)^\s*#[^\n]*$", head)
+        or re.search(
+            rb"(?m)^\s*[A-Za-z_][A-Za-z0-9_-]*\s*:\s*"
+            rb"(?!(?:true|false|null)\b)(?![-+.\d\"'{\[])\S",
+            head,
+        )
+    ):
+        return "hjson"
+    # JSON5: unquoted or single-quoted keys, single-quoted strings or comments.
+    if json_like and (
+        re.search(rb"(?m)^\s*'[^'\n]*'\s*:", head)
+        or re.search(rb"(?m)^\s*[A-Za-z_$][A-Za-z0-9_$]*\s*:", head)
+        or re.search(rb"(?m)^\s*(?://|/\*)", head)
+    ):
+        return "json5"
     # OGC Well-Known Text geometry. Both "POINT(1 2)" and "POINT (1 2)" occur
     # in the wild, so compare a whitespace-free prefix.
     compact_head = text_head.replace(b" ", b"")
@@ -572,7 +644,7 @@ def sniff(path: str | Path) -> str | None:
     if text_head.startswith(b"LOCUS"):
         return "genbank"
     if re.search(rb"^(?:ATOM  |HETATM)", head, re.MULTILINE):
-        return "pdb"
+        return "pdbqt" if _looks_like_pdbqt(head) else "pdb"
     if re.search(rb"(?m)^data_\S+", head) and re.search(
         rb"(?m)^_(?:atom_site|entry|struct|cell|entity)\.\S+", head
     ):
@@ -626,6 +698,8 @@ def sniff(path: str | Path) -> str | None:
     # 3D mesh text formats.
     if text_head.startswith(b"PLY") and b"ELEMENT" in head[:400].upper():
         return "ply"
+    if text_head.startswith(b"STARTFONT "):
+        return "bdf"
     if text_head.startswith(b"SOLID") and b"FACET" in head[:400].upper():
         return "stl"
     if text_head.startswith(b"OFF") and b"\n" in head:
@@ -672,11 +746,19 @@ def sniff(path: str | Path) -> str | None:
         head,
     ):
         return "snort"
-    # Chemistry structures (MDL V2000).
+    # Chemistry structures (MDL V2000). Single-record MOL files have no $$$$
+    # record terminator; multi-record SDF files do.
     if b"M  END" in head[:2000].upper() or (
         b"V2000" in head[:400].upper() and b"$$$$" in head[:4000]
     ):
-        return "sdf"
+        if b"$$$$" in head[:4000]:
+            return "sdf"
+        try:
+            with open(path, "rb") as handle:
+                blob = handle.read(1 << 20)
+        except OSError:
+            blob = head
+        return "sdf" if b"$$$$" in blob else "mol"
     # Writing and markup formats.
     if b"\\DOCUMENTCLASS" in head[:400].upper() or b"\\BEGIN{DOCUMENT}" in head[:400].upper():
         return "tex"
@@ -764,6 +846,13 @@ def sniff(path: str | Path) -> str | None:
         and head[2:3] in {b"\x00", b"\x01"}
     ):
         return "pcx"
+    # Chess positions: FEN (single line) and EPD (FEN fields + operations).
+    first_line_bytes = head.split(b"\n", 1)[0].strip()
+    fen_prefix = rb"^[rnbqkpRNBQKP1-8]{1,8}(?:/[rnbqkpRNBQKP1-8]{1,8}){7} [wb] (?:[KQkq]{1,4}|-) (?:[a-h][1-8]|-)$"
+    if re.match(fen_prefix[:-1] + rb"(?: \d+ \d+)?$", first_line_bytes):
+        return "fen"
+    if re.match(fen_prefix[:-1] + rb"\s+\S.*;", first_line_bytes):
+        return "epd"
     # Game records: PGN tag pairs and SGF game trees.
     if re.search(rb'\[(?:Event|White|Black|Result)\s+"', head):
         return "pgn"

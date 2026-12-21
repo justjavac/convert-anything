@@ -864,8 +864,141 @@ class WplConverter(Converter):
             _write_text(target, _delimited(entries, "\t" if dst == "tsv" else ","))
 
 
+# -- SMIL ----------------------------------------------------------------
+
+_AUDIO_HINTS = (
+    ".mp3", ".wav", ".ogg", ".oga", ".flac", ".m4a", ".aac", ".wma",
+    ".opus", ".aiff", ".aif", ".mid", ".midi",
+)
+
+
+def _smil_duration(value: str) -> int | float | None:
+    text = value.strip()
+    if not text:
+        return None
+    lowered = text.lower()
+    if lowered.endswith("ms"):
+        try:
+            seconds = float(text[:-2]) / 1000.0
+        except ValueError as exc:
+            raise ConversionFailed(f"invalid SMIL duration: {value!r}") from exc
+    elif lowered.endswith("s"):
+        try:
+            seconds = float(text[:-1])
+        except ValueError as exc:
+            raise ConversionFailed(f"invalid SMIL duration: {value!r}") from exc
+    elif ":" in text:
+        parts = text.split(":")
+        try:
+            numbers = [float(part) for part in parts]
+        except ValueError as exc:
+            raise ConversionFailed(f"invalid SMIL duration: {value!r}") from exc
+        if len(numbers) == 3:
+            seconds = numbers[0] * 3600 + numbers[1] * 60 + numbers[2]
+        elif len(numbers) == 2:
+            seconds = numbers[0] * 60 + numbers[1]
+        else:
+            raise ConversionFailed(f"invalid SMIL duration: {value!r}")
+    else:
+        try:
+            seconds = float(text)
+        except ValueError as exc:
+            raise ConversionFailed(f"invalid SMIL duration: {value!r}") from exc
+    return int(seconds) if seconds.is_integer() else round(seconds, 3)
+
+
+def _parse_smil(text: str) -> list[dict[str, object]]:
+    try:
+        root = ET.fromstring(text)
+    except ET.ParseError as exc:
+        raise ConversionFailed(f"invalid SMIL XML: {exc}") from exc
+    if _playlist_local(root.tag) != "smil":
+        raise ConversionFailed("SMIL root element must be <smil>")
+    entries: list[dict[str, object]] = []
+    for element in root.iter():
+        if _playlist_local(element.tag) not in {"audio", "video", "ref", "media"}:
+            continue
+        path = (element.get("src") or "").strip()
+        if not path:
+            continue
+        title = (element.get("title") or "").strip()
+        if not title:
+            for child in list(element):
+                if _playlist_local(child.tag) == "title":
+                    title = "".join(child.itertext()).strip()
+                    break
+        raw_duration = element.get("dur") or element.get("duration")
+        duration = (
+            _smil_duration(raw_duration)
+            if raw_duration not in (None, "")
+            else None
+        )
+        entries.append({"duration": duration, "title": title, "path": path})
+        if len(entries) > _MAX_ENTRIES:
+            raise ConversionFailed("playlist entry limit exceeded")
+    if not entries:
+        raise ConversionFailed("SMIL playlist has no media entries")
+    return entries
+
+
+def _write_smil(entries: list[dict[str, object]]) -> str:
+    lines = [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        '<smil xmlns="http://www.w3.org/ns/SMIL">',
+        "  <body>",
+        "    <seq>",
+    ]
+    for entry in entries:
+        path = _stringify(entry["path"])
+        lowered = path.lower().split("?", 1)[0]
+        tag = "audio" if lowered.endswith(_AUDIO_HINTS) else "video"
+        attrs = [f"src={_xml_quoteattr(path)}"]
+        if entry.get("title"):
+            attrs.append(f"title={_xml_quoteattr(_stringify(entry['title']))}")
+        duration = entry.get("duration")
+        if duration not in (None, ""):
+            attrs.append(f'dur="{_number(duration)}s"')
+        lines.append(f"      <{tag} " + " ".join(attrs) + "/>")
+    lines += ["    </seq>", "  </body>", "</smil>"]
+    return "\n".join(lines) + "\n"
+
+
+class SmilConverter(Converter):
+    name = "smil-convert"
+    sources = frozenset({"smil", "json", "csv", "tsv"})
+    targets = frozenset({"smil", "json", "csv", "tsv"})
+    cost = 3
+    note = "Convert SMIL multimedia playlists to/from JSON, CSV and TSV"
+    pairs = frozenset(
+        (source, target)
+        for source in ("smil", "json", "csv", "tsv")
+        for target in ("smil", "json", "csv", "tsv")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "smil":
+            entries = _parse_smil(_read_text(source))
+        elif src == "json":
+            try:
+                entries = _entries_from_value(json.loads(_read_text(source)))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            entries = _entries_from_value(
+                _from_delimited(_read_text(source), "\t" if src == "tsv" else ",")
+            )
+        if dst == "smil":
+            _write_text(target, _write_smil(entries))
+        elif dst == "json":
+            _write_text(target, json.dumps(entries, ensure_ascii=False, indent=2) + "\n")
+        else:
+            _write_text(target, _delimited(entries, "\t" if dst == "tsv" else ","))
+
+
 for _converter in (
     M3uConverter(), PlsConverter(), XspfConverter(), CueConverter(),
-    AsxConverter(), WplConverter(),
+    AsxConverter(), WplConverter(), SmilConverter(),
 ):
     register(_converter)

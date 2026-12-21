@@ -9,6 +9,8 @@ the Python standard library only:
 * SYLK, DIF, dBASE DBF and Gnumeric spreadsheets
 * Visio VSDX drawings and draw.io (diagrams.net) files
 * Outlook MSG compound files (properties, body and attachment metadata)
+* Word 97-2003 (.doc), Excel 97-2003 (.xls) and PowerPoint 97-2003 (.ppt)
+  binary documents stored in OLE compound files
 """
 
 from __future__ import annotations
@@ -1776,6 +1778,550 @@ class MsgConverter(Converter):
         _write_text(target, "\n".join(lines))
 
 
+# ---------------------------------------------------------------------------
+# Legacy binary Office documents (Word/Excel/PowerPoint 97-2003)
+# ---------------------------------------------------------------------------
+
+def _cfb_stream(reader: _CfbReader, name: str) -> bytes | None:
+    for entry in reader.entries:
+        if entry["type"] == 2 and str(entry["name"]) == name:
+            try:
+                return reader.read(entry)
+            except Exception:
+                return None
+    return None
+
+
+def _ole_summary(reader: _CfbReader) -> dict[str, str]:
+    """Read title/author/application from an OLE SummaryInformation stream."""
+    entry = next(
+        (
+            item for item in reader.entries
+            if item["type"] == 2
+            and str(item["name"]).lstrip("\x05") == "SummaryInformation"
+        ),
+        None,
+    )
+    if entry is None:
+        return {}
+    try:
+        raw = reader.read(entry)
+        if len(raw) < 48:
+            return {}
+        section_offset = struct.unpack_from("<I", raw, 44)[0]
+        if section_offset + 8 > len(raw):
+            return {}
+        count = struct.unpack_from("<I", raw, section_offset + 4)[0]
+        names = {
+            2: "title", 3: "subject", 4: "author", 5: "keywords", 6: "comments",
+            8: "last_saved_by", 9: "revision", 14: "pages", 15: "words",
+            18: "application",
+        }
+        props: dict[str, str] = {}
+        for index in range(min(count, 256)):
+            entry_offset = section_offset + 8 + index * 8
+            if entry_offset + 8 > len(raw):
+                break
+            prop_id, value_offset = struct.unpack_from("<II", raw, entry_offset)
+            if prop_id not in names:
+                continue
+            start = section_offset + value_offset
+            if start + 4 > len(raw):
+                continue
+            value_type = struct.unpack_from("<I", raw, start)[0]
+            value: str | None = None
+            if value_type == 30 and start + 8 <= len(raw):
+                length = struct.unpack_from("<I", raw, start + 4)[0]
+                data = raw[start + 8:start + 8 + max(0, min(length, 1 << 20))]
+                value = data.split(b"\x00", 1)[0].decode("cp1252", "replace")
+            elif value_type == 31 and start + 8 <= len(raw):
+                chars = struct.unpack_from("<I", raw, start + 4)[0]
+                data = raw[start + 8:start + 8 + chars * 2]
+                value = data.decode("utf-16-le", "replace").split("\x00", 1)[0]
+            elif value_type == 3 and start + 8 <= len(raw):
+                value = str(struct.unpack_from("<i", raw, start + 4)[0])
+            elif value_type == 64 and start + 12 <= len(raw):
+                value = _filetime_to_iso(struct.unpack_from("<Q", raw, start + 4)[0])
+            if value and value.strip():
+                props[names[prop_id]] = value.strip()
+        return props
+    except (struct.error, ValueError, IndexError):
+        return {}
+
+
+def _clean_word_text(text: str) -> str:
+    pieces: list[str] = []
+    in_instruction = False
+    for char in text:
+        if char == "\x13":
+            in_instruction = True
+            continue
+        if char == "\x14":
+            in_instruction = False
+            continue
+        if char == "\x15":
+            in_instruction = False
+            continue
+        if in_instruction:
+            continue
+        pieces.append(char)
+    text = "".join(pieces)
+    text = text.replace("\r", "\n").replace("\x0b", "\n").replace("\x0c", "\n")
+    text = text.replace("\x07", "\n").replace("\x1e", "-").replace("\xa0", " ")
+    text = "".join(char for char in text if char in "\n\t" or ord(char) >= 32)
+    lines = [line.rstrip() for line in text.splitlines()]
+    while lines and not lines[0]:
+        lines.pop(0)
+    while lines and not lines[-1]:
+        lines.pop()
+    return "\n".join(lines)
+
+
+def _parse_doc(path: Path) -> dict[str, object]:
+    reader = _CfbReader(path.read_bytes())
+    word = _cfb_stream(reader, "WordDocument")
+    if not word or len(word) < 0x20 or struct.unpack_from("<H", word, 0)[0] != 0xA5EC:
+        raise ConversionFailed("not a Word 97-2003 binary document")
+    flags = struct.unpack_from("<H", word, 0x0A)[0]
+    table = _cfb_stream(reader, "1Table" if flags & 0x0200 else "0Table") or b""
+    fc_clx = struct.unpack_from("<I", word, 0x01A2)[0] if len(word) >= 0x1AA else 0
+    lcb_clx = struct.unpack_from("<I", word, 0x01A6)[0] if len(word) >= 0x1AA else 0
+    pieces: list[str] = []
+    if lcb_clx and fc_clx + lcb_clx <= len(table):
+        clx = table[fc_clx:fc_clx + lcb_clx]
+        pos = 0
+        pcdt: bytes | None = None
+        while pos < len(clx):
+            kind = clx[pos]
+            if kind == 0x01 and pos + 3 <= len(clx):
+                pos += 3 + int.from_bytes(clx[pos + 1:pos + 3], "little")
+            elif kind == 0x02 and pos + 5 <= len(clx):
+                length = int.from_bytes(clx[pos + 1:pos + 5], "little")
+                pcdt = clx[pos + 5:pos + 5 + length]
+                break
+            else:
+                break
+        if pcdt and len(pcdt) >= 16:
+            count = (len(pcdt) - 4) // 12
+            cps = [
+                int.from_bytes(pcdt[4 * index:4 * index + 4], "little")
+                for index in range(count + 1)
+            ]
+            base = 4 * (count + 1)
+            for index in range(count):
+                record = pcdt[base + 8 * index:base + 8 * index + 8]
+                if len(record) < 8:
+                    break
+                fc = int.from_bytes(record[2:6], "little")
+                compressed = bool(fc & 0x40000000)
+                offset = (fc & 0x3FFFFFFF) // 2 if compressed else fc
+                chars = cps[index + 1] - cps[index]
+                if chars <= 0:
+                    continue
+                if compressed:
+                    pieces.append(word[offset:offset + chars].decode("cp1252", "replace"))
+                else:
+                    pieces.append(
+                        word[offset:offset + chars * 2].decode("utf-16-le", "replace")
+                    )
+    if not pieces:
+        fc_min = struct.unpack_from("<I", word, 0x18)[0]
+        fc_mac = struct.unpack_from("<I", word, 0x1C)[0]
+        raw = word[fc_min:fc_mac] if 0 <= fc_min < fc_mac <= len(word) else word[0x200:]
+        if raw[1:2] == b"\x00":
+            pieces.append(raw.decode("utf-16-le", "replace"))
+        else:
+            pieces.append(raw.decode("cp1252", "replace"))
+    text = _clean_word_text("".join(pieces))
+    if not text.strip():
+        raise ConversionFailed("Word document contains no readable text")
+    props = _ole_summary(reader)
+    return {
+        "type": "doc",
+        "title": props.get("title", ""),
+        "author": props.get("author", ""),
+        "application": props.get("application", ""),
+        "text": text,
+    }
+
+
+def _biff_walk(data: bytes, start: int = 0, end: int | None = None):
+    pos = start
+    limit = len(data) if end is None else min(end, len(data))
+    while pos + 4 <= limit:
+        opcode, length = struct.unpack_from("<HH", data, pos)
+        if opcode == 0 and length == 0:
+            break
+        body_start = pos + 4
+        body_end = body_start + length
+        if body_end > limit:
+            break
+        yield pos, opcode, data[body_start:body_end]
+        pos = body_end
+        if opcode == 0x000A:  # EOF
+            break
+
+
+def _biff_string(data: bytes, start: int) -> tuple[str, int]:
+    if start + 3 > len(data):
+        return "", len(data)
+    cch = int.from_bytes(data[start:start + 2], "little")
+    flags = data[start + 2]
+    pos = start + 3
+    high = bool(flags & 0x01)
+    runs = 0
+    ext = 0
+    if flags & 0x08:
+        if pos + 2 <= len(data):
+            runs = int.from_bytes(data[pos:pos + 2], "little")
+        pos += 2
+    if flags & 0x04:
+        if pos + 4 <= len(data):
+            ext = int.from_bytes(data[pos:pos + 4], "little")
+        pos += 4
+    width = 2 if high else 1
+    raw = data[pos:pos + cch * width]
+    text = raw.decode("utf-16-le" if high else "latin-1", "replace")
+    return text, pos + cch * width + runs * 4 + ext
+
+
+class _BiffSegments:
+    def __init__(self, segments: list[bytes]) -> None:
+        self.segments = segments
+        self.index = 0
+        self.pos = 0
+
+    def read(self, count: int) -> bytes:
+        out = bytearray()
+        while count > 0:
+            while self.index < len(self.segments) and self.pos >= len(self.segments[self.index]):
+                self.index += 1
+                self.pos = 0
+            if self.index >= len(self.segments):
+                raise ConversionFailed("truncated SST record")
+            segment = self.segments[self.index]
+            take = min(count, len(segment) - self.pos)
+            out += segment[self.pos:self.pos + take]
+            self.pos += take
+            count -= take
+        return bytes(out)
+
+    def read_chars(self, cch: int, high: bool) -> str:
+        chunks: list[str] = []
+        while cch > 0:
+            while self.index < len(self.segments) and self.pos >= len(self.segments[self.index]):
+                self.index += 1
+                self.pos = 0
+                if self.index < len(self.segments) and self.segments[self.index]:
+                    option = self.segments[self.index][0]
+                    self.pos = 1
+                    high = bool(option & 0x01)
+            if self.index >= len(self.segments):
+                raise ConversionFailed("truncated SST string")
+            segment = self.segments[self.index]
+            width = 2 if high else 1
+            available = (len(segment) - self.pos) // width
+            take = min(cch, available)
+            if take <= 0:
+                self.pos = len(segment)
+                continue
+            raw = segment[self.pos:self.pos + take * width]
+            self.pos += take * width
+            chunks.append(raw.decode("utf-16-le" if high else "latin-1", "replace"))
+            cch -= take
+        return "".join(chunks)
+
+
+def _parse_sst(segments: list[bytes]) -> list[str]:
+    if not segments:
+        return []
+    reader = _BiffSegments(segments)
+    _total, unique = struct.unpack("<II", reader.read(8))
+    strings: list[str] = []
+    for _ in range(min(unique, 1_000_000)):
+        cch = struct.unpack("<H", reader.read(2))[0]
+        flags = reader.read(1)[0]
+        runs = 0
+        ext = 0
+        if flags & 0x08:
+            runs = struct.unpack("<H", reader.read(2))[0]
+        if flags & 0x04:
+            ext = struct.unpack("<I", reader.read(4))[0]
+        text = reader.read_chars(cch, bool(flags & 0x01))
+        if runs:
+            reader.read(runs * 4)
+        if ext:
+            reader.read(ext)
+        strings.append(text)
+    return strings
+
+
+def _rk_value(rk: int) -> float:
+    if rk & 0x02:
+        value = rk >> 2
+        if value & 0x20000000:
+            value -= 0x40000000
+        number = float(value)
+    else:
+        raw = struct.pack("<II", 0, rk & 0xFFFFFFFC)
+        number = struct.unpack("<d", raw)[0]
+    if rk & 0x01:
+        number /= 100
+    return number
+
+
+def _xls_number(value: float) -> str:
+    if value != value or value in (float("inf"), float("-inf")):
+        return str(value)
+    if abs(value - round(value)) < 1e-9 and abs(value) < 1e15:
+        return str(int(round(value)))
+    return f"{value:.12g}"
+
+
+def _parse_xls(path: Path) -> dict[str, object]:
+    reader = _CfbReader(path.read_bytes())
+    data = _cfb_stream(reader, "Workbook") or _cfb_stream(reader, "Book")
+    if not data:
+        raise ConversionFailed("not an Excel 97-2003 binary workbook")
+    records = list(_biff_walk(data))
+    sheets_meta: list[tuple[int, str]] = []
+    shared: list[str] = []
+    index = 0
+    while index < len(records):
+        _pos, opcode, body = records[index]
+        if opcode == 0x0085 and len(body) >= 8:
+            position = struct.unpack_from("<I", body, 0)[0]
+            cch = body[6]
+            high = bool(body[7] & 0x01)
+            raw_name = body[8:]
+            if high:
+                name = raw_name[:cch * 2].decode("utf-16-le", "replace")
+            else:
+                name = raw_name[:cch].decode("latin-1", "replace")
+            sheets_meta.append((position, name))
+        elif opcode == 0x00FC:
+            segments = [body]
+            look = index + 1
+            while look < len(records) and records[look][1] == 0x003C:
+                segments.append(records[look][2])
+                look += 1
+            shared = _parse_sst(segments)
+            index = look
+            continue
+        index += 1
+    if not sheets_meta:
+        sheets_meta = [(0, "Sheet1")]
+    positions = sorted({position for position, _name in sheets_meta})
+    sheets: list[dict[str, object]] = []
+    for number, (position, name) in enumerate(sheets_meta, 1):
+        if position >= len(data):
+            continue
+        later = [item for item in positions if item > position]
+        end = min(later) if later else len(data)
+        rows_map: dict[int, dict[int, str]] = {}
+        pending: tuple[int, int] | None = None
+        for _off, opcode, body in _biff_walk(data, position, end):
+            if opcode == 0x00FD and len(body) >= 10:
+                row, col, _xf, isst = struct.unpack_from("<HHHI", body, 0)
+                if isst < len(shared):
+                    rows_map.setdefault(row, {})[col] = shared[isst]
+            elif opcode == 0x0204 and len(body) >= 8:
+                row, col = struct.unpack_from("<HH", body, 0)
+                text, _used = _biff_string(body, 6)
+                rows_map.setdefault(row, {})[col] = text
+            elif opcode == 0x0203 and len(body) >= 14:
+                row, col = struct.unpack_from("<HH", body, 0)
+                value = struct.unpack_from("<d", body, 6)[0]
+                rows_map.setdefault(row, {})[col] = _xls_number(value)
+            elif opcode == 0x027E and len(body) >= 10:
+                row, col = struct.unpack_from("<HH", body, 0)
+                rk = struct.unpack_from("<I", body, 6)[0]
+                rows_map.setdefault(row, {})[col] = _xls_number(_rk_value(rk))
+            elif opcode == 0x00BD and len(body) >= 12:
+                row, first_col = struct.unpack_from("<HH", body, 0)
+                count = (len(body) - 6) // 6
+                for offset in range(count):
+                    rk = struct.unpack_from("<I", body, 4 + offset * 6 + 2)[0]
+                    rows_map.setdefault(row, {})[first_col + offset] = _xls_number(
+                        _rk_value(rk)
+                    )
+            elif opcode == 0x0006 and len(body) >= 14:
+                row, col = struct.unpack_from("<HH", body, 0)
+                result = body[6:14]
+                if result[6:8] == b"\xff\xff":
+                    kind = result[0]
+                    if kind == 0:
+                        pending = (row, col)
+                    elif kind == 1:
+                        rows_map.setdefault(row, {})[col] = "TRUE" if result[2] else "FALSE"
+                    elif kind == 2:
+                        rows_map.setdefault(row, {})[col] = "#ERROR"
+                else:
+                    rows_map.setdefault(row, {})[col] = _xls_number(
+                        struct.unpack("<d", result)[0]
+                    )
+            elif opcode == 0x0207 and pending is not None:
+                text, _used = _biff_string(body, 0)
+                rows_map.setdefault(pending[0], {})[pending[1]] = text
+                pending = None
+            elif opcode == 0x0205 and len(body) >= 8:
+                row, col = struct.unpack_from("<HH", body, 0)
+                rows_map.setdefault(row, {})[col] = (
+                    "TRUE" if body[6] else ("FALSE" if not body[7] else "#ERROR")
+                )
+        if not rows_map:
+            continue
+        max_row = max(rows_map)
+        max_col = max((max(cols) for cols in rows_map.values() if cols), default=-1)
+        if max_row >= _MAX_ROWS or max_col >= _MAX_COLUMNS:
+            raise ConversionFailed("worksheet exceeds the cell limit")
+        rows = [
+            [rows_map.get(row, {}).get(col, "") for col in range(max_col + 1)]
+            for row in range(max_row + 1)
+        ]
+        sheets.append({"name": name or f"Sheet{number}", "rows": rows})
+    if not sheets:
+        raise ConversionFailed("workbook contains no readable cells")
+    props = _ole_summary(reader)
+    return {
+        "type": "xls",
+        "title": props.get("title", ""),
+        "author": props.get("author", ""),
+        "application": props.get("application", ""),
+        "sheets": sheets,
+    }
+
+
+def _parse_ppt(path: Path) -> dict[str, object]:
+    reader = _CfbReader(path.read_bytes())
+    stream = _cfb_stream(reader, "PowerPoint Document")
+    if not stream:
+        raise ConversionFailed("not a PowerPoint 97-2003 binary presentation")
+    texts: list[str] = []
+
+    def walk(start: int, end: int, depth: int) -> None:
+        if depth > 32:
+            return
+        pos = start
+        while pos + 8 <= end:
+            ver_inst, rec_type, rec_len = struct.unpack_from("<HHI", stream, pos)
+            if rec_type == 0 and rec_len == 0:
+                break
+            body_start = pos + 8
+            body_end = body_start + rec_len
+            if body_end > end:
+                break
+            version = ver_inst & 0x0F
+            if version == 0x0F:
+                if rec_type != 4080:  # skip SlideListWithText outline duplicates
+                    walk(body_start, body_end, depth + 1)
+            elif rec_type == 4000:
+                texts.append(stream[body_start:body_end].decode("utf-16-le", "replace"))
+            elif rec_type == 4008:
+                texts.append(stream[body_start:body_end].decode("cp1252", "replace"))
+            elif rec_type == 4026:
+                raw = stream[body_start:body_end]
+                texts.append(raw.decode("cp1252", "replace").rstrip("\x00"))
+            pos = body_end
+
+    walk(0, len(stream), 0)
+    slides: list[str] = []
+    for text in texts:
+        value = text.replace("\r", "\n").replace("\x0b", "\n").replace("\x00", "")
+        value = "".join(char for char in value if char in "\n\t" or ord(char) >= 32)
+        value = value.strip()
+        if value:
+            slides.append(value)
+    if not slides:
+        raise ConversionFailed("presentation contains no readable text")
+    props = _ole_summary(reader)
+    return {
+        "type": "ppt",
+        "title": props.get("title", ""),
+        "author": props.get("author", ""),
+        "application": props.get("application", ""),
+        "slides": slides,
+        "text": "\n\n".join(slides),
+    }
+
+
+class LegacyDocConverter(Converter):
+    name = "doc-text"
+    sources = frozenset({"doc"})
+    targets = frozenset({"txt", "md", "json"})
+    cost = 6
+    note = "Extract text from Word 97-2003 binary documents"
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        document = _parse_doc(source)
+        dst = ctx.target_ext(target)
+        if dst == "json":
+            _write_text(target, json.dumps(document, ensure_ascii=False, indent=2))
+            return
+        if dst == "md":
+            lines = [f"# {document['title'] or source.stem}", ""]
+            if document["author"]:
+                lines.append(f"- **Author:** {document['author']}")
+                lines.append("")
+            lines.append(str(document["text"]))
+            _write_text(target, "\n".join(lines) + "\n")
+            return
+        lines = []
+        if document["title"]:
+            lines.append(f"Title: {document['title']}")
+        if document["author"]:
+            lines.append(f"Author: {document['author']}")
+        if lines:
+            lines.append("")
+        lines.append(str(document["text"]))
+        _write_text(target, "\n".join(lines) + "\n")
+
+
+class LegacyXlsConverter(Converter):
+    name = "xls-table"
+    sources = frozenset({"xls"})
+    targets = frozenset({"csv", "tsv", "json", "txt", "md"})
+    cost = 6
+    note = "Extract worksheets from Excel 97-2003 binary workbooks"
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        workbook = _parse_xls(source)
+        sheets = workbook["sheets"]
+        dst = ctx.target_ext(target)
+        if dst == "json":
+            _write_text(target, json.dumps(workbook, ensure_ascii=False, indent=2))
+        elif dst in {"csv", "tsv"}:
+            selected = _pick_first_sheet(sheets, ctx)
+            _write_text(target, _delimited(selected["rows"], "\t" if dst == "tsv" else ","))
+        else:
+            _write_text(target, _flatten_sheets(sheets))
+
+
+class LegacyPptConverter(Converter):
+    name = "ppt-text"
+    sources = frozenset({"ppt"})
+    targets = frozenset({"txt", "md", "json"})
+    cost = 6
+    note = "Extract slide text from PowerPoint 97-2003 binary presentations"
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        presentation = _parse_ppt(source)
+        dst = ctx.target_ext(target)
+        if dst == "json":
+            _write_text(target, json.dumps(presentation, ensure_ascii=False, indent=2))
+            return
+        if dst == "md":
+            lines = [f"# {presentation['title'] or source.stem}", ""]
+            for index, slide in enumerate(presentation["slides"], 1):
+                lines.append(f"## Slide {index}")
+                lines.append("")
+                lines.append(slide)
+                lines.append("")
+            _write_text(target, "\n".join(lines).rstrip() + "\n")
+            return
+        _write_text(target, "\n\n".join(presentation["slides"]) + "\n")
+
+
 for _converter in (
     FlatOdfConverter(),
     WordmlConverter(),
@@ -1789,5 +2335,8 @@ for _converter in (
     VsdxConverter(),
     DrawioConverter(),
     MsgConverter(),
+    LegacyDocConverter(),
+    LegacyXlsConverter(),
+    LegacyPptConverter(),
 ):
     register(_converter)
