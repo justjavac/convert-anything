@@ -290,5 +290,138 @@ class WarcConverter(Converter):
             raise ConversionFailed(f"unsupported target format: {dst}")
 
 
-for _converter in (MhtmlConverter(), WarcConverter()):
+# -- ARC (Internet Archive) ------------------------------------------------
+
+def _parse_arc(data: bytes) -> list[dict[str, Any]]:
+    """Parse ARC records: ``URL IP timestamp mime length`` header + HTTP payload."""
+    records: list[dict[str, Any]] = []
+    position = 0
+    length = len(data)
+    while position < length:
+        while position < length and data[position:position + 1] in (b"\r", b"\n"):
+            position += 1
+        if position >= length:
+            break
+        line_end = data.find(b"\n", position)
+        if line_end < 0:
+            raise ConversionFailed("truncated ARC header line")
+        header = data[position:line_end].strip().decode("utf-8", "replace")
+        position = line_end + 1
+        fields = header.split()
+        if len(fields) < 5:
+            raise ConversionFailed(f"malformed ARC header: {header[:80]!r}")
+        try:
+            body_length = int(fields[4])
+        except ValueError as exc:
+            raise ConversionFailed(f"invalid ARC length: {fields[4]!r}") from exc
+        if body_length < 0 or body_length > _MAX_WARC_BODY:
+            raise ConversionFailed("ARC record body length out of range")
+        if position + body_length > length:
+            raise ConversionFailed("ARC record body is truncated")
+        body = data[position:position + body_length]
+        position += body_length
+        records.append({
+            "url": fields[0],
+            "ip": fields[1],
+            "timestamp": fields[2],
+            "content_type": fields[3],
+            "headers": {"Content-Type": fields[3]},
+            "body_base64": base64.b64encode(body).decode("ascii"),
+        })
+        if len(records) > _MAX_RECORDS:
+            raise ConversionFailed("ARC record limit exceeded")
+    if not records:
+        raise ConversionFailed("ARC file contains no records")
+    return records
+
+
+def _arc_records_from_json(value: Any) -> list[dict[str, Any]]:
+    if isinstance(value, dict):
+        value = value.get("records", [value])
+    if not isinstance(value, list):
+        raise ConversionFailed("ARC JSON must be a list of records")
+    records: list[dict[str, Any]] = []
+    for item in value:
+        if not isinstance(item, dict):
+            raise ConversionFailed("ARC record must be an object")
+        body_b64 = item.get("body_base64", "")
+        if not isinstance(body_b64, str):
+            raise ConversionFailed("ARC body_base64 must be a base64 string")
+        try:
+            body = base64.b64decode(body_b64.encode("ascii"), validate=True)
+        except (binascii.Error, ValueError, UnicodeEncodeError) as exc:
+            raise ConversionFailed("invalid ARC body_base64 payload") from exc
+        records.append({
+            "url": str(item.get("url", "")),
+            "ip": str(item.get("ip", "0.0.0.0")),
+            "timestamp": str(item.get("timestamp", "00000000000000")),
+            "content_type": str(item.get("content_type", "application/http")),
+            "body": body,
+        })
+    if not records:
+        raise ConversionFailed("no ARC records to write")
+    return records
+
+
+def _write_arc(records: list[dict[str, Any]]) -> bytes:
+    chunks: list[bytes] = []
+    for record in records:
+        body = record.get("body")
+        if body is None:
+            try:
+                body = base64.b64decode(
+                    str(record.get("body_base64", "")).encode("ascii"), validate=True
+                )
+            except (binascii.Error, ValueError, UnicodeEncodeError) as exc:
+                raise ConversionFailed("invalid ARC body_base64 payload") from exc
+        header = (
+            f"{record.get('url','')} {record.get('ip','0.0.0.0')} "
+            f"{record.get('timestamp','00000000000000')} "
+            f"{record.get('content_type','application/http')} {len(body)}"
+        )
+        chunks.append(header.encode("utf-8") + b"\n" + body + b"\n")
+    return b"".join(chunks)
+
+
+class ArcConverter(Converter):
+    name = "arc-convert"
+    sources = frozenset({"arc", "json"})
+    targets = frozenset({"arc", "json"})
+    cost = 3
+    note = "Convert Internet Archive ARC records to/from JSON (headers and base64 bodies)"
+    pairs = frozenset({("arc", "json"), ("json", "arc")})
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "arc":
+            records = _parse_arc(source.read_bytes())
+        elif src == "json":
+            try:
+                value = json.loads(_read_text(source))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+            records = _arc_records_from_json(value)
+        else:
+            raise ConversionFailed(f"unsupported source format: {src}")
+        if dst == "arc":
+            target.write_bytes(_write_arc(records))
+        elif dst == "json":
+            serializable = [
+                {
+                    "url": record["url"],
+                    "ip": record["ip"],
+                    "timestamp": record["timestamp"],
+                    "content_type": record["content_type"],
+                    "body_base64": record["body_base64"]
+                    if "body_base64" in record
+                    else base64.b64encode(record["body"]).decode("ascii"),
+                }
+                for record in records
+            ]
+            _write_text(target, json.dumps(serializable, ensure_ascii=False, indent=2) + "\n")
+        else:
+            raise ConversionFailed(f"unsupported target format: {dst}")
+
+
+for _converter in (MhtmlConverter(), WarcConverter(), ArcConverter()):
     register(_converter)

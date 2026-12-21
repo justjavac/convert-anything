@@ -42,6 +42,8 @@ _PILLOW_CANONICAL = {
     "PSD": "psd",
     "CUR": "cur",
     "FLI": "fli",
+    "IM": "im",
+    "MSP": "msp",
 }
 
 # Canonical format -> Pillow plugin name, where they differ.

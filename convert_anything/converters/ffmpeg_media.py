@@ -31,6 +31,8 @@ _AUDIO_CODEC = {
     "au": "pcm_s16be",
     "gsm": "libgsm",
     "voc": "pcm_s16le",
+    "alac": "alac",
+    "g722": "g722",
 }
 
 _AUDIO_CONTAINER = {
@@ -46,6 +48,8 @@ _AUDIO_CONTAINER = {
     "au": "au",
     "gsm": "gsm",
     "voc": "voc",
+    "alac": "ipod",
+    "g722": "g722",
 }
 
 _VIDEO_CODEC = {
@@ -67,6 +71,8 @@ _VIDEO_CODEC = {
     "mpg": ("mpeg2video", "mp2"),
     "m1v": ("mpeg1video", "mp2"),
     "m2v": ("mpeg2video", "mp2"),
+    "h261": ("h261", "mp2"),
+    "h263": ("h263", "mp2"),
 }
 
 _VIDEO_CONTAINER = {
@@ -81,6 +87,8 @@ _VIDEO_CONTAINER = {
     "mpg": "mpeg",
     "m1v": "mpeg1video",
     "m2v": "mpeg2video",
+    "h261": "h261",
+    "h263": "h263",
 }
 
 _FASTSTART = frozenset({"mp4", "mov", "m4v"})
@@ -106,11 +114,14 @@ def _ffmpeg(args: list[str]) -> None:
 def _audio_args(target: str, ctx: ConvertContext) -> list[str]:
     codec = ctx.options.get("codec") or _AUDIO_CODEC.get(target, "libmp3lame")
     args = ["-vn", "-c:a", codec]
-    if ctx.options.get("bitrate") and target not in {"wav", "flac", "aiff", "caf", "wv", "au", "voc"}:
+    if ctx.options.get("bitrate") and target not in {"wav", "flac", "aiff", "caf", "wv", "au", "voc", "alac", "g722"}:
         args += ["-b:a", ctx.options["bitrate"]]
     if target == "gsm":
         # libgsm only accepts 8 kHz mono input.
         args += ["-ar", "8000", "-ac", "1"]
+    elif target == "g722":
+        # G.722 operates on 16 kHz mono input.
+        args += ["-ar", "16000", "-ac", "1"]
     elif target == "amr":
         args += ["-ar", ctx.options.get("sample_rate", "8000"), "-ac", ctx.options.get("channels", "1")]
     else:
@@ -129,7 +140,7 @@ class AudioToAudio(Converter):
     targets = frozenset({"@audio"})
     cost = 3
     requires = ("ffmpeg",)
-    note = "Re-encode between mp3, mp2, gsm, wav, voc, flac, aac, m4a, ogg, opus, wma, aiff and au"
+    note = "Re-encode between mp3, mp2, gsm, alac, g722, wav, voc, flac, aac, m4a, ogg, opus, wma, aiff and au"
 
     def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
         _ffmpeg(["-i", str(source), *_audio_args(ctx.target_ext(target), ctx), str(target)])
@@ -141,7 +152,7 @@ class VideoToVideo(Converter):
     targets = frozenset({"@video"})
     cost = 3
     requires = ("ffmpeg",)
-    note = "Transcode video containers and codecs (including m1v/m2v); supports scale, fps, crf, bitrate, vcodec, acodec, no_audio"
+    note = "Transcode video containers and codecs (including m1v/m2v/h261/h263); supports scale, fps, crf, bitrate, vcodec, acodec, no_audio"
 
     def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
         ext = ctx.target_ext(target)
@@ -156,11 +167,15 @@ class VideoToVideo(Converter):
             w = width or -2
             h = height or -2
             filters.append(f"scale={w}:{h}")
+        elif ext in {"h261", "h263"}:
+            # H.261/H.263 encoders only accept fixed picture sizes (QCIF/CIF/...).
+            # 176x144 (QCIF) is supported by both, so use it as the safe default.
+            filters.append("scale=176:144")
         if filters:
             args += ["-vf", ",".join(filters)]
         if ctx.options.get("fps"):
             args += ["-r", ctx.options["fps"]]
-        elif ext in {"m1v", "m2v"}:
+        elif ext in {"m1v", "m2v", "h261", "h263"}:
             # Raw MPEG elementary streams only accept the broadcast frame rates.
             args += ["-r", "25"]
         args += ["-c:v", vcodec, "-pix_fmt", "yuv420p"]
@@ -168,7 +183,7 @@ class VideoToVideo(Converter):
             args += ["-crf", str(int(ctx.number("crf", 23)))]
         elif ctx.options.get("bitrate"):
             args += ["-b:v", ctx.options["bitrate"]]
-        if ctx.flag("no_audio") or ext in {"m1v", "m2v"}:
+        if ctx.flag("no_audio") or ext in {"m1v", "m2v", "h261", "h263"}:
             args += ["-an"]
         else:
             args += ["-c:a", acodec]

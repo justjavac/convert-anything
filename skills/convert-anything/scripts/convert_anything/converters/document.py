@@ -345,9 +345,42 @@ def _flatten_sheets(sheets: list[dict[str, object]]) -> str:
 
 
 _WORD = frozenset({"docx", "docm", "dotx", "dotm"})
-_SHEET = frozenset({"xlsx", "xlsm", "xltx", "xltm", "xlam", "ods", "ots"})
+_SHEET = frozenset({"xlsx", "xlsm", "xltx", "xltm", "xlam", "ods", "ots", "odc"})
 _SLIDES = frozenset({"pptx", "pptm", "potx", "potm", "ppsx", "ppsm"})
-_TEXT_DOC = frozenset({"odt", "odp", "ott", "otp", "odg"})
+_TEXT_DOC = frozenset({"odt", "odp", "ott", "otp", "odg", "odm"})
+
+
+class OdfChartConverter(Converter):
+    name = "odf-chart"
+    sources = frozenset({"odc"})
+    targets = frozenset({"json", "md", "txt", "csv", "tsv"})
+    cost = 6
+    note = "Extract chart data tables from an ODF chart document"
+    pairs = frozenset(("odc", target) for target in ("json", "md", "txt", "csv", "tsv"))
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        with zipfile.ZipFile(source) as root:
+            sheets = _ods_sheets(root)
+        dst = ctx.target_ext(target)
+        document = {"type": "odc", "charts": sheets}
+        if dst == "json":
+            target.write_text(json.dumps(document, ensure_ascii=False, indent=2), encoding="utf-8")
+            return
+        if dst in {"csv", "tsv"}:
+            selected = _pick_sheet(sheets, ctx.options.get("sheet", "").strip())
+            buffer = io.StringIO(newline="")
+            writer = csv.writer(buffer, delimiter="\t" if dst == "tsv" else ",", lineterminator="\n")
+            for row in selected["rows"]:
+                writer.writerow(row)
+            target.write_text(buffer.getvalue(), encoding="utf-8")
+            return
+        parts: list[str] = []
+        for sheet in sheets:
+            parts.append(f"# {sheet['name']}")
+            parts.extend("\t".join(str(value) for value in row) for row in sheet["rows"])
+        if dst == "md":
+            parts = ["# ODF chart", "", *parts]
+        target.write_text("\n".join(parts) + "\n", encoding="utf-8")
 
 
 class DocumentTextConverter(Converter):
@@ -355,11 +388,11 @@ class DocumentTextConverter(Converter):
     sources = frozenset(
         {"docx", "docm", "dotx", "dotm", "xlsx", "xlsm", "xltx", "xltm", "xlam",
          "pptx", "pptm", "potx", "potm", "ppsx", "ppsm",
-         "odt", "ods", "odp", "ott", "ots", "otp", "odg", "epub", "rtf", "ipynb", "fb2"}
+         "odt", "ods", "odp", "ott", "ots", "otp", "odg", "odm", "epub", "rtf", "ipynb", "fb2"}
     )
     targets = frozenset({"txt", "md", "json"})
     cost = 6
-    note = "Extract text from DOCX/XLSX/PPTX (incl. macro and template variants), ODF (incl. templates and graphics), EPUB, RTF, notebooks and FB2"
+    note = "Extract text from DOCX/XLSX/PPTX (incl. macro and template variants), ODF (incl. templates, graphics and master documents), EPUB, RTF, notebooks and FB2"
 
     def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
         fmt = ctx.source_ext(source)
@@ -382,7 +415,7 @@ class DocumentTextConverter(Converter):
                     text = _pptx_text(root)
                     data = {"type": fmt, "text": text}
                 elif fmt in _SHEET:
-                    sheets = _ods_sheets(root) if fmt in {"ods", "ots"} else _xlsx_data(root)
+                    sheets = _ods_sheets(root) if fmt in {"ods", "ots", "odc"} else _xlsx_data(root)
                     text = _flatten_sheets(sheets)
                     data = {"type": fmt, "sheets": sheets}
                 elif fmt in _TEXT_DOC:
@@ -435,7 +468,7 @@ class SheetTableConverter(Converter):
     def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
         fmt = ctx.source_ext(source)
         with zipfile.ZipFile(source) as root:
-            sheets = _ods_sheets(root) if fmt in {"ods", "ots"} else _xlsx_data(root)
+            sheets = _ods_sheets(root) if fmt in {"ods", "ots", "odc"} else _xlsx_data(root)
         if not sheets:
             raise ConversionFailed(f"No worksheet found in {fmt} file: {source.name}")
         choice = ctx.options.get("sheet", "").strip()
@@ -729,6 +762,7 @@ class MarkupDocumentConverter(Converter):
 
 
 register(MarkupDocumentConverter())
+register(OdfChartConverter())
 register(DocumentTextConverter())
 register(PdfTextConverter())
 register(SheetTableConverter())

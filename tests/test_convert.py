@@ -6558,5 +6558,302 @@ class RoundTenFormatTests(unittest.TestCase):
                 self.assertTrue(find_route(source, target))
 
 
+class RoundElevenFormatTests(unittest.TestCase):
+    """IM/MSP, ALAC/G722, H.261/H.263, ISO/Egg, ODF chart/master, TestNG/NUnit, bedGraph/MAF, GJF, sudoers/squid, journal, ARC and JWK."""
+
+    def setUp(self) -> None:
+        self.temp = tempfile.TemporaryDirectory(prefix="ca-round11-test-")
+        self.work = Path(self.temp.name)
+
+    def tearDown(self) -> None:
+        self.temp.cleanup()
+
+    def write(self, name: str, text: str | None = None, data: bytes | None = None) -> Path:
+        path = self.work / name
+        if data is not None:
+            path.write_bytes(data)
+        else:
+            path.write_text(text or "", encoding="utf-8")
+        return path
+
+    def load(self, path: Path) -> object:
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    def test_im_and_msp_images(self) -> None:
+        from PIL import Image
+
+        png = self.work / "src.png"
+        Image.new("RGB", (8, 8), (255, 0, 0)).save(str(png))
+        im = convert(png, self.work / "out.im").target
+        self.assertGreater(im.stat().st_size, 0)
+        self.assertEqual(detect(im), "im")
+        back = convert(im, self.work / "back_im.png").target
+        with Image.open(back) as image:
+            self.assertEqual(image.size, (8, 8))
+            self.assertEqual(image.convert("RGB").getpixel((0, 0)), (255, 0, 0))
+
+        mono = self.work / "mono.png"
+        Image.new("1", (8, 8), 1).save(str(mono))
+        msp = convert(mono, self.work / "out.msp").target
+        self.assertGreater(msp.stat().st_size, 0)
+        self.assertEqual(detect(msp), "msp")
+        self.assertTrue(find_route("msp", "png"))
+
+    def test_alac_and_g722_audio(self) -> None:
+        import shutil
+        import wave
+
+        if not shutil.which("ffmpeg"):
+            self.skipTest("ffmpeg is not available")
+        wav = self.work / "tone.wav"
+        with wave.open(str(wav), "wb") as handle:
+            handle.setnchannels(1)
+            handle.setsampwidth(2)
+            handle.setframerate(16000)
+            handle.writeframes(b"\x00\x00" * 16000)
+        for ext in ("alac", "g722"):
+            with self.subTest(ext=ext):
+                out = convert(wav, self.work / f"out.{ext}").target
+                self.assertGreater(out.stat().st_size, 0)
+                self.assertEqual(detect(out), ext)
+                back = convert(out, self.work / f"back_{ext}.wav").target
+                with wave.open(str(back), "rb") as handle:
+                    self.assertEqual(handle.getframerate(), 16000)
+                    self.assertEqual(handle.getnchannels(), 1)
+
+    def test_h261_and_h263_video(self) -> None:
+        import shutil
+        import subprocess
+
+        binary = shutil.which("ffmpeg")
+        if not binary:
+            self.skipTest("ffmpeg is not available")
+        source = subprocess.run(
+            [binary, "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi",
+             "-i", "testsrc=size=176x144:rate=25:duration=0.4",
+             "-c:v", "libx264", "-pix_fmt", "yuv420p", str(self.work / "clip.mp4")],
+            capture_output=True,
+        )
+        self.assertEqual(source.returncode, 0, source.stderr.decode("utf-8", "replace"))
+        mp4 = self.work / "clip.mp4"
+        for ext in ("h261", "h263"):
+            with self.subTest(ext=ext):
+                elementary = convert(mp4, self.work / f"clip.{ext}").target
+                self.assertGreater(elementary.stat().st_size, 0)
+                self.assertEqual(detect(elementary), ext)
+                decoded = convert(elementary, self.work / f"back_{ext}.mp4").target
+                self.assertGreater(decoded.stat().st_size, 0)
+
+    def test_iso_and_egg_packages(self) -> None:
+        import struct
+        import zipfile
+
+        pvd = bytearray(2048)
+        pvd[0] = 1
+        pvd[1:6] = b"CD001"
+        pvd[6] = 1
+        pvd[8:13] = b"LINUX"
+        pvd[40:48] = b"DEMO_VOL"
+        pvd[80:84] = struct.pack("<I", 100)
+        pvd[84:88] = struct.pack(">I", 100)
+        pvd[128:130] = struct.pack("<H", 2048)
+        iso = self.write("disk.iso", data=bytes(32768) + bytes(pvd) + bytes(2048))
+        self.assertEqual(sniff(iso), "iso")
+        document = self.load(convert(iso, self.work / "iso.json").target)
+        self.assertEqual(document["volume_identifier"], "DEMO_VOL")
+        self.assertEqual(document["logical_block_size"], 2048)
+
+        egg = self.write("demo.egg", data=b"")
+        with zipfile.ZipFile(egg, "w") as archive:
+            archive.writestr("EGG-INFO/PKG-INFO", "Name: demo\nVersion: 1.0\nSummary: A demo\n")
+            archive.writestr("EGG-INFO/requires.txt", "requests\n")
+            archive.writestr("demo/__init__.py", "")
+        self.assertEqual(sniff(egg), "egg")
+        document = self.load(convert(egg, self.work / "egg.json").target)
+        self.assertEqual(document["metadata"]["Name"], "demo")
+        self.assertIn("requests", document["requires"])
+
+    def test_odf_chart_and_master(self) -> None:
+        import zipfile
+
+        content = (
+            '<?xml version="1.0"?>'
+            '<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"'
+            ' xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0"'
+            ' xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0">'
+            '<office:body><office:spreadsheet><table:table table:name="Chart1">'
+            '<table:table-row><table:table-cell office:value-type="string"><text:p>Category</text:p></table:table-cell>'
+            '</table:table-row></table:table></office:spreadsheet></office:body></office:document-content>'
+        )
+        odc = self.write("chart.odc", data=b"")
+        with zipfile.ZipFile(odc, "w") as archive:
+            archive.writestr("mimetype", "application/vnd.oasis.opendocument.chart")
+            archive.writestr("content.xml", content)
+        self.assertEqual(sniff(odc), "odc")
+        document = self.load(convert(odc, self.work / "odc.json").target)
+        self.assertEqual(len(document["charts"]), 1)
+        csv = convert(odc, self.work / "odc.csv").target
+        self.assertIn("Category", csv.read_text(encoding="utf-8"))
+
+        odm = self.write("master.odm", data=b"")
+        master = (
+            '<?xml version="1.0"?><office:document-content'
+            ' xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"'
+            ' xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0">'
+            '<office:body><office:text><text:p>Master content</text:p>'
+            '</office:text></office:body></office:document-content>'
+        )
+        with zipfile.ZipFile(odm, "w") as archive:
+            archive.writestr("mimetype", "application/vnd.oasis.opendocument.text-master")
+            archive.writestr("content.xml", master)
+        self.assertEqual(sniff(odm), "odm")
+        text = convert(odm, self.work / "odm.txt").target
+        self.assertIn("Master content", text.read_text(encoding="utf-8"))
+
+    def test_testng_and_nunit_reports(self) -> None:
+        testng = self.write(
+            "results.testng",
+            text='<?xml version="1.0"?><testng-results><suite name="S">'
+                 '<test-method name="t1" status="PASS" duration-ms="12"/></suite></testng-results>',
+        )
+        self.assertEqual(sniff(testng), "testng")
+        document = self.load(convert(testng, self.work / "testng.json").target)
+        self.assertEqual(document["counts"], {"pass": 1})
+        self.assertEqual(document["total"], 1)
+
+        nunit = self.write(
+            "results.nunit",
+            text='<?xml version="1.0"?><test-run><test-case name="t1" result="Passed"'
+                 ' duration="0.5" classname="Demo"/></test-run>',
+        )
+        self.assertEqual(sniff(nunit), "nunit")
+        document = self.load(convert(nunit, self.work / "nunit.json").target)
+        self.assertEqual(document["counts"], {"passed": 1})
+        csv = convert(nunit, self.work / "nunit.csv").target
+        self.assertIn("t1", csv.read_text(encoding="utf-8"))
+
+    def test_bedgraph_and_maf(self) -> None:
+        bg = self.write(
+            "track.bedgraph",
+            text="track type=bedGraph\nchr1 0 100 1.5\nchr1 100 200 2.0\n",
+        )
+        self.assertEqual(sniff(bg), "bedgraph")
+        rows = self.load(convert(bg, self.work / "bg.json").target)
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(rows[0]["value"], 1.5)
+        back = convert(self.work / "bg.json", self.work / "bg_back.bedgraph").target
+        self.assertIn("track type=bedGraph", back.read_text(encoding="utf-8"))
+
+        maf = self.write(
+            "align.maf",
+            text="##maf version=1\na score=1\ns human 0 10 + 10 ACGT\n"
+                 "s mouse 0 10 + 10 ACGT\n",
+        )
+        self.assertEqual(sniff(maf), "maf")
+        document = self.load(convert(maf, self.work / "maf.json").target)
+        self.assertEqual(len(document["blocks"]), 1)
+        self.assertEqual(len(document["blocks"][0]["sequences"]), 2)
+        roundtrip = convert(self.work / "maf.json", self.work / "back.maf").target
+        self.assertIn("##maf version=1", roundtrip.read_text(encoding="utf-8"))
+
+    def test_gjf_gaussian_input(self) -> None:
+        gjf = self.write(
+            "mol.gjf",
+            text="# B3LYP/6-31G\n\nwater\n0 1\n"
+                 "O 0.0 0.0 0.0\nH 0.0 0.0 0.96\nH 0.9 0.0 -0.24\n",
+        )
+        self.assertEqual(sniff(gjf), "gjf")
+        document = self.load(convert(gjf, self.work / "gjf.json").target)
+        self.assertEqual(document["title"], "water")
+        self.assertEqual(len(document["atoms"]), 3)
+        self.assertEqual(document["charge"], 0)
+        xyz = convert(gjf, self.work / "mol.xyz").target
+        self.assertIn("O", xyz.read_text(encoding="utf-8"))
+        roundtrip = convert(self.work / "gjf.json", self.work / "back.gjf").target
+        self.assertIn("B3LYP", roundtrip.read_text(encoding="utf-8"))
+
+    def test_sudoers_and_squid_configs(self) -> None:
+        sudo = self.write("sudoers", text="root ALL=(ALL) ALL\nDefaults env_reset\n")
+        self.assertEqual(sniff(sudo), "sudoers")
+        document = self.load(convert(sudo, self.work / "sudo.json").target)
+        self.assertEqual(len(document["entries"]), 2)
+        self.assertEqual(document["entries"][0]["user"], "root")
+        back = convert(self.work / "sudo.json", self.work / "sudo_back.sudoers").target
+        self.assertIn("root ALL", back.read_text(encoding="utf-8"))
+
+        squid = self.write(
+            "squid.conf",
+            text="http_port 3128\nacl localnet src 10.0.0.0/8\nhttp_access allow localnet\n",
+        )
+        self.assertEqual(sniff(squid), "squid")
+        document = self.load(convert(squid, self.work / "squid.json").target)
+        self.assertEqual(len(document["entries"]), 3)
+        back = convert(squid, self.work / "squid_back.squid").target
+        self.assertIn("http_port 3128", back.read_text(encoding="utf-8"))
+
+    def test_journal_export(self) -> None:
+        journal = self.write(
+            "export.journal",
+            text="__CURSOR=s=1;i=2\nMESSAGE=hello\n_PID=123\nPRIORITY=6\n\n"
+                 "__CURSOR=s=1;i=3\nMESSAGE=world\n_PID=124\nPRIORITY=5\n",
+        )
+        self.assertEqual(sniff(journal), "journal")
+        entries = self.load(convert(journal, self.work / "journal.json").target)
+        self.assertEqual(len(entries), 2)
+        self.assertEqual(entries[0]["MESSAGE"], "hello")
+        back = convert(self.work / "journal.json", self.work / "back.journal").target
+        self.assertIn("MESSAGE=hello", back.read_text(encoding="utf-8"))
+
+    def test_arc_and_jwk(self) -> None:
+        body = b"HTTP/1.0 200 OK\r\nContent-Type: text/html\r\n\r\n<h1>hi</h1>"
+        arc = self.write(
+            "data.arc",
+            data=b"http://example.com 127.0.0.1 20200101000000 text/html "
+                 + str(len(body)).encode() + b"\n" + body + b"\n",
+        )
+        self.assertEqual(sniff(arc), "arc")
+        records = self.load(convert(arc, self.work / "arc.json").target)
+        self.assertEqual(records[0]["url"], "http://example.com")
+        roundtrip = convert(self.work / "arc.json", self.work / "back.arc").target
+        self.assertIn(b"http://example.com", roundtrip.read_bytes())
+
+        jwk = self.write(
+            "key.jwk",
+            text='{"keys":[{"kty":"RSA","n":"abc","e":"AQAB","kid":"k1"}]}',
+        )
+        self.assertEqual(sniff(jwk), "jwk")
+        document = self.load(convert(jwk, self.work / "jwk.json").target)
+        self.assertEqual(len(document["keys"]), 1)
+        md = convert(jwk, self.work / "jwk.md").target
+        self.assertIn("kty: RSA", md.read_text(encoding="utf-8"))
+
+    def test_round11_aliases_and_routes(self) -> None:
+        expected = {
+            "im": "imimage", "msp": "mspaint", "alac": "applelossless",
+            "g722": "g722audio", "h261": "h261video", "h263": "h263video",
+            "iso": "iso9660", "egg": "pythonegg", "odc": "opendocumentchart",
+            "odm": "opendocumentmaster", "testng": "testngresults",
+            "nunit": "nunitresults", "bedgraph": "bedgraphtrack",
+            "maf": "multiplealignment", "gjf": "gaussianinput",
+            "sudoers": "sudoersfile", "squid": "squidconf",
+            "journal": "systemdjournal", "arc": "internetarchivearc",
+            "jwk": "jsonwebkey",
+        }
+        for canonical, alias in expected.items():
+            with self.subTest(alias=alias):
+                self.assertEqual(normalize(canonical), canonical)
+                self.assertEqual(normalize(alias), canonical)
+        pairs = [
+            ("im", "png"), ("msp", "png"), ("wav", "alac"), ("wav", "g722"),
+            ("mp4", "h261"), ("mp4", "h263"), ("iso", "json"), ("egg", "json"),
+            ("odc", "csv"), ("odm", "txt"), ("testng", "json"), ("nunit", "csv"),
+            ("bedgraph", "json"), ("maf", "json"), ("gjf", "xyz"),
+            ("sudoers", "json"), ("squid", "json"), ("journal", "json"),
+            ("arc", "json"), ("jwk", "md"),
+        ]
+        for source, target in pairs:
+            with self.subTest(source=source, target=target):
+                self.assertTrue(find_route(source, target))
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,7 +1,7 @@
 """Extension aliases recognized by convert-anything.
 
 These aliases map real-world file extensions onto the canonical formats in
-``formats.GROUPS``. They make the skill accept 1,532 input format names while
+``formats.GROUPS``. They make the skill accept 1,583 input format names while
 keeping the routing graph small: every alias is resolved to one canonical
 format before conversion. Text-style aliases are read as UTF-8 text; media
 aliases are decoded by content sniffing in ffmpeg/Pillow.
@@ -1039,6 +1039,35 @@ for _canonical, _names in _EXTRA_ALIASES.items():
     for _name in _names:
         EXTENSION_ALIASES[_name] = _canonical
 
+# Round 11 aliases: IM/MSP images, ALAC/G722 audio, H.261/H.263 video,
+# ISO 9660 and Python eggs, ODF charts/master documents, TestNG/NUnit reports,
+# bedGraph/MAF, Gaussian input, sudoers/squid, journal, ARC and JWK.
+_EXTRA_ALIASES = {
+    "im": ("im", "imimage"),
+    "msp": ("msp", "mspaint"),
+    "alac": ("alac", "applelossless"),
+    "g722": ("g722", "g722audio"),
+    "h261": ("h261", "h261video"),
+    "h263": ("h263", "h263video"),
+    "iso": ("iso", "iso9660", "cdimage"),
+    "egg": ("egg", "pythonegg"),
+    "odc": ("odc", "opendocumentchart"),
+    "odm": ("odm", "opendocumentmaster"),
+    "testng": ("testng", "testngresults"),
+    "nunit": ("nunit", "nunitresults"),
+    "bedgraph": ("bedgraph", "bedgraphtrack"),
+    "maf": ("maf", "multiplealignment"),
+    "gjf": ("gjf", "gaussianinput"),
+    "sudoers": ("sudoers", "sudoersfile"),
+    "squid": ("squid", "squidconf"),
+    "journal": ("journal", "journalctl", "systemdjournal"),
+    "arc": ("arc", "internetarchivearc"),
+    "jwk": ("jwk", "jsonwebkey"),
+}
+for _canonical, _names in _EXTRA_ALIASES.items():
+    for _name in _names:
+        EXTENSION_ALIASES[_name] = _canonical
+
 # Keep canonical names authoritative even if they appeared in a blob above.
 for _canonical in (
     "txt", "md", "html", "xml", "json", "csv", "tsv", "yaml", "ini",
@@ -1085,5 +1114,8 @@ for _canonical in (
     "cur", "fli", "gsm", "voc", "m1v", "m2v", "jar", "apk", "whl",
     "docbook", "ps", "sarif", "cucumber", "gro", "pqr", "haproxy",
     "dnsmasq", "ron", "uci", "npz",
+    "im", "msp", "alac", "g722", "h261", "h263", "iso", "egg",
+    "odc", "odm", "testng", "nunit", "bedgraph", "maf", "gjf",
+    "sudoers", "squid", "journal", "arc", "jwk",
 ):
     EXTENSION_ALIASES[_canonical] = _canonical

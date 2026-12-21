@@ -600,8 +600,73 @@ class KnownhostsConverter(Converter):
             raise ConversionFailed(f"unsupported target format: {dst}")
 
 
+# -- JSON Web Key (JWK) ----------------------------------------------------
+
+_JWK_PUBLIC_FIELDS = ("kty", "use", "key_ops", "alg", "kid", "x5c", "x5t", "n", "e", "crv", "x", "y")
+
+
+def _jwk_key(value: Any) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        raise ConversionFailed("JWK must be a JSON object")
+    if "kty" not in value:
+        raise ConversionFailed("JWK is missing the required 'kty' field")
+    return value
+
+
+def _jwk_document(value: Any) -> dict[str, Any]:
+    if isinstance(value, dict) and isinstance(value.get("keys"), list):
+        keys = [_jwk_key(item) for item in value["keys"]]
+        return {"keys": keys, "kind": "set"}
+    return {"keys": [_jwk_key(value)], "kind": "single"}
+
+
+def _jwk_summary(document: dict[str, Any], dst: str) -> str:
+    keys = document.get("keys", [])
+    assert isinstance(keys, list)
+    if dst == "json":
+        payload = {"keys": keys} if document.get("kind") == "set" else keys[0]
+        return json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
+    lines = [f"JWK {document.get('kind', 'single')}: {len(keys)} key(s)", ""]
+    for index, key in enumerate(keys, 1):
+        assert isinstance(key, dict)
+        lines.append(f"## Key {index}")
+        for field in _JWK_PUBLIC_FIELDS:
+            if field in key:
+                value = key[field]
+                if isinstance(value, list):
+                    value = ", ".join(str(item) for item in value)
+                lines.append(f"{field}: {value}")
+        lines.append("")
+    if dst == "md":
+        lines = ["# JSON Web Key", ""] + lines[2:]
+    return "\n".join(lines).rstrip() + "\n"
+
+
+class JwkConverter(Converter):
+    name = "jwk-convert"
+    sources = frozenset({"jwk", "json"})
+    targets = frozenset({"jwk", "json", "txt", "md"})
+    cost = 3
+    note = "Inspect JSON Web Keys (single key or key set) as JSON, text or Markdown"
+    pairs = frozenset(
+        (source, target)
+        for source in ("jwk", "json")
+        for target in ("jwk", "json", "txt", "md")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        try:
+            value = json.loads(_read_text(source))
+        except json.JSONDecodeError as exc:
+            raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        document = _jwk_document(value)
+        _write_text(target, _jwk_summary(document, dst))
+
+
 for _converter in (
     PemConverter(), DerConverter(), JwtConverter(),
-    SshpubkeyConverter(), KnownhostsConverter(),
+    SshpubkeyConverter(), KnownhostsConverter(), JwkConverter(),
 ):
     register(_converter)

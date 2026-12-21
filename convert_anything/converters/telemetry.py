@@ -1808,9 +1808,76 @@ class PcapngConverter(Converter):
             raise ConversionFailed(f"unsupported target format: {dst}")
 
 
+# -- systemd journal export ------------------------------------------------
+
+def _parse_journal(text: str) -> list[dict[str, object]]:
+    """Parse ``journalctl -o export`` records (FIELD=value lines, blank-separated)."""
+    entries: list[dict[str, object]] = []
+    current: dict[str, object] = {}
+    for raw in text.splitlines():
+        if raw == "":
+            if current:
+                entries.append(current)
+                current = {}
+            continue
+        if "=" not in raw:
+            continue
+        key, value = raw.split("=", 1)
+        current[key] = value
+    if current:
+        entries.append(current)
+    if not entries:
+        raise ConversionFailed("no journal export entries found")
+    return entries
+
+
+def _write_journal(entries: list[dict[str, object]]) -> str:
+    blocks: list[str] = []
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        lines = [f"{key}={value}" for key, value in entry.items() if not key.startswith("_")]
+        if lines:
+            blocks.append("\n".join(lines))
+    return "\n\n".join(blocks) + "\n"
+
+
+class JournalConverter(Converter):
+    name = "journal-convert"
+    sources = frozenset({"journal", "json", "csv", "tsv"})
+    targets = frozenset({"journal", "json", "csv", "tsv"})
+    cost = 3
+    note = "Convert systemd journal export entries to/from JSON, CSV and TSV"
+    pairs = frozenset(
+        (source, target)
+        for source in ("journal", "json", "csv", "tsv")
+        for target in ("journal", "json", "csv", "tsv")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "journal":
+            entries = _parse_journal(_read_text(source))
+        elif src == "json":
+            try:
+                value = json.loads(_read_text(source))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+            entries = value if isinstance(value, list) else [value]
+        else:
+            entries = _from_delimited(_read_text(source), "\t" if src == "tsv" else ",")
+        if dst == "journal":
+            _write_text(target, _write_journal(entries))
+        elif dst == "json":
+            _write_text(target, json.dumps(entries, ensure_ascii=False, indent=2) + "\n")
+        else:
+            _write_text(target, _delimited(entries, "\t" if dst == "tsv" else ","))
+
+
 for _converter in (
     PrometheusConverter(), PcapConverter(), LogfmtConverter(), InfluxConverter(),
     StatsdConverter(), GraphiteConverter(), CefConverter(), LtsvConverter(),
-    PcapngConverter(),
+    PcapngConverter(), JournalConverter(),
 ):
     register(_converter)

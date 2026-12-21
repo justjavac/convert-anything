@@ -14,10 +14,10 @@ loads this skill and handles a natural-language request end to end: inspect the
 input, plan a converter chain, execute it with the bundled local engine and
 verify the result. The CLI is an implementation detail, not the product.
 
-The engine recognizes 1,550 input format names (extensions, codec names,
-container names and aliases) and routes them through 346 canonical output
-formats using 225 registered converters, exposing 8,605 direct conversion pairs
-and 114,993 routable format pairs. It composes them cheapest-first, so `docx → PDF`
+The engine recognizes 1,583 input format names (extensions, codec names,
+container names and aliases) and routes them through 366 canonical output
+formats using 237 registered converters, exposing 9,309 direct conversion pairs
+and 128,601 routable format pairs. It composes them cheapest-first, so `docx → PDF`
 becomes `docx → txt → PDF` automatically. Nothing is uploaded and no model
 generates content.
 
@@ -188,6 +188,10 @@ Treat all of the following as triggers for this skill:
 - "把 `data.json5`、`config.hjson` 或 `payload.ubjson` 转成标准 JSON，把 `model.3mf` 或 `scene.gltf` 转成 OBJ/STL。"
 - "把 `ligand.mol` 转成 SDF/JSON，把 `dock.pdbqt` 转成 JSON，把 `position.fen` 转成 EPD，把 `clip.smil` 转成 M3U，把 `subs.usf` 转成 SRT。"
 - "从 `collection.ttc` 里提取一个 TTF/OTF，或读取 `font.bdf` 的字形数据；用 lzip 压缩或解压单个文件。"
+- "把 `icon.im` 或 `picture.msp` 转成 PNG，把 `song.wav` 转成 ALAC 或 G722，把 `clip.mp4` 转成 H.261/H.263。"
+- "把 `disk.iso` 的卷信息或 `pkg.egg` 的清单和依赖导成 JSON，把 `chart.odc` 的图表数据导成 CSV，把 `master.odm` 的文字抽出来。"
+- "把 `results.testng` 或 `results.nunit` 的测试用例导成表格，把 `track.bedgraph` 或 `align.maf` 转成 JSON，把 `mol.gjf` 转成 XYZ/JSON。"
+- "把 `sudoers` 规则、`squid.conf` 指令或 `journal` 导出条目转成 JSON/CSV，把 `data.arc` 的记录或 `key.jwk` 的密钥信息导成 JSON/表格。"
 
 Do not ask the user to remember command syntax or format aliases. Translate the
 request into engine calls internally and report the outcome in plain language.
