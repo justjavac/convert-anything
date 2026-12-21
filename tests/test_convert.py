@@ -6880,8 +6880,15 @@ class RoundTwelveFormatTests(unittest.TestCase):
         import shutil
         import wave
 
+        from convert_anything.converters import ffmpeg_media
+
         if not shutil.which("ffmpeg"):
             self.skipTest("ffmpeg is not available")
+        has_speex = _ffmpeg_has_encoder("libspeex")
+        audio = ffmpeg_media.AudioToAudio()
+        self.assertEqual(("wav", "spx") in audio.capability_pairs(), has_speex)
+        if not has_speex:
+            self.skipTest("ffmpeg lacks the libspeex encoder")
         wav = self.work / "tone.wav"
         with wave.open(str(wav), "wb") as handle:
             handle.setnchannels(1)
@@ -7131,7 +7138,7 @@ class RoundTwelveFormatTests(unittest.TestCase):
                 self.assertEqual(normalize(canonical), canonical)
                 self.assertEqual(normalize(alias), canonical)
         pairs = [
-            ("wav", "spx"), ("mp4", "h264"), ("mp4", "hevc"), ("rpm", "json"),
+            ("mp4", "h264"), ("mp4", "hevc"), ("rpm", "json"),
             ("cobertura", "json"), ("trx", "csv"), ("xunit", "md"),
             ("checkstyle", "json"), ("pmd", "csv"), ("lcov", "json"),
             ("clover", "json"), ("gff3", "json"), ("bedpe", "json"),
@@ -7139,6 +7146,8 @@ class RoundTwelveFormatTests(unittest.TestCase):
             ("k8s", "json"), ("otel", "json"), ("gelf", "json"),
             ("plantuml", "json"),
         ]
+        if _ffmpeg_has_encoder("libspeex"):
+            pairs.insert(0, ("wav", "spx"))
         for source, target in pairs:
             with self.subTest(source=source, target=target):
                 self.assertTrue(find_route(source, target))

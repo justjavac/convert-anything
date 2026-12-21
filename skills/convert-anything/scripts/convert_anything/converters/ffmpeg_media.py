@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import re
 import subprocess
+from functools import lru_cache
 from pathlib import Path
 
 from .base import Converter, ConvertContext, register
@@ -117,6 +119,35 @@ def _ffmpeg(args: list[str]) -> None:
         raise ConversionFailed("ffmpeg failed: " + " | ".join(detail))
 
 
+@lru_cache(maxsize=None)
+def _ffmpeg_has_encoder(name: str) -> bool:
+    """Return whether the resolved ffmpeg binary can encode with ``name``."""
+    binary = ffmpeg_bin()
+    if not binary:
+        return False
+    try:
+        process = subprocess.run(
+            [binary, "-hide_banner", "-encoders"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+    except OSError:  # pragma: no cover - broken binary
+        return False
+    if process.returncode != 0:
+        return False
+    pattern = re.compile(rf"(?m)^\s*\S+\s+{re.escape(name)}(?:\s|$)")
+    return bool(pattern.search(process.stdout))
+
+
+def _drop_unavailable_audio_targets(pairs: set[tuple[str, str]]) -> set[tuple[str, str]]:
+    """Remove targets whose encoder is missing from the current ffmpeg build."""
+    if _ffmpeg_has_encoder("libspeex"):
+        return pairs
+    return {(source, target) for source, target in pairs if target != "spx"}
+
+
 def _audio_args(target: str, ctx: ConvertContext) -> list[str]:
     codec = ctx.options.get("codec") or _AUDIO_CODEC.get(target, "libmp3lame")
     args = ["-vn", "-c:a", codec]
@@ -150,6 +181,11 @@ class AudioToAudio(Converter):
     cost = 3
     requires = ("ffmpeg",)
     note = "Re-encode between mp3, mp2, gsm, alac, g722, spx, wav, voc, flac, aac, m4a, ogg, opus, wma, aiff and au"
+
+    def capability_pairs(self) -> set[tuple[str, str]]:
+        # Some ffmpeg builds (notably macOS Homebrew) omit libspeex. Drop only
+        # the spx target in that case instead of disabling all audio codecs.
+        return _drop_unavailable_audio_targets(super().capability_pairs())
 
     def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
         _ffmpeg(["-i", str(source), *_audio_args(ctx.target_ext(target), ctx), str(target)])
@@ -211,6 +247,9 @@ class VideoToAudio(Converter):
     cost = 4
     requires = ("ffmpeg",)
     note = "Extract or transcode the audio track of a video"
+
+    def capability_pairs(self) -> set[tuple[str, str]]:
+        return _drop_unavailable_audio_targets(super().capability_pairs())
 
     def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
         ext = ctx.target_ext(target)
