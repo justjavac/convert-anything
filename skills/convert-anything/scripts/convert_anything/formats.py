@@ -12,8 +12,8 @@ from pathlib import Path
 from .alias_data import EXTENSION_ALIASES
 
 # Canonical names are lowercase, without a leading dot.
-# EXTENSION_ALIASES holds 1,506 alias tokens; together with canonical names the
-# engine recognizes 1,512 input format names (real-world extensions, codec names,
+# EXTENSION_ALIASES holds 1,544 alias tokens; together with canonical names the
+# engine recognizes 1,550 input format names (real-world extensions, codec names,
 # MIME-ish tokens and ffmpeg container names). The small core map overrides any
 # collision so the canonical routing vocabulary stays authoritative.
 _CORE_ALIASES: dict[str, str] = {
@@ -36,20 +36,20 @@ GROUPS: dict[str, set[str]] = {
     "image": {
         "png", "jpg", "webp", "bmp", "gif", "tiff", "ico", "svg", "pdf",
         "ppm", "pgm", "pbm", "tga", "jp2", "qoi", "pcx", "sgi", "dds",
-        "icns", "avif", "heic", "eps", "xbm", "xpm", "psd",
+        "icns", "avif", "heic", "eps", "xbm", "xpm", "psd", "cur", "fli",
     },
     "audio": {
         "mp3", "wav", "flac", "aac", "m4a", "ogg", "opus", "wma", "aiff",
         "ac3", "eac3", "m4b", "caf", "amr", "wv", "mka", "tta",
-        "mp2", "au",
+        "mp2", "au", "gsm", "voc",
     },
     "video": {
         "mp4", "mkv", "webm", "avi", "mov", "flv", "wmv",
-        "m4v", "ts", "ogv", "3gp", "vob", "m2ts", "asf", "f4v", "mpg",
+        "m4v", "ts", "ogv", "3gp", "vob", "m2ts", "asf", "f4v", "mpg", "m1v", "m2v",
     },
     "archive": {
         "zip", "tar", "tar.gz", "tar.bz2", "tar.xz", "7z", "gz", "bz2",
-        "xz", "zst", "br", "ar", "cpio", "lzma", "lzip", "z", "deb",
+        "xz", "zst", "br", "ar", "cpio", "lzma", "lzip", "z", "deb", "jar", "apk", "whl",
     },
     "document": {
         "docx", "docm", "dotx", "dotm", "xlsx", "xlsm", "xltx", "xltm", "xlam",
@@ -57,27 +57,27 @@ GROUPS: dict[str, set[str]] = {
         "fodt", "fods", "fodp", "wordml", "spreadsheetml", "xps", "ofd",
         "sylk", "dif", "dbf", "gnumeric", "vsdx", "drawio", "msg",
         "mobi", "azw3", "emlx", "abw", "doc", "xls", "ppt",
-        "odg", "fodg", "ott", "ots", "otp",
+        "odg", "fodg", "ott", "ots", "otp", "docbook", "ps",
         "epub", "rtf", "ipynb", "fb2", "sqlite", "eml", "mbox", "ics", "vcf",
     },
     "subtitle": {"srt", "vtt", "ass", "ssa", "sbv", "lrc", "ttml", "sub", "smi", "scc", "mpl2", "usf", "microdvd"},
     "structured": {
         "rss", "atom", "sitemap", "opml", "har", "junit", "dot", "dotenv",
         "mermaid", "qif", "ofx", "patch", "mt940", "ledger", "camt",
-        "beancount", "fix", "po", "spdx", "gedcom", "debcontrol", "tap",
+        "beancount", "fix", "po", "spdx", "gedcom", "debcontrol", "tap", "sarif", "cucumber",
     },
     "bio": {"fasta", "fastq", "bed", "gff", "gtf", "genbank", "pdb", "sam", "newick", "clustal", "stockholm", "phylip", "wig", "nexus", "mmcif", "paf", "gfa", "embl"},
     "markup": {"rst", "org", "adoc", "mediawiki", "tex", "bbcode", "man", "textile", "creole", "pod", "rdoc"},
     "ops": {"syslog", "accesslog", "hosts", "errorlog", "w3clog", "netflow", "nmap", "zeek", "snort"},
-    "ml": {"arff", "libsvm", "npy"},
+    "ml": {"arff", "libsvm", "npy", "npz"},
     "mesh": {"obj", "stl", "ply", "off", "gcode", "3mf", "gltf", "dae", "amf"},
     "geospatial": {"gpx", "kml", "geojson", "wkt", "osm", "tcx", "nmea", "igc"},
     "citation": {"bib", "ris", "csljson", "nbib", "endnote", "mods"},
-    "serialization": {"cbor", "msgpack", "bson", "pbtxt", "sexp", "bencode", "edn", "gml", "ntriples", "nquads", "turtle", "json5", "hjson", "ubjson", "kdl"},
-    "config": {"crontab", "fstab", "ldif", "desktop", "systemd", "sshconfig", "dns", "reg", "xresources", "dockerfile", "pkgconfig", "wireguard", "robots", "hcl", "nginx", "apacheconf", "gitconfig", "makefile", "netrc", "resolv", "sysctl", "logrotate"},
+    "serialization": {"cbor", "msgpack", "bson", "pbtxt", "sexp", "bencode", "edn", "gml", "ntriples", "nquads", "turtle", "json5", "hjson", "ubjson", "kdl", "ron"},
+    "config": {"crontab", "fstab", "ldif", "desktop", "systemd", "sshconfig", "dns", "reg", "xresources", "dockerfile", "pkgconfig", "wireguard", "robots", "hcl", "nginx", "apacheconf", "gitconfig", "makefile", "netrc", "resolv", "sysctl", "logrotate", "haproxy", "dnsmasq"},
     "telemetry": {"prometheus", "pcap", "logfmt", "influx", "statsd", "graphite", "cef", "ltsv", "pcapng", "leef"},
-    "chemistry": {"sdf", "xyz", "mol2", "cml", "smiles", "mol", "pdbqt"},
-    "games": {"pgn", "sgf", "fen", "epd"},
+    "chemistry": {"sdf", "xyz", "mol2", "cml", "smiles", "mol", "pdbqt", "gro", "pqr"},
+    "games": {"pgn", "sgf", "fen", "epd", "uci"},
     "webarchive": {"mhtml", "warc"},
     "crypto": {"pem", "der", "jwt", "sshpubkey", "knownhosts"},
     "playlist": {"m3u", "pls", "xspf", "cue", "asx", "wpl", "smil"},
@@ -95,30 +95,30 @@ GROUP_OF["dir"] = "archive"
 
 ENGINE_BY_GROUP: dict[str, str] = {
     "text": "Python standard library (tomllib/tomli for TOML reads)",
-    "image": "Pillow / pypdfium2 / ffmpeg",
+    "image": "Pillow (CUR and FLI input only) / pypdfium2 / ffmpeg",
     "audio": "ffmpeg",
     "video": "ffmpeg",
-    "archive": "Python standard library (ar/cpio/LZMA/lzip/LZW compress/deb) / zstandard / brotli / py7zr",
+    "archive": "Python standard library (ar/cpio/LZMA/lzip/LZW compress/deb, JAR/APK/Wheel package metadata) / zstandard / brotli / py7zr",
     "document": (
         "Python standard library (OOXML / ODF / flat ODF / ODF templates and graphics / WordprocessingML / "
         "SpreadsheetML / XPS / OFD / SYLK / DIF / DBF / Gnumeric / Visio / "
         "draw.io / Outlook MSG / Word-Excel-PowerPoint 97-2003 / MOBI / AZW3 / "
-        "EMLX / AbiWord / EPUB / RTF / notebook / sqlite3 / email / mailbox)"
+        "EMLX / AbiWord / EPUB / RTF / notebook / sqlite3 / email / mailbox / DocBook / PostScript)"
     ),
     "subtitle": "Python standard library (subtitle, MicroDVD, MPL2, USF and SCC/CEA-608 codecs)",
     "geospatial": "Python standard library (xml.etree / json / IGC parsers)",
-    "structured": "Python standard library (xml.etree / json / TAP / config, control-file and localization parsers)",
+    "structured": "Python standard library (xml.etree / json / TAP / SARIF / Gherkin / config, control-file and localization parsers)",
     "bio": "Python standard library (sequence, feature, alignment, PAF, GFA, EMBL, PHYLIP, WIG, NEXUS and mmCIF parsers)",
     "markup": "Python standard library (lightweight markup, roff, RDoc and POD parsers)",
     "ops": "Python standard library (log, host, W3C, NetFlow, Nmap, Zeek and Snort parsers)",
-    "ml": "Python standard library (dataset and NumPy array parsers)",
+    "ml": "Python standard library (dataset, NumPy array and NPZ archive parsers)",
     "mesh": "Python standard library (OBJ/STL/PLY/OFF, 3MF, glTF, COLLADA, AMF and G-code parsers)",
     "citation": "Python standard library (BibTeX, RIS, CSL JSON, MEDLINE, EndNote and MODS parsers)",
-    "serialization": "Python standard library (CBOR, MessagePack, BSON, pbtxt, S-expression, bencode, EDN, GML, N-Triples, N-Quads, Turtle, JSON5, Hjson, UBJSON and KDL codecs)",
-    "config": "Python standard library (configuration, registry, Xresources, Dockerfile, pkg-config, WireGuard, robots, HCL, nginx, Apache, gitconfig, Makefile, logrotate, netrc, resolv.conf, sysctl and DNS zone parsers)",
+    "serialization": "Python standard library (CBOR, MessagePack, BSON, pbtxt, S-expression, bencode, EDN, GML, N-Triples, N-Quads, Turtle, JSON5, Hjson, UBJSON, KDL and RON codecs)",
+    "config": "Python standard library (configuration, registry, Xresources, Dockerfile, pkg-config, WireGuard, robots, HCL, nginx, Apache, HAProxy, dnsmasq, gitconfig, Makefile, logrotate, netrc, resolv.conf, sysctl and DNS zone parsers)",
     "telemetry": "Python standard library (Prometheus, StatsD, Graphite, logfmt, LTSV, CEF, LEEF, InfluxDB and PCAP/PCAPNG parsers)",
-    "chemistry": "Python standard library (MDL V2000 MOL/SDF, XYZ, MOL2, CML, SMILES and PDBQT structure parsers)",
-    "games": "Python standard library (chess PGN, FEN/EPD and Go SGF parsers)",
+    "chemistry": "Python standard library (MDL V2000 MOL/SDF, XYZ, MOL2, CML, SMILES, PDBQT, GROMACS and PQR structure parsers)",
+    "games": "Python standard library (chess PGN, FEN/EPD, UCI move lists and Go SGF parsers)",
     "webarchive": "Python standard library (MIME and WARC archive parsers)",
     "crypto": "Python standard library (PEM, DER, JWT, OpenSSH public key and known_hosts codecs)",
     "playlist": "Python standard library (playlist, ASX, WPL, SMIL and cue-sheet parsers)",
@@ -132,6 +132,8 @@ _MAGIC: list[tuple[bytes, str]] = [
     (b"OTTO", "otf"),
     (b"wOFF", "woff"),
     (b"8BPS", "psd"),
+    (b"%!PS", "ps"),
+    (b"Creative Voice File", "voc"),
     (b".snd", "au"),
     (b"\x1f\x9d", "z"),
     (b"!<arch>\n", "ar"),
@@ -205,6 +207,18 @@ def _looks_like_jwt(head: bytes) -> bool:
         return False
     return isinstance(parsed, dict) and "alg" in parsed
 
+
+
+def _sniff_mpeg_audio(head: bytes) -> str | None:
+    """Return the MPEG audio layer from a raw frame sync header."""
+    if len(head) < 4 or head[0] != 0xFF or (head[1] & 0xE0) != 0xE0:
+        return None
+    layer = (head[1] >> 1) & 0x03
+    bitrate_index = (head[2] >> 4) & 0x0F
+    sample_index = (head[2] >> 2) & 0x03
+    if bitrate_index in (0, 15) or sample_index == 3:
+        return None
+    return {3: "mp2", 2: "mp2", 1: "mp3"}.get(layer)
 
 
 def normalize(fmt: str) -> str:
@@ -284,6 +298,14 @@ def _sniff_zip_container(path: str | Path) -> str:
                 if marker in names:
                     return fmt
             lowered = {name.lower() for name in names}
+            if any(name.endswith(".npy") for name in lowered):
+                return "npz"
+            if "androidmanifest.xml" in lowered or "classes.dex" in lowered:
+                return "apk"
+            if any(name.endswith(".dist-info/wheel") or "/wheel" == name[-6:] for name in lowered):
+                return "whl"
+            if "meta-inf/manifest.mf" in lowered:
+                return "jar"
             if "3d/3dmodel.model" in lowered:
                 return "3mf"
             if "ofd.xml" in lowered:
@@ -355,6 +377,28 @@ def _sniff_cfb(path: str | Path) -> str | None:
     return None
 
 
+def _looks_like_pqr(head: bytes) -> bool:
+    """PQR atom lines carry exactly charge and radius after the coordinates."""
+    for line in head.split(b"\n")[:5]:
+        if not line.startswith((b"ATOM", b"HETATM")):
+            continue
+        parts = line.split()
+        if len(parts) not in (10, 11):
+            continue
+        if not all(
+            re.fullmatch(rb"[-+]?\d+\.\d{4}", part)
+            for part in parts[-2:]
+        ):
+            continue
+        try:
+            values = [float(part) for part in parts[-5:]]
+        except ValueError:
+            continue
+        if all(abs(value) < 1e6 for value in values):
+            return True
+    return False
+
+
 def _looks_like_pdbqt(head: bytes) -> bool:
     """PDBQT atom records carry a partial charge and AutoDock atom type tail."""
     if re.search(rb"(?m)^(?:ROOT|ENDROOT|BRANCH|ENDBRANCH|TORSDOF)\b", head):
@@ -402,6 +446,8 @@ def sniff(path: str | Path) -> str | None:
                 return "avi"
             if form == b"WEBP":
                 return "webp"
+            if form == b"CUR ":
+                return "cur"
             return None
         return candidate
     # LZMA "alone" streams: 0x5D properties byte plus a power-of-two dictionary
@@ -415,6 +461,13 @@ def sniff(path: str | Path) -> str | None:
             return "lzma"
     if head[:2] in {b"\xc7\x71", b"\x71\xc7"}:
         return "cpio"
+    if head[:4] == b"\x00\x00\x02\x00":
+        return "cur"
+    if head[4:6] == b"\xaf\x12" and 0 < int.from_bytes(head[:4], "little") < (1 << 32):
+        return "fli"
+    mpeg_audio = _sniff_mpeg_audio(head)
+    if mpeg_audio:
+        return mpeg_audio
     # Mobipocket/Kindle books: PalmDB type+creator "BOOKMOBI" at offset 60.
     if len(head) >= 68 and head[60:68] == b"BOOKMOBI":
         return "mobi"
@@ -443,8 +496,10 @@ def sniff(path: str | Path) -> str | None:
     if len(head) >= 12 and head[4:8] == b"ftyp":
         return _FTYP_BRANDS.get(head[8:12], "mp4")
     # MPEG program streams and raw MPEG video start with a pack/sequence code.
-    if head[:4] in {b"\x00\x00\x01\xba", b"\x00\x00\x01\xb3"}:
+    if head[:4] == b"\x00\x00\x01\xba":
         return "mpg"
+    if head[:4] == b"\x00\x00\x01\xb3":
+        return "m2v" if b"\x00\x00\x01\xb5" in head[:256] else "m1v"
     # MPEG transport streams: 188-byte packets starting with 0x47. `.m2ts` and
     # `.ts` share the packet layout, so the extension decides the canonical name.
     if head[:1] == b"\x47" and len(head) > 189 and head[188:189] == b"\x47":
@@ -457,6 +512,26 @@ def sniff(path: str | Path) -> str | None:
     text_head = head[:200].lstrip().upper()
     if text_head.startswith(b"/* XPM */"):
         return "xpm"
+    if re.match(rb"(?m)^Feature:\s*\S", head) and re.search(
+        rb"(?m)^\s*(?:Scenario|Scenario Outline|Background|Examples):", head
+    ):
+        return "cucumber"
+    if re.match(rb"(?m)^global\s*$", head) and re.search(
+        rb"(?m)^\s*(?:defaults|frontend|backend|listen)\b", head
+    ):
+        return "haproxy"
+    if re.search(rb"(?m)^(?:address|server|dhcp-range|interface|domain|nameserver)=", head) and (
+        re.search(rb"(?m)^(?:address|server|dhcp-range)=", head)
+    ):
+        return "dnsmasq"
+    if re.match(rb"^position (?:startpos|fen .+) moves\s+\S", head) or (
+        len(head.split(b"\n", 1)[0].split()) >= 2
+        and all(
+            re.fullmatch(rb"[a-h][1-8][a-h][1-8][qrbn]?", token)
+            for token in head.split(b"\n", 1)[0].split()[:8]
+        )
+    ):
+        return "uci"
     if text_head.startswith(b"STARTFONTMETRICS"):
         return "afm"
     if text_head.startswith(b"TAP VERSION "):
@@ -521,6 +596,8 @@ def sniff(path: str | Path) -> str | None:
     xml_head = head[:400].upper()
     upper_xml = head[:800].upper()
     wide_xml = head[:4000].upper()
+    if b"DOCBOOK" in upper_xml or b"<BOOK" in upper_xml and b"DOCBOOK" in wide_xml:
+        return "docbook"
     if b"<ABIWORD" in upper_xml:
         return "abw"
     if b"<COLLADA" in upper_xml:
@@ -578,6 +655,10 @@ def sniff(path: str | Path) -> str | None:
         return "junit"
     # JSON-based application formats.
     json_head = head[:2000].upper()
+    if b'"RESULTS"' in json_head and b'"VERSION"' in json_head and (
+        b'SARIF' in json_head or b'"TOOL"' in json_head or b'"$SCHEMA"' in json_head
+    ):
+        return "sarif"
     if b'"ASSET"' in json_head and b'"VERSION"' in json_head and (
         b'"MESHES"' in json_head or b'"ACCESSORS"' in json_head or b'"SCENES"' in json_head
     ):
@@ -631,6 +712,12 @@ def sniff(path: str | Path) -> str | None:
     ):
         if compact_head.startswith(token):
             return "wkt"
+    if (
+        re.match(rb"^\s*\(\s*[A-Za-z_][A-Za-z0-9_]*\s*:\s+\S", head)
+        or re.match(rb"^[A-Za-z_][A-Za-z0-9_]*\s*\(\s*[A-Za-z_][A-Za-z0-9_]*\s*:\s+\S", head)
+        or re.match(rb"^#![allow]\s*\n", head)
+    ):
+        return "ron"
     if re.match(rb"(?i)^\s*graph\s*\[", head):
         return "gml"
     # Mermaid must be checked before DOT: "graph TD" also starts with GRAPH.
@@ -669,6 +756,8 @@ def sniff(path: str | Path) -> str | None:
         return "embl"
     if text_head.startswith(b"LOCUS"):
         return "genbank"
+    if _looks_like_pqr(head):
+        return "pqr"
     if re.search(rb"^(?:ATOM  |HETATM)", head, re.MULTILINE):
         return "pdbqt" if _looks_like_pdbqt(head) else "pdb"
     if re.search(rb"(?m)^data_\S+", head) and re.search(
@@ -726,6 +815,14 @@ def sniff(path: str | Path) -> str | None:
         return "ply"
     if text_head.startswith(b"STARTFONT "):
         return "bdf"
+    if re.match(rb"(?m)^\s*\d+\s*$", head.split(b"\n", 1)[1] if b"\n" in head else b""):
+        lines = head.split(b"\n")
+        if len(lines) >= 4 and re.match(
+            rb"^\s*\d+\s*\S+\s+\S+\s+\d+\s+[-+]?\d+(?:\.\d+)?\s+"
+            rb"[-+]?\d+(?:\.\d+)?\s+[-+]?\d+(?:\.\d+)?",
+            lines[2],
+        ):
+            return "gro"
     if text_head.startswith(b"SOLID") and b"FACET" in head[:400].upper():
         return "stl"
     if text_head.startswith(b"OFF") and b"\n" in head:

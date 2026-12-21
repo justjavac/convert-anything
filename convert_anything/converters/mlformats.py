@@ -9,10 +9,12 @@ explicitly via ``pairs``. Standard library only.
 from __future__ import annotations
 
 import ast
+import io
 import json
 import re
 import struct
 import sys
+import zipfile
 from pathlib import Path
 
 from ..errors import ConversionFailed
@@ -598,5 +600,99 @@ def _write_npy(doc: dict[str, object]) -> bytes:
     return prefix + header_bytes + payload
 
 
-for _converter in (ArffConverter(), LibsvmConverter(), NpyConverter()):
+# -- NPZ ------------------------------------------------------------------
+
+_NPZ_MAX_BYTES = 256 * 1024 * 1024
+
+
+def _parse_npz(data: bytes) -> dict[str, object]:
+    arrays: dict[str, object] = {}
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            total = 0
+            for info in archive.infolist():
+                if not info.filename.lower().endswith(".npy"):
+                    continue
+                if info.file_size > _NPZ_MAX_BYTES:
+                    raise ConversionFailed("NPZ member exceeds the 256 MiB limit")
+                total += info.file_size
+                if total > _NPZ_MAX_BYTES:
+                    raise ConversionFailed("NPZ archive exceeds the 256 MiB limit")
+                arrays[info.filename[:-4]] = _parse_npy(archive.read(info))
+    except (OSError, zipfile.BadZipFile, RuntimeError) as exc:
+        raise ConversionFailed(f"cannot read NPZ archive: {exc}") from exc
+    if not arrays:
+        raise ConversionFailed("NPZ archive contains no .npy members")
+    return {"format": "npz", "arrays": arrays}
+
+
+def _npz_document(value: object) -> dict[str, object]:
+    if not isinstance(value, dict):
+        raise ConversionFailed("NPZ document must be an object")
+    arrays = value.get("arrays")
+    if not isinstance(arrays, dict) or not arrays:
+        raise ConversionFailed("NPZ document has no arrays object")
+    normalized = {str(name): _npy_document(array) for name, array in arrays.items()}
+    return {"format": "npz", "arrays": normalized}
+
+
+def _npz_rows(document: dict[str, object]) -> list[dict[str, object]]:
+    arrays = document.get("arrays")
+    assert isinstance(arrays, dict)
+    rows: list[dict[str, object]] = []
+    for name, array in arrays.items():
+        if not isinstance(array, dict):
+            continue
+        for index, value in enumerate(_npy_rows(array)):
+            row = {"array": name, "index": index}
+            row.update(value)
+            rows.append(row)
+    return rows
+
+
+def _write_npz(document: dict[str, object]) -> bytes:
+    normalized = _npz_document(document)
+    arrays = normalized["arrays"]
+    assert isinstance(arrays, dict)
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name, array in arrays.items():
+            archive.writestr(f"{name}.npy", _write_npy(array))
+    return buffer.getvalue()
+
+
+class NpzConverter(Converter):
+    name = "npz-convert"
+    sources = frozenset({"npz", "json"})
+    targets = frozenset({"npz", "json", "csv", "tsv"})
+    cost = 4
+    note = "Convert NumPy .npz archives to/from JSON, CSV and TSV"
+    pairs = frozenset(
+        {
+            ("npz", "json"), ("npz", "csv"), ("npz", "tsv"), ("json", "npz"),
+        }
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "npz":
+            document = _parse_npz(source.read_bytes())
+        elif src == "json":
+            try:
+                document = _npz_document(json.loads(_read_text(source)))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            raise ConversionFailed(f"unsupported source format: {src}")
+        if dst == "npz":
+            target.write_bytes(_write_npz(document))
+        elif dst == "json":
+            _write_text(target, json.dumps(document, ensure_ascii=False, indent=2) + "\n")
+        elif dst in {"csv", "tsv"}:
+            _write_text(target, _delimited(_npz_rows(document), "\t" if dst == "tsv" else ","))
+        else:
+            raise ConversionFailed(f"unsupported target format: {dst}")
+
+
+for _converter in (ArffConverter(), LibsvmConverter(), NpyConverter(), NpzConverter()):
     register(_converter)

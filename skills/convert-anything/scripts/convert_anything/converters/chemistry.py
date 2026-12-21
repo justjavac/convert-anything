@@ -1519,6 +1519,267 @@ class PdbqtConverter(Converter):
             _write_text(target, _delimited(rows, "\t" if dst == "tsv" else ","))
 
 
+# -- GROMACS gro ---------------------------------------------------------
+
+def _parse_gro(text: str) -> dict[str, object]:
+    lines = text.splitlines()
+    if len(lines) < 3:
+        raise ConversionFailed("GRO file needs a title, atom count and coordinates")
+    try:
+        count = int(lines[1].strip())
+    except ValueError as exc:
+        raise ConversionFailed("invalid GRO atom count") from exc
+    atoms: list[dict[str, object]] = []
+    for line in lines[2:2 + count]:
+        if not line.strip():
+            continue
+        residue_id = line[:5].strip()
+        residue = line[5:10].strip()
+        atom = line[10:15].strip()
+        serial = line[15:20].strip()
+        tail = line[20:].split()
+        if len(tail) < 3:
+            raise ConversionFailed("truncated GRO atom line")
+        try:
+            coords = [float(value) for value in tail[:3]]
+        except ValueError as exc:
+            raise ConversionFailed(f"invalid GRO coordinate: {exc}") from exc
+        atoms.append(
+            {
+                "residue_id": residue_id,
+                "residue": residue,
+                "atom": atom,
+                "index": serial,
+                "x": coords[0],
+                "y": coords[1],
+                "z": coords[2],
+            }
+        )
+    return {"format": "gro", "title": lines[0].strip(), "atoms": atoms}
+
+
+def _gro_document(value: object) -> dict[str, object]:
+    if isinstance(value, list):
+        value = {"format": "gro", "title": "", "atoms": value}
+    if not isinstance(value, dict):
+        raise ConversionFailed("GRO document must be an object")
+    atoms = value.get("atoms")
+    if not isinstance(atoms, list):
+        raise ConversionFailed("GRO document has no atoms array")
+    normalized: list[dict[str, object]] = []
+    for index, item in enumerate(atoms):
+        if not isinstance(item, dict):
+            continue
+        try:
+            normalized.append(
+                {
+                    "residue_id": str(item.get("residue_id", "1")),
+                    "residue": str(item.get("residue", "UNK")),
+                    "atom": str(item.get("atom", "C")),
+                    "index": str(item.get("index", index + 1)),
+                    "x": float(item.get("x", 0)),
+                    "y": float(item.get("y", 0)),
+                    "z": float(item.get("z", 0)),
+                }
+            )
+        except (TypeError, ValueError) as exc:
+            raise ConversionFailed(f"invalid GRO atom {index + 1}: {exc}") from exc
+    return {"format": "gro", "title": str(value.get("title", "")), "atoms": normalized}
+
+
+def _gro_rows(document: dict[str, object]) -> list[dict[str, object]]:
+    atoms = document.get("atoms")
+    assert isinstance(atoms, list)
+    return [
+        {
+            "residue_id": atom["residue_id"], "residue": atom["residue"],
+            "atom": atom["atom"], "index": atom["index"],
+            "x": atom["x"], "y": atom["y"], "z": atom["z"],
+        }
+        for atom in atoms if isinstance(atom, dict)
+    ]
+
+
+def _gro_from_rows(rows: list[dict[str, str]]) -> dict[str, object]:
+    return _gro_document({"format": "gro", "title": "", "atoms": rows})
+
+
+def _write_gro(document: dict[str, object]) -> str:
+    normalized = _gro_document(document)
+    atoms = normalized["atoms"]
+    assert isinstance(atoms, list)
+    lines = [str(normalized["title"]), f"{len(atoms):5d}"]
+    for atom in atoms:
+        assert isinstance(atom, dict)
+        lines.append(
+            f"{atom['residue_id']:>5s}{atom['residue']:<5s}{atom['atom']:>5s}"
+            f"{atom['index']:>5s}{atom['x']:8.3f}{atom['y']:8.3f}{atom['z']:8.3f}"
+        )
+    lines.append("END")
+    return "\n".join(lines) + "\n"
+
+
+class GroConverter(Converter):
+    name = "gro-convert"
+    sources = frozenset({"gro", "json", "csv", "tsv"})
+    targets = frozenset({"gro", "json", "csv", "tsv"})
+    cost = 3
+    note = "Convert GROMACS structure files to/from JSON, CSV and TSV"
+    pairs = frozenset(
+        (source, target)
+        for source in ("gro", "json", "csv", "tsv")
+        for target in ("gro", "json", "csv", "tsv")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "gro":
+            document = _parse_gro(_read_text(source))
+        elif src == "json":
+            try:
+                document = _gro_document(json.loads(_read_text(source)))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            document = _gro_from_rows(_from_delimited(_read_text(source), "\t" if src == "tsv" else ","))
+        if dst == "gro":
+            _write_text(target, _write_gro(document))
+        elif dst == "json":
+            _write_text(target, json.dumps(document, ensure_ascii=False, indent=2) + "\n")
+        else:
+            _write_text(target, _delimited(_gro_rows(document), "\t" if dst == "tsv" else ","))
+
+
+# -- PQR ------------------------------------------------------------------
+
+_PQR_FIELDS = ("serial", "atom", "residue", "chain", "residue_id", "x", "y", "z", "charge", "radius")
+
+
+def _parse_pqr(text: str) -> dict[str, object]:
+    rows: list[dict[str, object]] = []
+    for line in text.splitlines():
+        if not line.startswith(("ATOM", "HETATM")):
+            continue
+        tokens = line.split()
+        if len(tokens) < 10:
+            continue
+        try:
+            values = [float(value) for value in tokens[-5:]]
+        except ValueError:
+            continue
+        rows.append(
+            {
+                "record": tokens[0],
+                "serial": tokens[1],
+                "atom": tokens[2],
+                "residue": tokens[3],
+                "chain": tokens[4],
+                "residue_id": tokens[5],
+                "x": values[0], "y": values[1], "z": values[2],
+                "charge": values[3], "radius": values[4],
+            }
+        )
+    if not rows:
+        raise ConversionFailed("no PQR atom records found")
+    return {"format": "pqr", "atoms": rows}
+
+
+def _pqr_document(value: object) -> dict[str, object]:
+    if isinstance(value, list):
+        value = {"format": "pqr", "atoms": value}
+    if not isinstance(value, dict):
+        raise ConversionFailed("PQR document must be an object")
+    atoms = value.get("atoms")
+    if not isinstance(atoms, list):
+        raise ConversionFailed("PQR document has no atoms array")
+    normalized: list[dict[str, object]] = []
+    for index, item in enumerate(atoms):
+        if not isinstance(item, dict):
+            continue
+        try:
+            normalized.append(
+                {
+                    "record": str(item.get("record", "ATOM")),
+                    "serial": str(item.get("serial", index + 1)),
+                    "atom": str(item.get("atom", "C")),
+                    "residue": str(item.get("residue", "UNK")),
+                    "chain": str(item.get("chain", "A")),
+                    "residue_id": str(item.get("residue_id", "1")),
+                    "x": float(item.get("x", 0)), "y": float(item.get("y", 0)),
+                    "z": float(item.get("z", 0)),
+                    "charge": float(item.get("charge", 0)),
+                    "radius": float(item.get("radius", 0)),
+                }
+            )
+        except (TypeError, ValueError) as exc:
+            raise ConversionFailed(f"invalid PQR atom {index + 1}: {exc}") from exc
+    return {"format": "pqr", "atoms": normalized}
+
+
+def _pqr_rows(document: dict[str, object]) -> list[dict[str, object]]:
+    atoms = document.get("atoms")
+    assert isinstance(atoms, list)
+    return [
+        {key: atom[key] for key in ("record", *_PQR_FIELDS) if key in atom}
+        for atom in atoms if isinstance(atom, dict)
+    ]
+
+
+def _pqr_from_rows(rows: list[dict[str, str]]) -> dict[str, object]:
+    return _pqr_document({"format": "pqr", "atoms": rows})
+
+
+def _write_pqr(document: dict[str, object]) -> str:
+    atoms = document["atoms"]
+    assert isinstance(atoms, list)
+    lines = []
+    for atom in atoms:
+        assert isinstance(atom, dict)
+        lines.append(
+            f"{atom['record']:<6s}{atom['serial']:>5s} {atom['atom']:<4s}"
+            f"{atom['residue']:>3s} {atom['chain']:1s}{atom['residue_id']:>4s}    "
+            f"{atom['x']:8.3f}{atom['y']:8.3f}{atom['z']:8.3f}"
+            f"{atom['charge']:8.4f}{atom['radius']:7.4f}"
+        )
+    lines.append("END")
+    return "\n".join(lines) + "\n"
+
+
+class PqrConverter(Converter):
+    name = "pqr-convert"
+    sources = frozenset({"pqr", "json", "csv", "tsv"})
+    targets = frozenset({"pqr", "json", "csv", "tsv"})
+    cost = 3
+    note = "Convert PQR atom charge/radius records to/from JSON, CSV and TSV"
+    pairs = frozenset(
+        (source, target)
+        for source in ("pqr", "json", "csv", "tsv")
+        for target in ("pqr", "json", "csv", "tsv")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "pqr":
+            document = _parse_pqr(_read_text(source))
+        elif src == "json":
+            try:
+                document = _pqr_document(json.loads(_read_text(source)))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            document = _pqr_from_rows(_from_delimited(_read_text(source), "\t" if src == "tsv" else ","))
+        if dst == "pqr":
+            _write_text(target, _write_pqr(document))
+        elif dst == "json":
+            _write_text(target, json.dumps(document, ensure_ascii=False, indent=2) + "\n")
+        else:
+            _write_text(target, _delimited(_pqr_rows(document), "\t" if dst == "tsv" else ","))
+
+
+register(GroConverter())
+register(PqrConverter())
 register(SdfConverter())
 register(XyzConverter())
 register(Mol2Converter())

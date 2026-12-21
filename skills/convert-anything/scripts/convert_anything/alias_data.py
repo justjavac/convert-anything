@@ -1,7 +1,7 @@
 """Extension aliases recognized by convert-anything.
 
 These aliases map real-world file extensions onto the canonical formats in
-``formats.GROUPS``. They make the skill accept 1,512 input format names while
+``formats.GROUPS``. They make the skill accept 1,532 input format names while
 keeping the routing graph small: every alias is resolved to one canonical
 format before conversion. Text-style aliases are read as UTF-8 text; media
 aliases are decoded by content sniffing in ffmpeg/Pillow.
@@ -1010,6 +1010,35 @@ for _canonical, _names in _EXTRA_ALIASES.items():
     for _name in _names:
         EXTENSION_ALIASES[_name] = _canonical
 
+# Round 10 aliases: cursor/FLI images, MP1/Voc, raw MPEG video, ZIP-based
+# packages, DocBook/PostScript, SARIF/Gherkin, GROMACS/PQR, proxy and DNS
+# service configs, RON, UCI move lists and NumPy archives.
+_EXTRA_ALIASES = {
+    "cur": ("cur", "cursor", "wincursor"),
+    "fli": ("fli", "flic", "autodeskfli"),
+    "gsm": ("gsm", "gsm610", "gsmaudio"),
+    "voc": ("voc", "creativevoice", "soundblastervoice"),
+    "m1v": ("m1v", "rawmpeg1", "mpeg1video"),
+    "m2v": ("m2v", "rawmpeg2", "mpeg2video"),
+    "jar": ("jar", "javaarchive"),
+    "apk": ("apk", "androidpackage"),
+    "whl": ("whl", "wheel", "pythonwheel"),
+    "docbook": ("docbook", "dbk", "docbookxml"),
+    "ps": ("ps", "postscript", "epsf"),
+    "sarif": ("sarif", "sarifjson"),
+    "cucumber": ("cucumber", "gherkin", "feature"),
+    "gro": ("gro", "gromacs"),
+    "pqr": ("pqr",),
+    "haproxy": ("haproxy", "haproxyconf"),
+    "dnsmasq": ("dnsmasq", "dnsmasqconf"),
+    "ron": ("ron", "rustyobjectnotation"),
+    "uci": ("uci", "ucimoves", "ucichess"),
+    "npz": ("npz", "numpyarchive"),
+}
+for _canonical, _names in _EXTRA_ALIASES.items():
+    for _name in _names:
+        EXTENSION_ALIASES[_name] = _canonical
+
 # Keep canonical names authoritative even if they appeared in a blob above.
 for _canonical in (
     "txt", "md", "html", "xml", "json", "csv", "tsv", "yaml", "ini",
@@ -1053,5 +1082,8 @@ for _canonical in (
     "odg", "fodg", "ott", "ots", "otp", "deb", "z", "microdvd",
     "dae", "amf", "xpm", "psd", "mp2", "au", "mpg", "kdl", "tap", "afm",
     "igc", "logrotate",
+    "cur", "fli", "gsm", "voc", "m1v", "m2v", "jar", "apk", "whl",
+    "docbook", "ps", "sarif", "cucumber", "gro", "pqr", "haproxy",
+    "dnsmasq", "ron", "uci", "npz",
 ):
     EXTENSION_ALIASES[_canonical] = _canonical

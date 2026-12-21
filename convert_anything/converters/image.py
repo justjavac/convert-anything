@@ -40,6 +40,8 @@ _PILLOW_CANONICAL = {
     "XBM": "xbm",
     "XPM": "xpm",
     "PSD": "psd",
+    "CUR": "cur",
+    "FLI": "fli",
 }
 
 # Canonical format -> Pillow plugin name, where they differ.

@@ -3856,8 +3856,293 @@ class KdlConverter(Converter):
             raise ConversionFailed(f"unsupported target format: {dst}")
 
 
+# -- RON ------------------------------------------------------------------
+
+_RON_IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+_RON_NUMBER = re.compile(r"[-+]?(?:0[xX][0-9a-fA-F_]+|0[oO][0-7_]+|0[bB][01_]+|(?:\d[\d_]*)?(?:\.\d[\d_]*)?(?:[eE][-+]?\d+)?)")
+
+
+class _RonParser:
+    def __init__(self, text: str) -> None:
+        self.text = text
+        self.pos = 0
+
+    def error(self, message: str) -> ConversionFailed:
+        return ConversionFailed(f"invalid RON at offset {self.pos}: {message}")
+
+    def skip(self) -> None:
+        while self.pos < len(self.text):
+            if self.text[self.pos].isspace():
+                self.pos += 1
+            elif self.text.startswith("//", self.pos):
+                end = self.text.find("\n", self.pos)
+                self.pos = len(self.text) if end < 0 else end + 1
+            elif self.text.startswith("/*", self.pos):
+                end = self.text.find("*/", self.pos + 2)
+                if end < 0:
+                    raise self.error("unterminated block comment")
+                self.pos = end + 2
+            elif self.text.startswith("/-", self.pos):
+                self.pos += 2
+                self.skip()
+                if self.pos < len(self.text):
+                    self.value()
+            else:
+                break
+
+    def literal(self, token: str) -> bool:
+        self.skip()
+        if self.text.startswith(token, self.pos):
+            self.pos += len(token)
+            return True
+        return False
+
+    def expect(self, token: str) -> None:
+        if not self.literal(token):
+            raise self.error(f"expected {token!r}")
+
+    def string(self) -> str:
+        if self.text.startswith("r#", self.pos):
+            marks = 0
+            index = self.pos + 1
+            while index < len(self.text) and self.text[index] == "#":
+                marks += 1
+                index += 1
+            if index >= len(self.text) or self.text[index] != '"':
+                raise self.error("invalid raw string")
+            terminator = '"' + "#" * marks
+            end = self.text.find(terminator, index + 1)
+            if end < 0:
+                raise self.error("unterminated raw string")
+            self.pos = end + len(terminator)
+            return self.text[index + 1:end]
+        self.expect('"')
+        result: list[str] = []
+        while self.pos < len(self.text):
+            char = self.text[self.pos]
+            self.pos += 1
+            if char == '"':
+                return "".join(result)
+            if char != "\\":
+                result.append(char)
+                continue
+            if self.pos >= len(self.text):
+                break
+            escaped = self.text[self.pos]
+            self.pos += 1
+            mapping = {
+                "n": "\n", "r": "\r", "t": "\t", "0": "\0",
+                "\\": "\\", '"': '"', "'": "'",
+            }
+            if escaped == "u" and self.pos < len(self.text) and self.text[self.pos] == "{":
+                end = self.text.find("}", self.pos + 1)
+                if end < 0:
+                    raise self.error("unterminated unicode escape")
+                try:
+                    result.append(chr(int(self.text[self.pos + 1:end], 16)))
+                except ValueError as exc:
+                    raise self.error("invalid unicode escape") from exc
+                self.pos = end + 1
+                continue
+            result.append(mapping.get(escaped, escaped))
+        raise self.error("unterminated string")
+
+    def value(self) -> object:
+        self.skip()
+        if self.pos >= len(self.text):
+            raise self.error("unexpected end of input")
+        char = self.text[self.pos]
+        if char == '"' or self.text.startswith("r#", self.pos):
+            return self.string()
+        if char == "(":
+            self.pos += 1
+            self.skip()
+            if self.literal(")"):
+                return {}
+            is_map = False
+            saved = self.pos
+            try:
+                if self.text[self.pos] in {'"', "r"}:
+                    self.string()
+                else:
+                    match = _RON_IDENT.match(self.text, self.pos)
+                    if match:
+                        self.pos = match.end()
+                self.skip()
+                is_map = self.text.startswith(":", self.pos)
+            except ConversionFailed:
+                is_map = False
+            self.pos = saved
+            return self.mapping_body(")") if is_map else self.sequence(")")
+        if char == "[":
+            self.pos += 1
+            return self.sequence("]")
+        if char == "{":
+            self.pos += 1
+            return self.mapping_body("}")
+        if char == "'":
+            self.pos += 1
+            result = self.string() if self.text.startswith('"', self.pos) else self.text[self.pos]
+            if not self.literal("'"):
+                raise self.error("unterminated character literal")
+            return result
+        match = _RON_IDENT.match(self.text, self.pos)
+        if match:
+            token = match.group(0)
+            self.pos = match.end()
+            if token == "true":
+                return True
+            if token == "false":
+                return False
+            if token in {"None", "none"}:
+                return None
+            if token == "Some":
+                self.expect("(")
+                values = self.sequence(")")
+                return values[0] if values else None
+            self.skip()
+            if self.text.startswith("(", self.pos):
+                self.pos += 1
+                fields = self.mapping_body(")")
+                return {"$ron_struct": token, "fields": fields}
+            return token
+        number = _RON_NUMBER.match(self.text, self.pos)
+        if number and number.group(0) not in {"", "-", "+", "."}:
+            self.pos = number.end()
+            raw = number.group(0).replace("_", "")
+            try:
+                if re.fullmatch(r"[-+]?0[xX][0-9a-fA-F]+", raw):
+                    return int(raw, 16)
+                if re.fullmatch(r"[-+]?0[oO][0-7]+", raw):
+                    return int(raw, 8)
+                if re.fullmatch(r"[-+]?0[bB][01]+", raw):
+                    return int(raw, 2)
+                if any(symbol in raw for symbol in ".eE"):
+                    return float(raw)
+                return int(raw)
+            except ValueError as exc:
+                raise self.error("invalid number") from exc
+        raise self.error(f"unexpected token {char!r}")
+
+    def sequence(self, closing: str) -> list[object]:
+        values: list[object] = []
+        self.skip()
+        if self.literal(closing):
+            return values
+        while True:
+            values.append(self.value())
+            self.skip()
+            if self.literal(","):
+                self.skip()
+                if self.literal(closing):
+                    break
+                continue
+            self.expect(closing)
+            break
+        return values
+
+    def mapping_body(self, closing: str) -> dict[str, object]:
+        result: dict[str, object] = {}
+        self.skip()
+        if self.literal(closing):
+            return result
+        while True:
+            self.skip()
+            key = self.string() if self.text[self.pos] in {'"', "r"} else None
+            if key is None:
+                match = _RON_IDENT.match(self.text, self.pos)
+                if not match:
+                    raise self.error("expected map key")
+                key = match.group(0)
+                self.pos = match.end()
+            self.expect(":")
+            result[key] = self.value()
+            self.skip()
+            if self.literal(","):
+                self.skip()
+                if self.literal(closing):
+                    break
+                continue
+            self.expect(closing)
+            break
+        return result
+
+
+def _parse_ron(text: str) -> object:
+    parser = _RonParser(text)
+    value = parser.value()
+    parser.skip()
+    if parser.pos != len(parser.text):
+        raise parser.error("trailing content")
+    return value
+
+
+def _ron_quote(value: object) -> str:
+    text = str(value)
+    return (
+        '"'
+        + text.replace("\\", "\\\\").replace('"', '\\"')
+        .replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")
+        + '"'
+    )
+
+
+def _ron_value(value: object) -> str:
+    if isinstance(value, dict):
+        if "$ron_struct" in value:
+            name = str(value["$ron_struct"])
+            fields = value.get("fields")
+            if not isinstance(fields, dict):
+                raise ConversionFailed("RON struct has no fields object")
+            return name + "(" + ", ".join(
+                f"{_ron_quote(key)}: {_ron_value(item)}" for key, item in fields.items()
+            ) + ")"
+        return "(" + ", ".join(
+            f"{_ron_quote(key)}: {_ron_value(item)}" for key, item in value.items()
+        ) + ")"
+    if isinstance(value, list):
+        return "[" + ", ".join(_ron_value(item) for item in value) + "]"
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if value is None:
+        return "None"
+    if isinstance(value, str):
+        return _ron_quote(value)
+    if isinstance(value, (int, float)):
+        return str(value)
+    raise ConversionFailed(f"cannot encode {type(value).__name__} as RON")
+
+
+class RonConverter(Converter):
+    name = "ron-convert"
+    sources = frozenset({"ron", "json"})
+    targets = frozenset({"ron", "json"})
+    cost = 3
+    note = "Convert RON (Rusty Object Notation) maps, lists and structs to/from JSON"
+    pairs = frozenset({("ron", "json"), ("json", "ron")})
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "ron":
+            document = _parse_ron(_ser_read(source))
+        elif src == "json":
+            try:
+                document = json.loads(_ser_read(source))
+            except json.JSONDecodeError as exc:
+                raise ConversionFailed(f"invalid JSON: {exc}") from exc
+        else:
+            raise ConversionFailed(f"unsupported source format: {src}")
+        if dst == "json":
+            _ser_write(target, json.dumps(document, ensure_ascii=False, indent=2) + "\n")
+        elif dst == "ron":
+            _ser_write(target, _ron_value(document) + "\n")
+        else:
+            raise ConversionFailed(f"unsupported target format: {dst}")
+
+
 for _converter in (
     EdnConverter(), GmlConverter(), NtriplesConverter(), NquadsConverter(), TurtleConverter(),
     KdlConverter(),
+    RonConverter(),
 ):
     register(_converter)
