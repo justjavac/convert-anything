@@ -221,6 +221,25 @@ class ConversionTests(unittest.TestCase):
         back = convert(vtt, self.work / "back.srt").target
         self.assertIn("00:00:01,000", back.read_text(encoding="utf-8"))
 
+    def test_webvtt_cue_crossing_hour_boundary(self) -> None:
+        vtt = self.work / "clip.vtt"
+        vtt.write_text(
+            "WEBVTT\n\n"
+            "59:57.000 --> 59:58.500\nBefore\n\n"
+            "59:59.500 --> 01:00:01.000 align:start\nAcross the hour\n\n"
+            "01:00:02.000 --> 01:00:03.000\nAfter\n",
+            encoding="utf-8",
+        )
+        srt = convert(vtt, self.work / "clip.srt").target
+        self.assertEqual(
+            srt.read_text(encoding="utf-8").splitlines(),
+            [
+                "1", "00:59:57,000 --> 00:59:58,500", "Before", "",
+                "2", "00:59:59,500 --> 01:00:01,000", "Across the hour", "",
+                "3", "01:00:02,000 --> 01:00:03,000", "After",
+            ],
+        )
+
     def test_compressed_tar_variants(self) -> None:
         folder = self.work / "payload"
         folder.mkdir()

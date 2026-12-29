@@ -12,13 +12,10 @@ from xml.sax.saxutils import escape as _xml_escape
 from .base import Converter, ConvertContext, register
 from ..errors import ConversionFailed
 
+# WebVTT allows zero hours to be omitted independently on either side of the arrow.
 _TIME = re.compile(
-    r"(?P<h>\d{1,3}):(?P<m>\d{2}):(?P<s>\d{2})[.,](?P<ms>\d{1,3})\s*-->\s*"
-    r"(?P<h2>\d{1,3}):(?P<m2>\d{2}):(?P<s2>\d{2})[.,](?P<ms2>\d{1,3})"
-)
-_SHORT_TIME = re.compile(
-    r"(?P<m>\d{1,3}):(?P<s>\d{2})[.,](?P<ms>\d{1,3})\s*-->\s*"
-    r"(?P<m2>\d{1,3}):(?P<s2>\d{2})[.,](?P<ms2>\d{1,3})"
+    r"(?:(?P<h>\d{1,3}):)?(?P<m>\d{1,3}):(?P<s>\d{2})[.,](?P<ms>\d{1,3})\s*-->\s*"
+    r"(?:(?P<h2>\d{1,3}):)?(?P<m2>\d{1,3}):(?P<s2>\d{2})[.,](?P<ms2>\d{1,3})"
 )
 _ASS_TIME = re.compile(r"(?P<h>\d{1,3}):(?P<m>\d{2}):(?P<s>\d{2})[.:](?P<cs>\d{1,3})")
 _SBV_TIME = re.compile(
@@ -69,18 +66,12 @@ def _centis(value: str) -> int:
 
 def _parse_time(line: str) -> tuple[int, int] | None:
     match = _TIME.search(line)
-    if match:
-        return (
-            _millis(int(match["h"]), int(match["m"]), int(match["s"]), _centis(match["ms"])),
-            _millis(int(match["h2"]), int(match["m2"]), int(match["s2"]), _centis(match["ms2"])),
-        )
-    match = _SHORT_TIME.search(line)
-    if match:
-        return (
-            _millis(0, int(match["m"]), int(match["s"]), _centis(match["ms"])),
-            _millis(0, int(match["m2"]), int(match["s2"]), _centis(match["ms2"])),
-        )
-    return None
+    if not match:
+        return None
+    return (
+        _millis(int(match["h"] or 0), int(match["m"]), int(match["s"]), _centis(match["ms"])),
+        _millis(int(match["h2"] or 0), int(match["m2"]), int(match["s2"]), _centis(match["ms2"])),
+    )
 
 
 def _parse_ass_time(value: str) -> int | None:
