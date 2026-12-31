@@ -2048,6 +2048,72 @@ class IgcConverter(Converter):
             _write_text(target, _delimited(_igc_rows(document), "\t" if dst == "tsv" else ","))
 
 
+# -- Newline-delimited GeoJSON --------------------------------------------
+
+def _parse_geojsonl(text: str) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    count = 0
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        try:
+            feature = json.loads(line)
+        except json.JSONDecodeError as exc:
+            raise ConversionFailed(f"invalid GeoJSON line: {exc}") from exc
+        if not isinstance(feature, dict):
+            raise ConversionFailed("GeoJSON line must be a JSON object")
+        count += 1
+        rows.extend(_geojson_rows(feature))
+    if count == 0:
+        raise ConversionFailed("empty newline-delimited GeoJSON")
+    return rows
+
+
+class GeoJsonlConverter(Converter):
+    name = "geojsonl-convert"
+    sources = frozenset({"geojsonl", "geojson", "json", "csv", "tsv", "wkt"})
+    targets = frozenset({"geojsonl", "geojson", "json", "csv", "tsv", "wkt"})
+    cost = 3
+    note = "Convert newline-delimited GeoJSON features to/from GeoJSON, JSON, CSV, TSV and WKT"
+    pairs = frozenset(
+        {("geojsonl", target) for target in ("geojson", "json", "csv", "tsv", "wkt")}
+        | {(source, "geojsonl") for source in ("geojson", "json", "csv", "tsv", "wkt")}
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "geojsonl":
+            rows = _parse_geojsonl(_read_text(source))
+        elif src == "geojson":
+            rows = _geojson_rows(json.loads(_read_text(source)))
+        elif src == "wkt":
+            rows = _wkt_rows(_read_text(source))
+        elif src == "json":
+            rows = _rows(json.loads(_read_text(source)))
+        else:
+            rows = _from_delimited(_read_text(source), "\t" if src == "tsv" else ",")
+        if dst == "geojsonl":
+            features = _geojson_object(rows)["features"]
+            lines = [json.dumps(feature, ensure_ascii=False, separators=(",", ":")) for feature in features]
+            _write_text(target, "\n".join(lines) + ("\n" if lines else ""))
+        elif dst == "geojson":
+            _write_text(target, json.dumps(_geojson_object(rows), ensure_ascii=False, indent=2))
+        elif dst == "wkt":
+            lines = []
+            for row in rows:
+                point = _row_point(row)
+                if point is not None and not row.get("wkt"):
+                    lines.append(f"POINT ({point[0]} {point[1]})")
+                elif row.get("wkt"):
+                    lines.append(_stringify(row["wkt"]))
+            _write_text(target, "\n".join(lines) + ("\n" if lines else ""))
+        elif dst in {"csv", "tsv"}:
+            _write_text(target, _delimited(rows, "\t" if dst == "tsv" else ","))
+        else:
+            _write_text(target, json.dumps(rows, ensure_ascii=False, indent=2))
+
+
 for _converter in (
     KmlConverter(),
     GeoJsonConverter(),
@@ -2063,5 +2129,6 @@ for _converter in (
     TcxConverter(),
     NmeaConverter(),
     IgcConverter(),
+    GeoJsonlConverter(),
 ):
     register(_converter)

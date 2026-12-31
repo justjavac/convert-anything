@@ -4372,10 +4372,212 @@ class NetstringConverter(Converter):
             _report.write_report(target, document, dst, keys=("rows", "strings"), title="Netstrings")
 
 
+# -- SQL INSERT dumps -----------------------------------------------------
+
+_SQL_INSERT = re.compile(
+    r"INSERT\s+INTO\s+([`\"\w.]+)\s*\(([^)]*)\)\s*VALUES\s*(.*?);",
+    re.IGNORECASE | re.DOTALL,
+)
+
+
+def _split_sql_tuples(text: str) -> list[str]:
+    tuples: list[str] = []
+    current: list[str] = []
+    depth = 0
+    quote = False
+    index = 0
+    while index < len(text):
+        char = text[index]
+        if quote:
+            current.append(char)
+            if char == "'":
+                if index + 1 < len(text) and text[index + 1] == "'":
+                    current.append("'")
+                    index += 2
+                    continue
+                quote = False
+            index += 1
+            continue
+        if char == "'":
+            quote = True
+            current.append(char)
+            index += 1
+            continue
+        if char == "(":
+            depth += 1
+            if depth == 1:
+                current = []
+                index += 1
+                continue
+        elif char == ")":
+            depth -= 1
+            if depth == 0:
+                tuples.append("".join(current))
+                current = []
+                index += 1
+                continue
+        if depth >= 1:
+            current.append(char)
+        index += 1
+    if quote or depth != 0:
+        raise ConversionFailed("invalid SQL dump: unbalanced tuple or string")
+    return tuples
+
+
+def _split_sql_fields(text: str) -> list[str]:
+    parts: list[str] = []
+    current: list[str] = []
+    quote = False
+    index = 0
+    while index < len(text):
+        char = text[index]
+        if quote:
+            current.append(char)
+            if char == "'":
+                if index + 1 < len(text) and text[index + 1] == "'":
+                    current.append("'")
+                    index += 2
+                    continue
+                quote = False
+            index += 1
+            continue
+        if char == "'":
+            quote = True
+            current.append(char)
+            index += 1
+            continue
+        if char == ",":
+            parts.append("".join(current).strip())
+            current = []
+            index += 1
+            continue
+        current.append(char)
+        index += 1
+    parts.append("".join(current).strip())
+    return parts
+
+
+def _sql_value(token: str) -> Any:
+    token = token.strip()
+    if token.upper() == "NULL":
+        return None
+    if token.upper() in {"TRUE", "FALSE"}:
+        return token.upper() == "TRUE"
+    if len(token) >= 2 and token[0] == "'" and token[-1] == "'":
+        return token[1:-1].replace("''", "'")
+    if re.fullmatch(r"[-+]?\d+", token):
+        return int(token)
+    if re.fullmatch(r"[-+]?(?:\d+\.\d*|\.\d+)(?:[eE][-+]?\d+)?", token):
+        return float(token)
+    return token
+
+
+def _parse_sqldump(text: str) -> dict[str, object]:
+    cleaned = re.sub(r"(?m)^\s*--.*$", "", text)
+    cleaned = re.sub(r"/\*.*?\*/", "", cleaned, flags=re.DOTALL)
+    tables: list[dict[str, object]] = []
+    rows: list[dict[str, object]] = []
+    for match in _SQL_INSERT.finditer(cleaned):
+        table = match.group(1).strip('`"')
+        columns = [item.strip().strip('`"') for item in match.group(2).split(",") if item.strip()]
+        if not columns:
+            raise ConversionFailed("invalid SQL INSERT: empty column list")
+        tuples = _split_sql_tuples(match.group(3))
+        if not tuples:
+            raise ConversionFailed("invalid SQL INSERT: no value tuples")
+        table_rows: list[dict[str, object]] = []
+        for raw_tuple in tuples:
+            values = [_sql_value(item) for item in _split_sql_fields(raw_tuple)]
+            if len(values) != len(columns):
+                raise ConversionFailed("invalid SQL INSERT: column/value count mismatch")
+            row = dict(zip(columns, values))
+            table_rows.append(row)
+            rows.append({"table": table, **row})
+        tables.append({"table": table, "columns": columns, "rows": table_rows})
+    if not tables:
+        raise ConversionFailed("no INSERT INTO statements found")
+    return {"format": "sqldump", "tables": tables, "rows": rows}
+
+
+def _sql_literal(value: Any) -> str:
+    if value is None:
+        return "NULL"
+    if isinstance(value, bool):
+        return "TRUE" if value else "FALSE"
+    if isinstance(value, (int, float)):
+        return str(value)
+    return "'" + str(value).replace("'", "''") + "'"
+
+
+def _write_sqldump(document: object) -> str:
+    tables: list[dict[str, Any]] = []
+    if isinstance(document, dict) and isinstance(document.get("tables"), list):
+        tables = [item for item in document["tables"] if isinstance(item, dict)]
+    elif isinstance(document, dict) and isinstance(document.get("rows"), list):
+        grouped: dict[str, list[dict[str, Any]]] = {}
+        for row in document["rows"]:
+            if isinstance(row, dict):
+                grouped.setdefault(str(row.get("table", "data")), []).append(row)
+        for name, rows in grouped.items():
+            tables.append({"table": name, "rows": rows})
+    elif isinstance(document, list):
+        tables = [{"table": "data", "rows": [row for row in document if isinstance(row, dict)]}]
+    lines: list[str] = []
+    for table in tables:
+        name = re.sub(r"[^\w.]", "_", str(table.get("table", "data"))) or "data"
+        rows = table.get("rows", [])
+        if not isinstance(rows, list):
+            continue
+        columns = table.get("columns")
+        if not isinstance(columns, list) or not columns:
+            columns = []
+            for row in rows:
+                if isinstance(row, dict):
+                    for key in row:
+                        if key != "table" and key not in columns:
+                            columns.append(key)
+        if not columns:
+            continue
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            values = ", ".join(_sql_literal(row.get(column)) for column in columns)
+            lines.append(f"INSERT INTO {name} ({', '.join(str(column) for column in columns)}) VALUES ({values});")
+    return "\n".join(lines) + ("\n" if lines else "")
+
+
+class SqldumpConverter(Converter):
+    name = "sqldump-convert"
+    sources = frozenset({"sqldump", "json"})
+    targets = frozenset({"sqldump", "json", "yaml", "csv", "tsv", "md", "txt"})
+    cost = 3
+    note = "Convert SQL INSERT dumps to/from JSON, YAML, CSV, TSV, Markdown and text"
+    pairs = frozenset(
+        {("sqldump", target) for target in ("json", "yaml", "csv", "tsv", "md", "txt")}
+        | {("json", "sqldump")}
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "sqldump":
+            document = _parse_sqldump(_report.read_text(source))
+        elif src == "json":
+            document = _report.read_json(source, "SQL dump JSON")
+        else:
+            raise ConversionFailed(f"unsupported source format: {src}")
+        if dst == "sqldump":
+            target.write_bytes(_write_sqldump(document).encode("utf-8"))
+        elif dst == "yaml":
+            from .text import obj_to_yaml
+            _ser_write(target, obj_to_yaml(document))
+        else:
+            _report.write_report(target, document, dst, keys=("rows",), title="SQL INSERT dump")
+
+
 for _converter in (
     EdnConverter(), GmlConverter(), NtriplesConverter(), NquadsConverter(), TurtleConverter(),
     KdlConverter(),
     RonConverter(),
-    PhpserializeConverter(), NetstringConverter(),
+    PhpserializeConverter(), NetstringConverter(), SqldumpConverter(),
 ):
     register(_converter)

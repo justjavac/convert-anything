@@ -30,6 +30,131 @@ def _write(path: Path, text: str) -> None:
     path.write_text(text, encoding="utf-8")
 
 
+_XX_ALPHABET = "+-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+_XX_INDEX = {char: index for index, char in enumerate(_XX_ALPHABET)}
+
+
+def _xxencode_encode(data: bytes) -> str:
+    lines = ["begin 644 encoded.txt"]
+    for offset in range(0, len(data), 45):
+        chunk = data[offset : offset + 45]
+        padded = chunk + b"\x00" * (-len(chunk) % 3)
+        out = [_XX_ALPHABET[len(chunk)]]
+        for index in range(0, len(padded), 3):
+            a, b, c = padded[index : index + 3]
+            out.extend(
+                _XX_ALPHABET[value]
+                for value in (
+                    a >> 2,
+                    ((a & 0x03) << 4) | (b >> 4),
+                    ((b & 0x0F) << 2) | (c >> 6),
+                    c & 0x3F,
+                )
+            )
+        lines.append("".join(out))
+    lines.append("end")
+    return "\n".join(lines) + "\n"
+
+
+def _xxencode_decode(text: str) -> bytes:
+    lines = text.splitlines()
+    start = next((index for index, line in enumerate(lines) if line.startswith("begin ")), None)
+    if start is None:
+        raise ConversionFailed("invalid xxencode: missing begin line")
+    out = bytearray()
+    for line in lines[start + 1 :]:
+        if line.strip() == "end":
+            break
+        if not line:
+            continue
+        if line[0] not in _XX_INDEX:
+            raise ConversionFailed("invalid xxencode: illegal length character")
+        count = _XX_INDEX[line[0]]
+        if count == 0:
+            break
+        if count > 45:
+            raise ConversionFailed("invalid xxencode: bad length character")
+        encoded = line[1:]
+        decoded = bytearray()
+        for index in range(0, len(encoded), 4):
+            group = encoded[index : index + 4]
+            if len(group) < 4:
+                raise ConversionFailed("invalid xxencode: truncated line")
+            values = [_XX_INDEX.get(char) for char in group]
+            if any(value is None for value in values):
+                raise ConversionFailed("invalid xxencode: illegal character")
+            a, b, c, d = values  # type: ignore[misc]
+            decoded.extend(
+                (
+                    ((a << 2) | (b >> 4)) & 0xFF,
+                    ((b << 4) | (c >> 2)) & 0xFF,
+                    ((c << 6) | d) & 0xFF,
+                )
+            )
+        out.extend(decoded[:count])
+    return bytes(out)
+
+
+def _yenc_encode(data: bytes, name: str = "encoded.txt", line_length: int = 128) -> str:
+    encoded: list[str] = []
+    line_length = max(16, line_length)
+    at_line_start = True
+    current_length = 0
+    for byte in data:
+        value = (byte + 42) & 0xFF
+        if value in {0x00, 0x0A, 0x0D, 0x3D} or (at_line_start and value == 0x2E):
+            piece = "=" + chr((value + 64) & 0xFF)
+        else:
+            piece = chr(value)
+        encoded.append(piece)
+        current_length += len(piece)
+        at_line_start = False
+        if current_length >= line_length:
+            encoded.append("\n")
+            current_length = 0
+            at_line_start = True
+    if encoded and encoded[-1] != "\n":
+        encoded.append("\n")
+    header = f"=y begin line={line_length} size={len(data)} name={name}\n"
+    footer = f"=y end size={len(data)}\n"
+    return header + "".join(encoded) + footer
+
+
+def _yenc_decode(text: str) -> bytes:
+    lines = text.splitlines()
+    start = next((index for index, line in enumerate(lines) if line.startswith("=y begin ")), None)
+    if start is None:
+        raise ConversionFailed("invalid yEnc: missing =y begin line")
+    header = lines[start]
+    size_match = re.search(r"\bsize=(\d+)", header)
+    expected = int(size_match.group(1)) if size_match else None
+    body_lines: list[str] = []
+    ended = False
+    for line in lines[start + 1 :]:
+        if line.startswith("=y end"):
+            ended = True
+            break
+        body_lines.append(line)
+    if not ended:
+        raise ConversionFailed("invalid yEnc: missing =y end line")
+    raw = "".join(body_lines)
+    out = bytearray()
+    index = 0
+    while index < len(raw):
+        char = raw[index]
+        if char == "=":
+            if index + 1 >= len(raw):
+                raise ConversionFailed("invalid yEnc: dangling escape")
+            out.append((ord(raw[index + 1]) - 64 - 42) & 0xFF)
+            index += 2
+            continue
+        out.append((ord(char) - 42) & 0xFF)
+        index += 1
+    if expected is not None and len(out) != expected:
+        raise ConversionFailed("invalid yEnc: decoded size mismatch")
+    return bytes(out)
+
+
 def _uu_encode(data: bytes) -> str:
     """Encode bytes as uuencode (portable across Python 3.13, where ``uu`` is gone)."""
     lines = ["begin 644 encoded.txt"]
@@ -508,7 +633,7 @@ def _toml_value(value: Any) -> str:
 # Converters
 # --------------------------------------------------------------------------
 _TEXT_FORMATS = frozenset(GROUPS["text"])
-_ENCODINGS = frozenset({"base64", "hex", "url", "uu", "a85", "qp"})
+_ENCODINGS = frozenset({"base64", "hex", "url", "uu", "a85", "qp", "yenc", "xxencode"})
 _PLAIN_TEXT = frozenset({"txt", "log", "md"})
 _STRUCTURED_TEXT = frozenset({"json", "yaml", "xml", "csv", "tsv"})
 
@@ -578,7 +703,7 @@ class TextConverter(Converter):
     targets = frozenset({"@text"})
     cost = 1
     pairs = _TEXT_PAIRS
-    note = "Text, Markdown, HTML, JSON, CSV/TSV, YAML, XML, INI and base64/hex/url/uu/a85/qp encodings"
+    note = "Text, Markdown, HTML, JSON, CSV/TSV, YAML, XML, INI and base64/hex/url/uu/a85/qp/yenc/xxencode encodings"
 
     def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
         src = ctx.source_ext(source) or "txt"
@@ -588,7 +713,7 @@ class TextConverter(Converter):
                 f"Cannot convert {src} -> {dst}: no meaningful text representation. "
                 "Convert through a structured format such as JSON instead."
             )
-        text = _read(source)
+        text = source.read_bytes().decode("latin-1") if src == "yenc" else _read(source)
 
         # Encoding wrappers
         if dst == "base64":
@@ -606,6 +731,12 @@ class TextConverter(Converter):
         if dst == "qp":
             target.write_bytes(quopri.encodestring(text.encode("utf-8"), quotetabs=False))
             return
+        if dst == "yenc":
+            target.write_bytes(_yenc_encode(text.encode("utf-8")).encode("latin-1"))
+            return
+        if dst == "xxencode":
+            target.write_bytes(_xxencode_encode(text.encode("utf-8")).encode("ascii"))
+            return
         if src == "base64":
             text = base64.b64decode(text, validate=False).decode("utf-8", errors="replace")
         elif src == "hex":
@@ -621,6 +752,10 @@ class TextConverter(Converter):
                 raise ConversionFailed(f"invalid ASCII85 payload: {exc}") from exc
         elif src == "qp":
             text = quopri.decodestring(text.encode("utf-8", errors="replace")).decode("utf-8", errors="replace")
+        elif src == "yenc":
+            text = _yenc_decode(text).decode("utf-8", errors="replace")
+        elif src == "xxencode":
+            text = _xxencode_decode(text).decode("utf-8", errors="replace")
 
         if src in {"json", "yaml"} and dst in {"csv", "tsv"}:
             data = yaml_to_obj(text) if src == "yaml" else json.loads(text)

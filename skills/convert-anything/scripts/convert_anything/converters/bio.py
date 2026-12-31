@@ -3336,6 +3336,108 @@ class PhyloxmlConverter(Converter):
             _report.write_report(target, document, dst, keys=("rows",), title="phyloXML clades")
 
 
+# -- PLINK PED / BIM ------------------------------------------------------
+
+_PED_COLUMNS = ("fid", "iid", "pat", "mat", "sex", "phenotype")
+
+
+def _parse_ped(text: str) -> dict[str, object]:
+    rows: list[dict[str, object]] = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split()
+        if len(parts) < 6:
+            raise ConversionFailed(f"invalid PED line (need 6 columns): {line[:80]}")
+        rows.append(dict(zip(_PED_COLUMNS, parts[:6])))
+    if not rows:
+        raise ConversionFailed("no PED records found")
+    return {"format": "ped", "records": rows, "rows": rows}
+
+
+def _write_ped(document: dict[str, object]) -> str:
+    rows = document.get("records", document.get("rows", []))
+    assert isinstance(rows, list)
+    lines: list[str] = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        lines.append(" ".join(str(row.get(column, "0")) for column in _PED_COLUMNS))
+    return "\n".join(lines) + ("\n" if lines else "")
+
+
+class PedConverter(Converter):
+    name = "ped-convert"
+    sources = frozenset({"ped", "json"})
+    targets = frozenset({"ped", "json", "csv", "tsv", "md", "txt"})
+    cost = 3
+    note = "Convert PLINK PED pedigree records to/from JSON, CSV, TSV, Markdown and text"
+    pairs = frozenset(
+        {("ped", target) for target in ("json", "csv", "tsv", "md", "txt")}
+        | {("json", "ped")}
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        document = _parse_ped(_read_text(source)) if src == "ped" else _report.read_json(source, "PED JSON")
+        if dst == "ped":
+            _write_text(target, _write_ped(document))
+        else:
+            _report.write_report(target, document, dst, keys=("rows", "records"), title="PLINK PED")
+
+
+_BIM_COLUMNS = ("chrom", "snp", "cm", "bp", "allele1", "allele2")
+
+
+def _parse_bim(text: str) -> dict[str, object]:
+    rows: list[dict[str, object]] = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split("\t")
+        if len(parts) < 6:
+            parts = line.split()
+        if len(parts) < 6:
+            raise ConversionFailed(f"invalid BIM line (need 6 columns): {line[:80]}")
+        rows.append(dict(zip(_BIM_COLUMNS, parts[:6])))
+    if not rows:
+        raise ConversionFailed("no BIM records found")
+    return {"format": "bim", "markers": rows, "rows": rows}
+
+
+def _write_bim(document: dict[str, object]) -> str:
+    rows = document.get("markers", document.get("rows", []))
+    assert isinstance(rows, list)
+    lines: list[str] = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        lines.append("\t".join(str(row.get(column, "0")) for column in _BIM_COLUMNS))
+    return "\n".join(lines) + ("\n" if lines else "")
+
+
+class BimConverter(Converter):
+    name = "bim-convert"
+    sources = frozenset({"bim", "json"})
+    targets = frozenset({"bim", "json", "csv", "tsv", "md", "txt"})
+    cost = 3
+    note = "Convert PLINK BIM marker records to/from JSON, CSV, TSV, Markdown and text"
+    pairs = frozenset(
+        {("bim", target) for target in ("json", "csv", "tsv", "md", "txt")}
+        | {("json", "bim")}
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        document = _parse_bim(_read_text(source)) if src == "bim" else _report.read_json(source, "BIM JSON")
+        if dst == "bim":
+            _write_text(target, _write_bim(document))
+        else:
+            _report.write_report(target, document, dst, keys=("rows", "markers"), title="PLINK BIM")
+
+
 for _converter in (
     FastaConverter(),
     FastqConverter(),
@@ -3361,5 +3463,7 @@ for _converter in (
     BedpeConverter(),
     OboConverter(),
     PhyloxmlConverter(),
+    PedConverter(),
+    BimConverter(),
 ):
     register(_converter)

@@ -12,8 +12,8 @@ from pathlib import Path
 from .alias_data import EXTENSION_ALIASES
 
 # Canonical names are lowercase, without a leading dot.
-# EXTENSION_ALIASES holds 1,688 alias tokens; together with canonical names the
-# engine recognizes 1,694 input format names (real-world extensions, codec names,
+# EXTENSION_ALIASES holds 1,740 alias tokens; together with canonical names the
+# engine recognizes 1,746 input format names (real-world extensions, codec names,
 # MIME-ish tokens and ffmpeg container names). The small core map overrides any
 # collision so the canonical routing vocabulary stays authoritative.
 _CORE_ALIASES: dict[str, str] = {
@@ -30,8 +30,8 @@ ALIASES: dict[str, str] = {**EXTENSION_ALIASES, **_CORE_ALIASES}
 GROUPS: dict[str, set[str]] = {
     "text": {
         "txt", "md", "html", "xml", "json", "jsonc", "csv", "tsv", "yaml",
-        "base64", "hex", "url", "uu", "a85", "qp", "log", "ini",
-        "jsonl", "toml", "plist", "properties",
+        "base64", "hex", "url", "uu", "a85", "qp", "yenc", "xxencode",
+        "log", "ini", "jsonl", "toml", "plist", "properties",
     },
     "image": {
         "png", "jpg", "webp", "bmp", "gif", "tiff", "ico", "svg", "pdf",
@@ -58,30 +58,30 @@ GROUPS: dict[str, set[str]] = {
         "sylk", "dif", "dbf", "gnumeric", "vsdx", "drawio", "msg",
         "mobi", "azw3", "emlx", "abw", "doc", "xls", "ppt",
         "odg", "fodg", "ott", "ots", "otp", "docbook", "ps", "odc", "odm",
-        "epub", "rtf", "ipynb", "fb2", "sqlite", "eml", "mbox", "ics", "vcf",
+        "epub", "rtf", "ipynb", "fb2", "sqlite", "eml", "mbox", "ics", "vcf", "sxw",
     },
     "subtitle": {"srt", "vtt", "ass", "ssa", "sbv", "lrc", "ttml", "sub", "smi", "scc", "mpl2", "usf", "microdvd"},
     "structured": {
         "rss", "atom", "sitemap", "opml", "har", "junit", "dot", "dotenv",
         "mermaid", "qif", "ofx", "patch", "mt940", "ledger", "camt",
-        "beancount", "fix", "po", "spdx", "gedcom", "debcontrol", "tap", "sarif", "cucumber", "openapi", "graphql", "testng", "nunit", "cobertura", "trx", "xunit", "checkstyle", "pmd", "lcov", "clover",
+        "beancount", "fix", "po", "spdx", "gedcom", "debcontrol", "tap", "sarif", "cucumber", "openapi", "graphql", "jsonschema", "wsdl", "testng", "nunit", "cobertura", "trx", "xunit", "checkstyle", "pmd", "lcov", "clover",
     },
-    "bio": {"fasta", "fastq", "bed", "gff", "gtf", "genbank", "pdb", "sam", "newick", "clustal", "stockholm", "phylip", "wig", "nexus", "mmcif", "paf", "gfa", "embl", "bedgraph", "maf", "gff3", "bedpe", "obo", "phyloxml"},
+    "bio": {"fasta", "fastq", "bed", "gff", "gtf", "genbank", "pdb", "sam", "newick", "clustal", "stockholm", "phylip", "wig", "nexus", "mmcif", "paf", "gfa", "embl", "bedgraph", "maf", "gff3", "bedpe", "obo", "phyloxml", "ped", "bim"},
     "markup": {"rst", "org", "adoc", "mediawiki", "tex", "bbcode", "man", "textile", "creole", "pod", "rdoc", "plantuml"},
     "ops": {"syslog", "accesslog", "hosts", "errorlog", "w3clog", "netflow", "nmap", "zeek", "snort"},
     "ml": {"arff", "libsvm", "npy", "npz"},
     "mesh": {"obj", "stl", "ply", "off", "gcode", "3mf", "gltf", "dae", "amf"},
-    "geospatial": {"gpx", "kml", "geojson", "wkt", "osm", "tcx", "nmea", "igc"},
+    "geospatial": {"gpx", "kml", "geojson", "wkt", "osm", "tcx", "nmea", "igc", "geojsonl"},
     "citation": {"bib", "ris", "csljson", "nbib", "endnote", "mods", "cff"},
-    "serialization": {"cbor", "msgpack", "bson", "pbtxt", "sexp", "bencode", "edn", "gml", "ntriples", "nquads", "turtle", "json5", "hjson", "ubjson", "kdl", "ron", "phpserialize", "netstring"},
-    "config": {"crontab", "fstab", "ldif", "desktop", "systemd", "sshconfig", "dns", "reg", "xresources", "dockerfile", "pkgconfig", "wireguard", "robots", "hcl", "nginx", "apacheconf", "gitconfig", "makefile", "netrc", "resolv", "sysctl", "logrotate", "haproxy", "dnsmasq", "sudoers", "squid", "gitignore", "npmrc", "cmake", "k8s", "editorconfig", "gitattributes", "gitmodules", "interfaces"},
-    "telemetry": {"prometheus", "pcap", "logfmt", "influx", "statsd", "graphite", "cef", "ltsv", "pcapng", "leef", "journal", "otel", "gelf", "audit", "loki"},
-    "chemistry": {"sdf", "xyz", "mol2", "cml", "smiles", "mol", "pdbqt", "gro", "pqr", "gjf", "inchi"},
-    "games": {"pgn", "sgf", "fen", "epd", "uci", "pbn"},
+    "serialization": {"cbor", "msgpack", "bson", "pbtxt", "sexp", "bencode", "edn", "gml", "ntriples", "nquads", "turtle", "json5", "hjson", "ubjson", "kdl", "ron", "phpserialize", "netstring", "sqldump"},
+    "config": {"crontab", "fstab", "ldif", "desktop", "systemd", "sshconfig", "dns", "reg", "xresources", "dockerfile", "pkgconfig", "wireguard", "robots", "hcl", "nginx", "apacheconf", "gitconfig", "makefile", "netrc", "resolv", "sysctl", "logrotate", "haproxy", "dnsmasq", "sudoers", "squid", "gitignore", "npmrc", "cmake", "k8s", "editorconfig", "gitattributes", "gitmodules", "interfaces", "mailmap", "codeowners", "dockerignore", "netplan", "caddy"},
+    "telemetry": {"prometheus", "pcap", "logfmt", "influx", "statsd", "graphite", "cef", "ltsv", "pcapng", "leef", "journal", "otel", "gelf", "audit", "loki", "ecs", "sysmon"},
+    "chemistry": {"sdf", "xyz", "mol2", "cml", "smiles", "mol", "pdbqt", "gro", "pqr", "gjf", "inchi", "inchikey"},
+    "games": {"pgn", "sgf", "fen", "epd", "uci", "pbn", "perft"},
     "webarchive": {"mhtml", "warc", "arc", "http"},
-    "crypto": {"pem", "der", "jwt", "sshpubkey", "knownhosts", "jwk"},
+    "crypto": {"pem", "der", "jwt", "sshpubkey", "knownhosts", "jwk", "jwe"},
     "playlist": {"m3u", "pls", "xspf", "cue", "asx", "wpl", "smil", "b4s"},
-    "font": {"ttf", "otf", "woff", "ttc", "bdf", "afm"},
+    "font": {"ttf", "otf", "woff", "ttc", "bdf", "afm", "sfd"},
 }
 
 ALL_FORMATS: frozenset[str] = frozenset(
@@ -94,7 +94,7 @@ GROUP_OF: dict[str, str] = {
 GROUP_OF["dir"] = "archive"
 
 ENGINE_BY_GROUP: dict[str, str] = {
-    "text": "Python standard library (tomllib/tomli for TOML reads; uu, ASCII85 and quoted-printable codecs)",
+    "text": "Python standard library (tomllib/tomli for TOML reads; uu, XXencode, yEnc, ASCII85 and quoted-printable codecs)",
     "image": "Pillow (CUR/FLI input-only; IM/MSP raster codecs) / pypdfium2 / ffmpeg",
     "audio": "ffmpeg (ALAC, G.722 and Speex codecs)",
     "video": "ffmpeg (H.261/H.263/H.264/HEVC elementary streams)",
@@ -103,26 +103,26 @@ ENGINE_BY_GROUP: dict[str, str] = {
         "Python standard library (OOXML / ODF / flat ODF / ODF templates and graphics / WordprocessingML / "
         "SpreadsheetML / XPS / OFD / SYLK / DIF / DBF / Gnumeric / Visio / "
         "draw.io / Outlook MSG / Word-Excel-PowerPoint 97-2003 / MOBI / AZW3 / "
-        "EMLX / AbiWord / EPUB / RTF / notebook / sqlite3 / email / mailbox / DocBook / PostScript / ODF charts and master documents)"
+        "EMLX / AbiWord / EPUB / RTF / notebook / sqlite3 / email / mailbox / DocBook / PostScript / ODF charts, master documents and StarWriter SXW)"
     ),
     "subtitle": "Python standard library (subtitle, MicroDVD, MPL2, USF and SCC/CEA-608 codecs)",
-    "geospatial": "Python standard library (xml.etree / json / IGC parsers)",
-    "structured": "Python standard library (xml.etree / json / TAP / SARIF / Gherkin / OpenAPI / GraphQL / TestNG / NUnit / Cobertura / TRX / xUnit / Checkstyle / PMD / LCOV / Clover / config, control-file and localization parsers)",
-    "bio": "Python standard library (sequence, feature, alignment, PAF, GFA, EMBL, PHYLIP, WIG, bedGraph, GFF3, BEDPE, MAF, mmCIF, OBO and phyloXML parsers)",
+    "geospatial": "Python standard library (xml.etree / json / IGC / newline-delimited GeoJSON parsers)",
+    "structured": "Python standard library (xml.etree / json / TAP / SARIF / Gherkin / OpenAPI / GraphQL / JSON Schema / WSDL / TestNG / NUnit / Cobertura / TRX / xUnit / Checkstyle / PMD / LCOV / Clover / config, control-file and localization parsers)",
+    "bio": "Python standard library (sequence, feature, alignment, PAF, GFA, EMBL, PHYLIP, WIG, bedGraph, GFF3, BEDPE, MAF, mmCIF, OBO, phyloXML, PLINK PED and BIM parsers)",
     "markup": "Python standard library (lightweight markup, roff, RDoc, POD and PlantUML parsers)",
     "ops": "Python standard library (log, host, W3C, NetFlow, Nmap, Zeek and Snort parsers)",
     "ml": "Python standard library (dataset, NumPy array and NPZ archive parsers)",
     "mesh": "Python standard library (OBJ/STL/PLY/OFF, 3MF, glTF, COLLADA, AMF and G-code parsers)",
     "citation": "Python standard library (BibTeX, RIS, CSL JSON, MEDLINE, EndNote, MODS and CITATION.cff parsers)",
-    "serialization": "Python standard library (CBOR, MessagePack, BSON, pbtxt, S-expression, bencode, EDN, GML, N-Triples, N-Quads, Turtle, JSON5, Hjson, UBJSON, KDL, RON, PHP serialize and netstring codecs)",
-    "config": "Python standard library (configuration, registry, Xresources, Dockerfile, pkg-config, WireGuard, robots, HCL, nginx, Apache, HAProxy, dnsmasq, sudoers, squid, gitignore, npmrc, CMake, Kubernetes manifests, EditorConfig, gitattributes, gitmodules, Debian interfaces, gitconfig, Makefile, logrotate, netrc, resolv.conf, sysctl and DNS zone parsers)",
-    "telemetry": "Python standard library (Prometheus, StatsD, Graphite, logfmt, LTSV, CEF, LEEF, InfluxDB, systemd journal, OpenTelemetry, GELF, Linux audit and Loki parsers)",
-    "chemistry": "Python standard library (MDL V2000 MOL/SDF, XYZ, MOL2, CML, SMILES, InChI, PDBQT, GROMACS, PQR and Gaussian input parsers)",
-    "games": "Python standard library (chess PGN, FEN/EPD, UCI move lists, Go SGF and bridge PBN parsers)",
+    "serialization": "Python standard library (CBOR, MessagePack, BSON, pbtxt, S-expression, bencode, EDN, GML, N-Triples, N-Quads, Turtle, JSON5, Hjson, UBJSON, KDL, RON, PHP serialize, netstring and SQL dump codecs)",
+    "config": "Python standard library (configuration, registry, Xresources, Dockerfile, pkg-config, WireGuard, robots, HCL, nginx, Apache, Caddy, HAProxy, dnsmasq, sudoers, squid, gitignore, npmrc, CMake, Kubernetes manifests, EditorConfig, gitattributes, gitmodules, Debian interfaces, git mailmap, CODEOWNERS, dockerignore, Netplan, gitconfig, Makefile, logrotate, netrc, resolv.conf, sysctl and DNS zone parsers)",
+    "telemetry": "Python standard library (Prometheus, StatsD, Graphite, logfmt, LTSV, CEF, LEEF, InfluxDB, systemd journal, OpenTelemetry, GELF, Linux audit, Loki, ECS and Sysmon parsers)",
+    "chemistry": "Python standard library (MDL V2000 MOL/SDF, XYZ, MOL2, CML, SMILES, InChI, InChIKey, PDBQT, GROMACS, PQR and Gaussian input parsers)",
+    "games": "Python standard library (chess PGN, FEN/EPD, UCI move lists, perft counts, Go SGF and bridge PBN parsers)",
     "webarchive": "Python standard library (MIME, ARC, WARC and raw HTTP message parsers)",
-    "crypto": "Python standard library (PEM, DER, JWT, JWK, OpenSSH public key and known_hosts codecs)",
+    "crypto": "Python standard library (PEM, DER, JWT, JWE, JWK, OpenSSH public key and known_hosts codecs)",
     "playlist": "Python standard library (playlist, ASX, WPL, SMIL, B4S and cue-sheet parsers)",
-    "font": "Python standard library (SFNT/TrueType, OpenType, WOFF, TTC, BDF and AFM table readers/writers)",
+    "font": "Python standard library (SFNT/TrueType, OpenType, WOFF, TTC, BDF, AFM and FontForge SFD readers/writers)",
 }
 
 _MAGIC: list[tuple[bytes, str]] = [
@@ -209,6 +209,30 @@ def _looks_like_jwt(head: bytes) -> bool:
     return isinstance(parsed, dict) and "alg" in parsed
 
 
+def _looks_like_jwe(head: bytes) -> bool:
+    """Return True for a compact JWE token whose protected header is valid JSON."""
+    line = head.split(b"\n", 1)[0].strip()
+    parts = line.split(b".")
+    if len(parts) != 5 or not all(re.fullmatch(rb"[A-Za-z0-9_-]*", part) for part in parts):
+        return False
+    protected = parts[0] + b"=" * (-len(parts[0]) % 4)
+    try:
+        decoded = json.loads(base64.urlsafe_b64decode(protected).decode("utf-8"))
+    except Exception:
+        return False
+    return isinstance(decoded, dict) and "alg" in decoded and "enc" in decoded
+
+
+def _looks_like_xxencode(head: bytes) -> bool:
+    """Distinguish xxencode from uuencode: both share begin/end framing."""
+    if not re.search(rb"(?m)^begin\s+[0-7]{3}\s+\S+", head) or not re.search(rb"(?m)^end\s*$", head):
+        return False
+    lines = [line.strip() for line in head.split(b"\n") if line.strip()]
+    payload = [line for line in lines[1:] if line not in {b"end", b"`"}]
+    if not payload:
+        return False
+    return all(re.fullmatch(rb"[+0-9A-Za-z-]+", line) for line in payload[:3])
+
 
 def _sniff_mpeg_audio(head: bytes) -> str | None:
     """Return the MPEG audio layer from a raw frame sync header."""
@@ -280,6 +304,7 @@ _OOXML_CONTENT_TYPES = (
 )
 _CONTAINER_MIMES = (
     ("application/epub+zip", "epub"),
+    ("application/vnd.sun.xml.writer", "sxw"),
     ("opendocument.graphics", "odg"),
     ("opendocument.text-template", "ott"),
     ("opendocument.spreadsheet-template", "ots"),
@@ -568,6 +593,13 @@ def sniff(path: str | Path) -> str | None:
         return "msp"
     if re.match(rb"(?m)^##gff-version\s+3\b", head):
         return "gff3"
+    # .dockerignore: Docker build-context exclusion patterns.
+    if (
+        b"Dockerfile" in head
+        and b"FROM " not in head[:100]
+        and re.search(rb"(?m)^(?:\*|!|/?[\w.*/-]+)", head)
+    ):
+        return "dockerignore"
     # .gitignore: negation rules and glob/directory patterns.
     if re.search(rb"(?m)^![^\s!]", head) and re.search(rb"(?m)^(?:\*\.|/?[\w.*-]+/|[^\s#]+\*)[^\s]*$", head):
         return "gitignore"
@@ -654,6 +686,8 @@ def sniff(path: str | Path) -> str | None:
         return "leef"
     if text_head.startswith(b"[PLAYLIST]"):
         return "pls"
+    if _looks_like_jwe(head):
+        return "jwe"
     if _looks_like_jwt(head):
         return "jwt"
     if text_head.startswith(b"SPDXVERSION:"):
@@ -779,6 +813,15 @@ def sniff(path: str | Path) -> str | None:
         return "gltf"
     if b'"LOG"' in json_head and b'"ENTRIES"' in json_head:
         return "har"
+    geo_line_values = [line.strip() for line in head.split(b"\n") if line.strip()][:3]
+    if len(geo_line_values) >= 2 and all(
+        line.startswith(b"{")
+        and b'"TYPE"' in line.upper()
+        and b'"FEATURE"' in line.upper()
+        and b'"GEOMETRY"' in line.upper()
+        for line in geo_line_values
+    ):
+        return "geojsonl"
     geo_tokens = (
         b'"FEATURECOLLECTION"', b'"FEATURE"', b'"POINT"', b'"LINESTRING"',
         b'"POLYGON"', b'"MULTIPOINT"', b'"MULTILINESTRING"', b'"MULTIPOLYGON"',
@@ -927,6 +970,12 @@ def sniff(path: str | Path) -> str | None:
         head,
     ):
         return "gitattributes"
+    # GitHub CODEOWNERS patterns (must precede Org-mode "* " headings).
+    if re.search(
+        rb"(?m)^\s*(?:\*\.|/?[\w.*/?-]+)\s+@[A-Za-z0-9_-]+(?:/[A-Za-z0-9_.-]+)?",
+        head,
+    ):
+        return "codeowners"
     # Emacs Org-mode headings begin with a leading asterisk and space.
     if text_head.startswith(b"* ") and b"\n" in head:
         return "org"
@@ -1025,9 +1074,16 @@ def sniff(path: str | Path) -> str | None:
         return "rdoc"
     if re.match(rb"^=+\s+\S", first_text_line):
         return "adoc"
+    # FontForge SFD headers must precede Prometheus metrics (SplineFontDB: 3.2).
+    if re.match(rb"^SplineFontDB:\s*\d+\.\d+", head):
+        return "sfd"
     # Round 13 text encodings. uuencode must precede Prometheus metrics because
     # its "begin 644 ..." header otherwise matches the bare metric regex.
     stripped_head = head.lstrip()
+    if _looks_like_xxencode(head):
+        return "xxencode"
+    if re.match(rb"(?m)^=y begin\s", head) and re.search(rb"(?m)^=y end\b", head):
+        return "yenc"
     if re.match(rb"(?m)^begin\s+[0-7]{3}\s+\S+", head) and re.search(rb"(?m)^end\s*$", head):
         return "uu"
     if stripped_head.startswith(b"<~") and b"~>" in head:
@@ -1297,6 +1353,12 @@ def sniff(path: str | Path) -> str | None:
         b"<playlist" in lower_xml_head and b"playstring" in lower_xml_head
     ):
         return "b4s"
+    if b"<definitions" in lower_xml_head and (
+        b"<porttype" in lower_xml_head or b"xmlns:soap" in lower_xml_head
+    ):
+        return "wsdl"
+    if b"<event" in lower_xml_head and b"sysmon" in lower_xml_head:
+        return "sysmon"
     # Linux auditd must precede logfmt ("type=... msg=audit(...)").
     if re.search(rb"(?m)^type=[A-Z_]+\s+msg=audit\(\d+(?:\.\d+)?:\d+\):", head):
         return "audit"
@@ -1518,6 +1580,59 @@ def sniff(path: str | Path) -> str | None:
         rb"(?m)^\s*(?:auto\s+|allow-\S+|address\s+|netmask\s+|gateway\s+)", head
     ):
         return "interfaces"
+    # Round 14 formats: git mailmap, Netplan, JSON Schema, PLINK, InChIKey,
+    # perft, ECS, SQL dumps, newline-delimited GeoJSON and Caddyfile.
+    mailmap_lines = [line.strip() for line in head.split(b"\n") if line.strip()][:5]
+    if mailmap_lines and all(
+        re.match(rb"^[^<]*<[^>]+>\s*(?:<[^>]+>)?\s*$", line) and b"@" in line
+        for line in mailmap_lines
+    ):
+        return "mailmap"
+    if (
+        re.search(rb"(?m)^network\s*:", head)
+        and re.search(rb"(?m)^\s*version\s*:\s*2\s*$", head)
+        and re.search(rb"(?m)^\s*(?:ethernets|wifis|bonds|bridges|vlans|tunnels|routes)\s*:", head)
+    ):
+        return "netplan"
+    if (
+        stripped_head.startswith(b"{")
+        and b'"$schema"' in head
+        and (b'"properties"' in head or b'"type"' in head)
+        and b'"format"' not in head[:200]
+    ) or (
+        re.search(rb"(?m)^\$schema\s*:", head)
+        and re.search(rb"(?m)^(?:type|properties|required)\s*:", head)
+    ):
+        return "jsonschema"
+    first_round14_line = head.split(b"\n", 1)[0].strip()
+    if re.match(
+        rb"^\S+\s+\S+\s+\S+\s+\S+\s+[012]\s+(?:[012]|-9)(?:\s|$)",
+        first_round14_line,
+    ):
+        return "ped"
+    if re.match(
+        rb"^\S+\t\S+\t[0-9.+-]+\t\d+\t[ACGTNacgtn-]\t[ACGTNacgtn-](?:\t|$)",
+        first_round14_line,
+    ):
+        return "bim"
+    if re.fullmatch(rb"[A-Z]{14}-[A-Z]{10}-[NS]", first_round14_line):
+        return "inchikey"
+    perft_depths = re.findall(rb"(?m)^\s*depth\s+\d+\s*:\s*\d+", head)
+    if len(perft_depths) >= 2 or (perft_depths and b"perft" in head.lower()):
+        return "perft"
+    if (
+        stripped_head.startswith(b"{")
+        and b'"ecs.version"' in head
+        and b'"@timestamp"' in head
+    ):
+        return "ecs"
+    if re.search(rb"(?im)^INSERT\s+INTO\s+[`\"\w.]+", head) and b"VALUES" in head.upper():
+        return "sqldump"
+    if re.search(rb"(?m)^\s*(?:[A-Za-z0-9.:/*-]+|@\w+)\s*\{\s*$", head) and re.search(
+        rb"(?m)^\s*(?:reverse_proxy|file_server|respond|root|tls|encode|log|handle|redir|basic_auth|header|rewrite|@\w+)\b",
+        head,
+    ):
+        return "caddy"
     # KDL documents: node blocks or nodes with typed key=value properties.
     if re.search(
         rb"(?m)^\s*[A-Za-z_][\w.-]*\s+[A-Za-z_][\w.-]*=(?:\"[^\"\n]*\"|[-+]?\d|true\b|false\b|null\b)",

@@ -2171,10 +2171,161 @@ class LokiConverter(Converter):
             _report.write_report(target, document, dst, keys=("rows",), title="Grafana Loki streams")
 
 
+# -- Elastic Common Schema ------------------------------------------------
+
+def _nested(value: object, *keys: str) -> object:
+    current = value
+    for key in keys:
+        if not isinstance(current, dict):
+            return ""
+        current = current.get(key, "")
+    return current
+
+
+def _parse_ecs(value: object) -> dict[str, object]:
+    if isinstance(value, dict):
+        values = [value]
+    elif isinstance(value, list):
+        values = value
+    else:
+        raise ConversionFailed("ECS input must be a JSON object or array")
+    rows: list[dict[str, object]] = []
+    for item in values:
+        if not isinstance(item, dict):
+            continue
+        rows.append(
+            {
+                "timestamp": item.get("@timestamp", ""),
+                "dataset": _nested(item, "event", "dataset"),
+                "kind": _nested(item, "event", "kind"),
+                "category": _nested(item, "event", "category"),
+                "action": _nested(item, "event", "action"),
+                "level": _nested(item, "log", "level"),
+                "host": _nested(item, "host", "name"),
+                "message": item.get("message", ""),
+            }
+        )
+    if not rows:
+        raise ConversionFailed("no ECS events found")
+    return {"format": "ecs", "events": rows, "rows": rows}
+
+
+def _write_ecs(document: dict[str, object]) -> str:
+    rows = document.get("events", document.get("rows", []))
+    assert isinstance(rows, list)
+    events = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        events.append(
+            {
+                "@timestamp": row.get("timestamp", ""),
+                "ecs.version": "8.11.0",
+                "event": {
+                    "dataset": row.get("dataset", ""),
+                    "kind": row.get("kind", ""),
+                    "category": row.get("category", ""),
+                    "action": row.get("action", ""),
+                },
+                "log": {"level": row.get("level", "")},
+                "host": {"name": row.get("host", "")},
+                "message": row.get("message", ""),
+            }
+        )
+    payload = events[0] if len(events) == 1 else events
+    return json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
+
+
+class EcsConverter(Converter):
+    name = "ecs-convert"
+    sources = frozenset({"ecs", "json"})
+    targets = frozenset({"ecs", "json", "csv", "tsv", "md", "txt"})
+    cost = 3
+    note = "Convert Elastic Common Schema events to/from JSON, CSV, TSV, Markdown and text"
+    pairs = frozenset(
+        {("ecs", target) for target in ("json", "csv", "tsv", "md", "txt")}
+        | {("json", "ecs")}
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        value = _report.read_json(source, "ECS JSON")
+        document = _parse_ecs(value)
+        if dst == "ecs":
+            _write_text(target, _write_ecs(document))
+        else:
+            _report.write_report(target, document, dst, keys=("rows",), title="Elastic Common Schema events")
+
+
+# -- Windows Sysmon XML ---------------------------------------------------
+
+def _local_name(tag: str) -> str:
+    return tag.split("}", 1)[-1]
+
+
+def _parse_sysmon(text: str) -> dict[str, object]:
+    import xml.etree.ElementTree as ET
+
+    try:
+        root = ET.fromstring(text)
+    except ET.ParseError as exc:
+        raise ConversionFailed(f"invalid Sysmon XML: {exc}") from exc
+    events = [root] if _local_name(root.tag) == "Event" else [
+        node for node in root.iter() if _local_name(node.tag) == "Event"
+    ]
+    if not events:
+        raise ConversionFailed("no Sysmon Event elements found")
+    rows: list[dict[str, object]] = []
+    for event in events:
+        system = next((child for child in event if _local_name(child.tag) == "System"), None)
+        data_node = next((child for child in event if _local_name(child.tag) == "EventData"), None)
+        event_id = computer = time_created = provider = ""
+        if system is not None:
+            for child in system:
+                name = _local_name(child.tag)
+                if name == "EventID":
+                    event_id = (child.text or "").strip()
+                elif name == "Computer":
+                    computer = (child.text or "").strip()
+                elif name == "TimeCreated":
+                    time_created = child.attrib.get("SystemTime", "")
+                elif name == "Provider":
+                    provider = child.attrib.get("Name", "")
+        data: dict[str, str] = {}
+        if data_node is not None:
+            for child in data_node:
+                if _local_name(child.tag) == "Data":
+                    key = child.attrib.get("Name", "")
+                    if key:
+                        data[key] = (child.text or "").strip()
+        row: dict[str, object] = {
+            "event_id": event_id,
+            "computer": computer,
+            "time": time_created,
+            "provider": provider,
+        }
+        row.update(data)
+        rows.append(row)
+    return {"format": "sysmon", "events": rows, "rows": rows}
+
+
+class SysmonConverter(Converter):
+    name = "sysmon-convert"
+    sources = frozenset({"sysmon"})
+    targets = frozenset({"json", "csv", "tsv", "md", "txt"})
+    cost = 3
+    note = "Extract Windows Sysmon XML events to JSON, CSV, TSV, Markdown and text (input only)"
+    pairs = frozenset(("sysmon", target) for target in ("json", "csv", "tsv", "md", "txt"))
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        document = _parse_sysmon(_read_text(source))
+        _report.write_report(target, document, ctx.target_ext(target), keys=("rows",), title="Windows Sysmon events")
+
+
 for _converter in (
     PrometheusConverter(), PcapConverter(), LogfmtConverter(), InfluxConverter(),
     StatsdConverter(), GraphiteConverter(), CefConverter(), LtsvConverter(),
     PcapngConverter(), JournalConverter(), GelfConverter(), OtelConverter(),
-    AuditConverter(), LokiConverter(),
+    AuditConverter(), LokiConverter(), EcsConverter(), SysmonConverter(),
 ):
     register(_converter)
