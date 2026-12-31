@@ -18,6 +18,7 @@ import struct
 from pathlib import Path
 
 from ..errors import ConversionFailed
+from . import report as _report
 from .base import Converter, ConvertContext, register
 
 _MAX_ROWS = 500_000
@@ -2027,9 +2028,153 @@ class OtelConverter(Converter):
             _write_text(target, _delimited(rows, "\t" if dst == "tsv" else ","))
 
 
+# -- Linux auditd ---------------------------------------------------------
+
+_AUDIT_LINE = re.compile(
+    r"^type=([A-Z0-9_]+)\s+msg=audit\((\d+(?:\.\d+)?):(\d+)\):\s*(.*)$"
+)
+_KV = re.compile(r"([A-Za-z_][\w.-]*)=(\"[^\"]*\"|'[^']*'|[^\s]+)")
+
+
+def _parse_audit(text: str) -> dict[str, object]:
+    events: list[dict[str, object]] = []
+    rows: list[dict[str, object]] = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        match = _AUDIT_LINE.match(line)
+        if not match:
+            raise ConversionFailed(f"invalid audit line: {line[:80]}")
+        kind, timestamp, serial, payload = match.groups()
+        fields: dict[str, str] = {}
+        for key, value in _KV.findall(payload):
+            fields[key] = value.strip("\"'")
+        events.append({"type": kind, "timestamp": timestamp, "serial": serial, "fields": fields})
+        rows.append({"type": kind, "timestamp": timestamp, "serial": serial, **fields})
+    return {"format": "audit", "events": events, "rows": rows}
+
+
+def _write_audit(document: dict[str, object]) -> str:
+    events = document.get("events")
+    if not isinstance(events, list):
+        events = document.get("rows", [])
+    assert isinstance(events, list)
+    lines: list[str] = []
+    for event in events:
+        if not isinstance(event, dict):
+            continue
+        fields = event.get("fields", {})
+        if not isinstance(fields, dict):
+            fields = {key: value for key, value in event.items() if key not in {"type", "timestamp", "serial", "format"}}
+        pairs = " ".join(f"{key}={_report.stringify(value)}" for key, value in fields.items())
+        header = f"type={event.get('type', 'SYSCALL')} msg=audit({event.get('timestamp', '0')}:{event.get('serial', '0')}):"
+        lines.append((header + (" " + pairs if pairs else "")).rstrip())
+    return "\n".join(lines) + ("\n" if lines else "")
+
+
+class AuditConverter(Converter):
+    name = "audit-convert"
+    sources = frozenset({"audit", "json"})
+    targets = frozenset({"audit", "json", "csv", "tsv", "md", "txt"})
+    cost = 3
+    note = "Convert Linux auditd event logs to/from JSON, CSV, TSV, Markdown and text"
+    pairs = frozenset(
+        {("audit", target) for target in ("json", "csv", "tsv", "md", "txt")}
+        | {("json", "audit")}
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        document = _parse_audit(_read_text(source)) if src == "audit" else _report.read_json(source, "audit JSON")
+        if dst == "audit":
+            _write_text(target, _write_audit(document))
+        else:
+            _report.write_report(target, document, dst, keys=("rows",), title="Linux audit events")
+
+
+# -- Grafana Loki ---------------------------------------------------------
+
+def _parse_loki(value: object) -> dict[str, object]:
+    if not isinstance(value, dict) or not isinstance(value.get("streams"), list):
+        raise ConversionFailed("Loki payload requires a streams array")
+    streams = value["streams"]
+    rows: list[dict[str, object]] = []
+    for stream in streams:
+        if not isinstance(stream, dict):
+            continue
+        labels = stream.get("stream", {})
+        labels = labels if isinstance(labels, dict) else {}
+        values = stream.get("values", [])
+        if not isinstance(values, list):
+            continue
+        for entry in values:
+            if not isinstance(entry, list) or len(entry) < 2:
+                raise ConversionFailed("invalid Loki stream value pair")
+            row: dict[str, object] = {
+                "labels": json.dumps(labels, ensure_ascii=False, sort_keys=True),
+                "timestamp": str(entry[0]),
+                "line": str(entry[1]),
+            }
+            for key, label in labels.items():
+                row.setdefault(str(key), str(label))
+            rows.append(row)
+    return {"format": "loki", "streams": streams, "rows": rows}
+
+
+def _write_loki(document: dict[str, object]) -> str:
+    streams = document.get("streams")
+    if isinstance(streams, list) and streams:
+        return json.dumps({"streams": streams}, ensure_ascii=False, indent=2) + "\n"
+    rows = document.get("rows", [])
+    assert isinstance(rows, list)
+    grouped: dict[str, dict[str, object]] = {}
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        labels_text = str(row.get("labels", "{}"))
+        try:
+            labels = json.loads(labels_text)
+        except json.JSONDecodeError:
+            labels = {}
+        if not isinstance(labels, dict):
+            labels = {}
+        key = json.dumps(labels, ensure_ascii=False, sort_keys=True)
+        stream = grouped.setdefault(
+            key,
+            {"stream": labels, "values": []},
+        )
+        values = stream["values"]
+        assert isinstance(values, list)
+        values.append([str(row.get("timestamp", "0")), str(row.get("line", ""))])
+    return json.dumps({"streams": list(grouped.values())}, ensure_ascii=False, indent=2) + "\n"
+
+
+class LokiConverter(Converter):
+    name = "loki-convert"
+    sources = frozenset({"loki", "json"})
+    targets = frozenset({"loki", "json", "csv", "tsv", "md", "txt"})
+    cost = 3
+    note = "Convert Grafana Loki push streams to/from JSON, CSV, TSV, Markdown and text"
+    pairs = frozenset(
+        {("loki", target) for target in ("json", "csv", "tsv", "md", "txt")}
+        | {("json", "loki")}
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        value = _report.read_json(source, "Loki JSON") if src in {"loki", "json"} else None
+        document = _parse_loki(value)
+        if dst == "loki":
+            _write_text(target, _write_loki(document))
+        else:
+            _report.write_report(target, document, dst, keys=("rows",), title="Grafana Loki streams")
+
+
 for _converter in (
     PrometheusConverter(), PcapConverter(), LogfmtConverter(), InfluxConverter(),
     StatsdConverter(), GraphiteConverter(), CefConverter(), LtsvConverter(),
     PcapngConverter(), JournalConverter(), GelfConverter(), OtelConverter(),
+    AuditConverter(), LokiConverter(),
 ):
     register(_converter)

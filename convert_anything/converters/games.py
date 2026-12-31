@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from ..errors import ConversionFailed
+from . import report as _report
 from .base import Converter, ConvertContext, register
 
 _MAX_GAMES = 10_000
@@ -949,5 +950,136 @@ class UciConverter(Converter):
             _write_text(target, _delimited(_uci_rows(document), "\t" if dst == "tsv" else ","))
 
 
-for _converter in (PgnConverter(), SgfConverter(), FenConverter(), EpdConverter(), UciConverter()):
+# -- Portable Bridge Notebook ---------------------------------------------
+
+_SEATS = ("N", "E", "S", "W")
+_SUITS = ("spades", "hearts", "diamonds", "clubs")
+_PBN_TAG = re.compile(r'^\[([A-Za-z0-9_]+)\s+"([^"]*)"\]\s*$')
+
+
+def _parse_pbn_deal(text: str) -> dict[str, Any]:
+    if ":" not in text:
+        raise ConversionFailed(f"invalid PBN deal: {text}")
+    seat, raw_hands = text.split(":", 1)
+    seat = seat.strip().upper()
+    if seat not in _SEATS:
+        raise ConversionFailed(f"invalid PBN deal seat: {seat}")
+    start = _SEATS.index(seat)
+    hands: list[dict[str, str]] = []
+    for offset, hand in enumerate(raw_hands.strip().split()[:4]):
+        suits = hand.split(".")
+        if len(suits) != 4:
+            raise ConversionFailed(f"invalid PBN hand: {hand}")
+        row: dict[str, str] = {"seat": _SEATS[(start + offset) % 4]}
+        row.update(dict(zip(_SUITS, suits)))
+        hands.append(row)
+    return {"seat": seat, "hands": hands}
+
+
+def _format_pbn_deal(deal: dict[str, Any]) -> str:
+    seat = str(deal.get("seat", "N"))
+    hands = deal.get("hands", [])
+    assert isinstance(hands, list)
+    parts = [
+        ".".join(str(hand.get(suit, "")) for suit in _SUITS)
+        for hand in hands
+        if isinstance(hand, dict)
+    ]
+    return seat + ":" + " ".join(parts)
+
+
+def _parse_pbn(text: str) -> dict[str, Any]:
+    boards: list[dict[str, Any]] = []
+    current: dict[str, Any] | None = None
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        match = _PBN_TAG.match(line)
+        if match:
+            tag, value = match.group(1), match.group(2)
+            split = (
+                tag == "Event" and current is not None and ("Deal" in current["tags"] or current["actions"])
+            ) or (
+                tag == "Board" and current is not None and "Board" in current["tags"]
+            )
+            if split:
+                boards.append(current)
+                current = None
+            if current is None:
+                current = {"tags": {}, "deal": None, "actions": []}
+            if tag == "Deal":
+                current["deal"] = _parse_pbn_deal(value)
+                current["tags"]["Deal"] = value
+            else:
+                current["tags"][tag] = value
+            continue
+        if current is None:
+            continue
+        actions = current["actions"]
+        assert isinstance(actions, list)
+        actions.extend(line.split())
+    if current is not None and (current["tags"] or current["actions"]):
+        boards.append(current)
+    rows: list[dict[str, Any]] = []
+    for board in boards:
+        tags = board["tags"]
+        assert isinstance(tags, dict)
+        rows.append(
+            {
+                "board": tags.get("Board", ""),
+                "event": tags.get("Event", ""),
+                "deal": tags.get("Deal", ""),
+                "contract": tags.get("Contract", ""),
+                "declarer": tags.get("Declarer", ""),
+                "result": tags.get("Result", ""),
+                "actions": " ".join(board["actions"]),
+            }
+        )
+    return {"format": "pbn", "boards": boards, "rows": rows}
+
+
+def _write_pbn(document: dict[str, Any]) -> str:
+    boards = document.get("boards", [])
+    assert isinstance(boards, list)
+    blocks: list[str] = []
+    for board in boards:
+        if not isinstance(board, dict):
+            continue
+        tags = board.get("tags", {})
+        if not isinstance(tags, dict):
+            tags = {}
+        lines = [f'[{key} "{_report.stringify(value)}"]' for key, value in tags.items()]
+        deal = board.get("deal")
+        if isinstance(deal, dict) and "Deal" not in tags:
+            lines.append(f'[Deal "{_format_pbn_deal(deal)}"]')
+        actions = board.get("actions", [])
+        if isinstance(actions, list) and actions:
+            lines.append("")
+            lines.append(" ".join(str(action) for action in actions))
+        blocks.append("\n".join(lines))
+    return "\n\n".join(blocks) + ("\n" if blocks else "")
+
+
+class PbnConverter(Converter):
+    name = "pbn-convert"
+    sources = frozenset({"pbn", "json"})
+    targets = frozenset({"pbn", "json", "csv", "tsv", "md", "txt"})
+    cost = 3
+    note = "Convert Portable Bridge Notebook deals to/from JSON, CSV, TSV, Markdown and text"
+    pairs = frozenset(
+        {("pbn", target) for target in ("json", "csv", "tsv", "md", "txt")}
+        | {("json", "pbn")}
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        document = _parse_pbn(_read_text(source)) if src == "pbn" else _report.read_json(source, "PBN JSON")
+        if dst == "pbn":
+            _write_text(target, _write_pbn(document))
+        else:
+            _report.write_report(target, document, dst, keys=("rows",), title="Portable Bridge Notebook")
+
+
+for _converter in (PgnConverter(), SgfConverter(), FenConverter(), EpdConverter(), UciConverter(), PbnConverter()):
     register(_converter)

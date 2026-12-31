@@ -15,6 +15,7 @@ import re
 from pathlib import Path
 
 from ..errors import ConversionFailed
+from . import report as _report
 from .base import Converter, ConvertContext, register
 
 _MAX_RECORDS = 100_000
@@ -1902,6 +1903,49 @@ class GjfConverter(Converter):
             _write_text(target, "\n".join(f"{a.get('element','')} {a.get('x',0)} {a.get('y',0)} {a.get('z',0)}" for a in atoms if isinstance(a, dict)) + "\n")
 
 
+def _parse_inchi(text: str) -> dict[str, object]:
+    value = text.strip()
+    if not value.startswith("InChI="):
+        raise ConversionFailed("invalid InChI: missing InChI= prefix")
+    parts = value[6:].split("/")
+    version = parts[0]
+    if not re.fullmatch(r"1[SFT]?", version):
+        raise ConversionFailed(f"unsupported InChI version: {version}")
+    if len(parts) < 2 or not re.fullmatch(r"[A-Za-z0-9.*]+", parts[1]):
+        raise ConversionFailed("invalid InChI: missing molecular formula")
+    formula = parts[1]
+    layers: list[dict[str, str]] = []
+    for segment in parts[2:]:
+        match = re.match(r"^([a-z]+)(.*)$", segment)
+        if not match:
+            raise ConversionFailed(f"invalid InChI layer: {segment}")
+        layers.append({"prefix": match.group(1), "value": match.group(2)})
+    rows = [{"layer": "formula", "prefix": "", "value": formula}]
+    rows.extend({"layer": item["prefix"], "prefix": item["prefix"], "value": item["value"]} for item in layers)
+    return {
+        "format": "inchi",
+        "version": version,
+        "formula": formula,
+        "layers": layers,
+        "rows": rows,
+        "inchi": value,
+    }
+
+
+class InchiConverter(Converter):
+    name = "inchi-convert"
+    sources = frozenset({"inchi"})
+    targets = frozenset({"json", "csv", "tsv", "md", "txt"})
+    cost = 3
+    note = "Parse InChI identifiers into molecular formula and layer reports (input only)"
+    pairs = frozenset(("inchi", target) for target in ("json", "csv", "tsv", "md", "txt"))
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        document = _parse_inchi(_read_text(source))
+        _report.write_report(target, document, ctx.target_ext(target), keys=("rows",), title="InChI")
+
+
+register(InchiConverter())
 register(GroConverter())
 register(PqrConverter())
 register(SdfConverter())

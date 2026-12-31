@@ -140,7 +140,7 @@ _DECOMPRESSORS = frozenset({"gunzip-file", "decompress-file", "decompress-modern
 # Encoding wrappers can only be the final output. Decoding one mid-route is a
 # no-op detour like compress-then-decompress, and was used to smuggle invalid
 # text pairs past the converter's declared capability bounds.
-_TEXT_ENCODINGS = frozenset({"base64", "hex", "url"})
+_TEXT_ENCODINGS = frozenset({"base64", "hex", "url", "uu", "a85", "qp"})
 
 # Graph construction walks every converter × format pair and availability
 # probing can spawn subprocesses (e.g. ffmpeg -demuxers). Cache per registry
@@ -230,7 +230,7 @@ def find_route(
             target_format,
             reachable[:18],
             reason=(
-                "Encoding formats (base64, hex, url) can only be the final "
+                "Encoding formats (base64, hex, url, uu, a85, qp) can only be the final "
                 "output: decoding one mid-route cannot change the underlying "
                 "format. Decode the file first, then convert its contents."
             ),

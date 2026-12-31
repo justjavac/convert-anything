@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import base64
+import binascii
 import configparser
 import csv
 import html
 import io
 import json
+import quopri
 import re
 import urllib.parse
 import xml.etree.ElementTree as ET
@@ -26,6 +28,64 @@ def _read(path: Path) -> str:
 
 def _write(path: Path, text: str) -> None:
     path.write_text(text, encoding="utf-8")
+
+
+def _uu_encode(data: bytes) -> str:
+    """Encode bytes as uuencode (portable across Python 3.13, where ``uu`` is gone)."""
+    lines = ["begin 644 encoded.txt"]
+    for offset in range(0, len(data), 45):
+        chunk = data[offset : offset + 45]
+        padded = chunk + b"\x00" * (-len(chunk) % 3)
+        out = [chr(32 + len(chunk))]
+        for index in range(0, len(padded), 3):
+            a, b, c = padded[index : index + 3]
+            out.extend(
+                chr(32 + value)
+                for value in (
+                    a >> 2,
+                    ((a & 0x03) << 4) | (b >> 4),
+                    ((b & 0x0F) << 2) | (c >> 6),
+                    c & 0x3F,
+                )
+            )
+        lines.append("".join(out))
+    lines.extend(["`", "end"])
+    return "\n".join(lines) + "\n"
+
+
+def _uu_decode(text: str) -> bytes:
+    lines = text.splitlines()
+    start = next((index for index, line in enumerate(lines) if line.startswith("begin ")), None)
+    if start is None:
+        raise ConversionFailed("invalid uuencode: missing begin line")
+    out = bytearray()
+    for line in lines[start + 1 :]:
+        if line.strip() in {"`", "end"}:
+            break
+        if not line:
+            continue
+        count = ord(line[0]) - 32
+        if count < 0 or count > 45:
+            raise ConversionFailed("invalid uuencode: bad length character")
+        encoded = line[1:]
+        decoded = bytearray()
+        for index in range(0, len(encoded), 4):
+            group = encoded[index : index + 4]
+            if len(group) < 4:
+                raise ConversionFailed("invalid uuencode: truncated line")
+            values = [ord(char) - 32 for char in group]
+            if any(value < 0 or value > 63 for value in values):
+                raise ConversionFailed("invalid uuencode: illegal character")
+            a, b, c, d = values
+            decoded.extend(
+                (
+                    ((a << 2) | (b >> 4)) & 0xFF,
+                    ((b << 4) | (c >> 2)) & 0xFF,
+                    ((c << 6) | d) & 0xFF,
+                )
+            )
+        out.extend(decoded[:count])
+    return bytes(out)
 
 
 def _scalar(value: Any) -> str:
@@ -448,7 +508,7 @@ def _toml_value(value: Any) -> str:
 # Converters
 # --------------------------------------------------------------------------
 _TEXT_FORMATS = frozenset(GROUPS["text"])
-_ENCODINGS = frozenset({"base64", "hex", "url"})
+_ENCODINGS = frozenset({"base64", "hex", "url", "uu", "a85", "qp"})
 _PLAIN_TEXT = frozenset({"txt", "log", "md"})
 _STRUCTURED_TEXT = frozenset({"json", "yaml", "xml", "csv", "tsv"})
 
@@ -518,7 +578,7 @@ class TextConverter(Converter):
     targets = frozenset({"@text"})
     cost = 1
     pairs = _TEXT_PAIRS
-    note = "Text, Markdown, HTML, JSON, CSV/TSV, YAML, XML, INI and binary encodings"
+    note = "Text, Markdown, HTML, JSON, CSV/TSV, YAML, XML, INI and base64/hex/url/uu/a85/qp encodings"
 
     def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
         src = ctx.source_ext(source) or "txt"
@@ -537,12 +597,30 @@ class TextConverter(Converter):
             return _write(target, text.encode("utf-8").hex())
         if dst == "url":
             return _write(target, urllib.parse.quote(text, safe=""))
+        if dst == "uu":
+            target.write_bytes(_uu_encode(text.encode("utf-8")).encode("ascii"))
+            return
+        if dst == "a85":
+            target.write_bytes(base64.a85encode(text.encode("utf-8"), adobe=True))
+            return
+        if dst == "qp":
+            target.write_bytes(quopri.encodestring(text.encode("utf-8"), quotetabs=False))
+            return
         if src == "base64":
             text = base64.b64decode(text, validate=False).decode("utf-8", errors="replace")
         elif src == "hex":
             text = bytes.fromhex(re.sub(r"\s+", "", text)).decode("utf-8", errors="replace")
         elif src == "url":
             text = urllib.parse.unquote(text)
+        elif src == "uu":
+            text = _uu_decode(text).decode("utf-8", errors="replace")
+        elif src == "a85":
+            try:
+                text = base64.a85decode(text.strip().encode("ascii"), adobe=True).decode("utf-8", errors="replace")
+            except (ValueError, binascii.Error) as exc:
+                raise ConversionFailed(f"invalid ASCII85 payload: {exc}") from exc
+        elif src == "qp":
+            text = quopri.decodestring(text.encode("utf-8", errors="replace")).decode("utf-8", errors="replace")
 
         if src in {"json", "yaml"} and dst in {"csv", "tsv"}:
             data = yaml_to_obj(text) if src == "yaml" else json.loads(text)

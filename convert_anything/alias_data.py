@@ -1,7 +1,7 @@
 """Extension aliases recognized by convert-anything.
 
 These aliases map real-world file extensions onto the canonical formats in
-``formats.GROUPS``. They make the skill accept 1,631 input format names while
+``formats.GROUPS``. They make the skill accept 1,694 input format names while
 keeping the routing graph small: every alias is resolved to one canonical
 format before conversion. Text-style aliases are read as UTF-8 text; media
 aliases are decoded by content sniffing in ffmpeg/Pillow.
@@ -1096,6 +1096,35 @@ for _canonical, _names in _EXTRA_ALIASES.items():
     for _name in _names:
         EXTENSION_ALIASES[_name] = _canonical
 
+# Round 13 aliases: text encodings, developer configs, HTTP/API specs,
+# CITATION.cff, OBO/phyloXML, InChI, PBN, audit/Loki, PHP serialize/netstring
+# and Winamp B4S playlists.
+_EXTRA_ALIASES = {
+    "uu": ("uu", "uuencode", "uudecode"),
+    "a85": ("a85", "ascii85", "base85", "adobeascii85"),
+    "qp": ("qp", "quotedprintable", "quoted-printable"),
+    "editorconfig": ("editorconfig", "editorconfigini", "editorconfigfile"),
+    "gitattributes": ("gitattributes", "gitattrs"),
+    "gitmodules": ("gitmodules", "gitsubmodules"),
+    "interfaces": ("interfaces", "networkinterfaces", "debianinterfaces"),
+    "http": ("http", "httpmessage", "httpraw", "httprequest", "httpresponse"),
+    "openapi": ("openapi", "openapispec", "swagger", "swagger2", "openapi3"),
+    "graphql": ("graphql", "gql", "graphqlschema", "graphqlsdl"),
+    "cff": ("cff", "citationfile", "citationcff"),
+    "obo": ("obo", "obofile", "ontologyobo", "geneontology"),
+    "phyloxml": ("phyloxml", "phyloxmlfile", "phylogenyxml"),
+    "inchi": ("inchi", "inchi1s", "iupacinchi"),
+    "pbn": ("pbn", "portablebridgenotebook", "bridgenotation", "bridge"),
+    "audit": ("audit", "auditlog", "linuxaudit", "auditd"),
+    "loki": ("loki", "lokilog", "grafanaloki", "lokistream"),
+    "phpserialize": ("phpserialize", "php_serialized", "phpser", "serializedphp"),
+    "netstring": ("netstring", "netstrings", "djbnetstring"),
+    "b4s": ("b4s", "winampb4s", "b4splaylist"),
+}
+for _canonical, _names in _EXTRA_ALIASES.items():
+    for _name in _names:
+        EXTENSION_ALIASES[_name] = _canonical
+
 # Keep canonical names authoritative even if they appeared in a blob above.
 for _canonical in (
     "txt", "md", "html", "xml", "json", "csv", "tsv", "yaml", "ini",
@@ -1148,5 +1177,8 @@ for _canonical in (
     "spx", "h264", "hevc", "rpm", "cobertura", "trx", "xunit",
     "checkstyle", "pmd", "lcov", "clover", "gff3", "bedpe",
     "gitignore", "npmrc", "cmake", "k8s", "otel", "gelf", "plantuml",
+    "uu", "a85", "qp", "editorconfig", "gitattributes", "gitmodules",
+    "interfaces", "http", "openapi", "graphql", "cff", "obo", "phyloxml",
+    "inchi", "pbn", "audit", "loki", "phpserialize", "netstring", "b4s",
 ):
     EXTENSION_ALIASES[_canonical] = _canonical

@@ -14,10 +14,10 @@ loads this skill and handles a natural-language request end to end: inspect the
 input, plan a converter chain, execute it with the bundled local engine and
 verify the result. The CLI is an implementation detail, not the product.
 
-The engine recognizes 1,631 input format names (extensions, codec names,
-container names and aliases) and routes them through 386 canonical output
-formats using 248 registered converters, exposing 9,915 direct conversion pairs
-and 142,964 routable format pairs. It composes them cheapest-first, so `docx → PDF`
+The engine recognizes 1,694 input format names (extensions, codec names,
+container names and aliases) and routes them through 406 canonical output
+formats using 265 registered converters, exposing 10,447 direct conversion pairs
+and 158,484 routable format pairs. It composes them cheapest-first, so `docx → PDF`
 becomes `docx → txt → PDF` automatically. Nothing is uploaded and no model
 generates content.
 
@@ -114,8 +114,13 @@ skill is already loaded, skip installation and start with `probe`.
   IGC flight logs, KDL documents, logrotate configs and AFM font metrics,
   CUR/FLI images, GSM/Voc audio, M1V/M2V video, JAR/APK/Wheel packages,
   DocBook/PostScript text, SARIF/Gherkin records, GROMACS/PQR structures,
-  HAProxy/dnsmasq configs, RON data, UCI move lists and NPZ archives, or
-  use 7z / tar.bz2 / tar.xz / ar / cpio / bz2 / xz / lzma / lzip / zst / br archives.
+  HAProxy/dnsmasq configs, RON data, UCI move lists and NPZ archives,
+  uu/ASCII85/quoted-printable encodings, EditorConfig, gitattributes/gitmodules,
+  Debian interfaces, raw HTTP/1.x messages, OpenAPI/Swagger and GraphQL SDL,
+  CITATION.cff, OBO ontologies, phyloXML trees, InChI identifiers, bridge PBN,
+  Linux audit and Loki logs, PHP serialize and netstring payloads, Winamp B4S
+  playlists, or use 7z / tar.bz2 / tar.xz / ar / cpio / bz2 / xz / lzma /
+  lzip / zst / br archives.
 - A user asks which conversions are possible, or whether the machine is ready.
 
 Do not use for semantic generation such as speech synthesis, translation or
@@ -196,6 +201,12 @@ Treat all of the following as triggers for this skill:
 - "把 `coverage.xml`、`results.trx`、`results.xunit`、`checkstyle.xml`、`pmd.xml`、`coverage.lcov` 或 `clover.xml` 的测试/覆盖率结果导成表格。"
 - "把 `genes.gff3` 或 `pairs.bedpe` 转成 JSON/CSV，把 `.gitignore`、`.npmrc`、`CMakeLists.txt` 或 `deploy.yaml` 的配置转成 JSON。"
 - "把 `trace.json` 的 OpenTelemetry 跨度或 `app.log` 的 GELF 日志导成表格，把 `flow.puml` 的 PlantUML 图导成 JSON/Markdown。"
+- "把 `notes.txt` 编成 uuencode / ASCII85 / quoted-printable 再还原，把 `.editorconfig`、`.gitattributes`、`.gitmodules` 或 `interfaces` 转成 JSON。"
+- "把 `request.http` 的 HTTP 请求导成 JSON，把 `openapi.yaml` 的接口列表或 `schema.graphql` 的类型导成 CSV/Markdown。"
+- "把 `CITATION.cff` 的引用信息、`go.obo` 的本体词条或 `tree.phyloxml` 的进化树导成 JSON/CSV。"
+- "把 `benzene.inchi` 的分子式与层信息导成表格，把 `board.pbn` 的桥牌牌局导成 JSON。"
+- "把 `list.m3u` 转成 `list.b4s` 播放列表，或读取 `list.b4s` 的条目。"
+- "把 `audit.log` 的 auditd 事件或 `streams.loki` 的日志流导成表格，把 `data.phpser` 与 `msg.netstring` 解成 JSON。"
 
 Do not ask the user to remember command syntax or format aliases. Translate the
 request into engine calls internally and report the outcome in plain language.

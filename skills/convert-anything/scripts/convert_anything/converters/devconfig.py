@@ -14,6 +14,7 @@ import re
 from pathlib import Path
 
 from ..errors import ConversionFailed
+from . import report as _report
 from .base import Converter, ConvertContext, register
 
 _MAX_ROWS = 200_000
@@ -2603,6 +2604,257 @@ class K8sConverter(Converter):
             _write_text(target, _write_k8s_manifest(value))
 
 
+# -- EditorConfig ---------------------------------------------------------
+
+def _parse_editorconfig(text: str) -> dict[str, object]:
+    header: dict[str, str] = {}
+    sections: list[dict[str, object]] = []
+    current: dict[str, object] | None = None
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith(("#", ";")):
+            continue
+        section = re.match(r"^\[([^\]]+)\]\s*$", line)
+        if section:
+            current = {"pattern": section.group(1), "properties": {}}
+            sections.append(current)
+            continue
+        if "=" not in line:
+            continue
+        key, value = (part.strip() for part in line.split("=", 1))
+        if current is None:
+            header[key] = value
+        else:
+            assert isinstance(current["properties"], dict)
+            current["properties"][key] = value
+    return {
+        "format": "editorconfig",
+        "root": header.get("root", "").lower() == "true",
+        "header": header,
+        "sections": sections,
+    }
+
+
+def _write_editorconfig(document: dict[str, object]) -> str:
+    lines = ["root = true"] if document.get("root") else []
+    header = document.get("header", {})
+    if isinstance(header, dict):
+        for key, value in header.items():
+            if key != "root":
+                lines.append(f"{key} = {_stringify(value)}")
+    sections = document.get("sections", [])
+    assert isinstance(sections, list)
+    for section in sections:
+        if not isinstance(section, dict):
+            continue
+        lines.append(f"[{_stringify(section.get('pattern', '*'))}]")
+        properties = section.get("properties", {})
+        if isinstance(properties, dict):
+            for key, value in properties.items():
+                lines.append(f"{key} = {_stringify(value)}")
+        lines.append("")
+    return "\n".join(lines).rstrip() + "\n"
+
+
+# -- gitattributes --------------------------------------------------------
+
+def _parse_gitattributes(text: str) -> dict[str, object]:
+    rules: list[dict[str, object]] = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split()
+        rules.append({"pattern": parts[0], "attributes": parts[1:]})
+    return {"format": "gitattributes", "rules": rules}
+
+
+def _write_gitattributes(document: dict[str, object]) -> str:
+    rules = document.get("rules", [])
+    assert isinstance(rules, list)
+    lines = []
+    for rule in rules:
+        if not isinstance(rule, dict):
+            continue
+        pattern = _stringify(rule.get("pattern", ""))
+        if not pattern:
+            continue
+        attrs = rule.get("attributes", [])
+        attrs = attrs if isinstance(attrs, list) else [attrs]
+        lines.append(" ".join([pattern] + [_stringify(item) for item in attrs]))
+    return "\n".join(lines) + ("\n" if lines else "")
+
+
+# -- gitmodules -----------------------------------------------------------
+
+def _parse_gitmodules(text: str) -> dict[str, object]:
+    sections: list[dict[str, object]] = []
+    current: dict[str, object] | None = None
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith(("#", ";")):
+            continue
+        section = re.match(r'^\[submodule\s+"([^"]+)"\]\s*$', line)
+        if section:
+            current = {"name": section.group(1)}
+            sections.append(current)
+            continue
+        if "=" in line and current is not None:
+            key, value = (part.strip() for part in line.split("=", 1))
+            current[key] = value
+    return {"format": "gitmodules", "submodules": sections}
+
+
+def _write_gitmodules(document: dict[str, object]) -> str:
+    sections = document.get("submodules", [])
+    assert isinstance(sections, list)
+    lines: list[str] = []
+    for section in sections:
+        if not isinstance(section, dict):
+            continue
+        name = _stringify(section.get("name", ""))
+        if not name:
+            continue
+        lines.append(f'[submodule "{name}"]')
+        for key, value in section.items():
+            if key != "name":
+                lines.append(f"\t{key} = {_stringify(value)}")
+        lines.append("")
+    return "\n".join(lines).rstrip() + "\n"
+
+
+# -- Debian network interfaces --------------------------------------------
+
+def _parse_interfaces(text: str) -> dict[str, object]:
+    stanzas: list[dict[str, object]] = []
+    current: dict[str, object] | None = None
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        iface = re.match(r"^iface\s+(\S+)\s+(\S+)(?:\s+(\S+))?", line)
+        if iface:
+            current = {
+                "type": "iface",
+                "device": iface.group(1),
+                "family": iface.group(2),
+                "method": iface.group(3) or "",
+                "options": {},
+            }
+            stanzas.append(current)
+            continue
+        auto = re.match(r"^(auto|allow-[A-Za-z0-9_-]+)\s+(.+)$", line)
+        if auto:
+            current = {"type": auto.group(1), "devices": auto.group(2).split(), "options": {}}
+            stanzas.append(current)
+            continue
+        if current is not None:
+            parts = line.split(None, 1)
+            options = current.setdefault("options", {})
+            assert isinstance(options, dict)
+            options[parts[0]] = parts[1].strip() if len(parts) > 1 else ""
+    return {"format": "interfaces", "stanzas": stanzas}
+
+
+def _write_interfaces(document: dict[str, object]) -> str:
+    stanzas = document.get("stanzas", [])
+    assert isinstance(stanzas, list)
+    lines: list[str] = []
+    for stanza in stanzas:
+        if not isinstance(stanza, dict):
+            continue
+        kind = _stringify(stanza.get("type", ""))
+        if kind == "iface":
+            parts = ["iface", _stringify(stanza.get("device", "")), _stringify(stanza.get("family", "inet"))]
+            if stanza.get("method"):
+                parts.append(_stringify(stanza["method"]))
+            lines.append(" ".join(parts))
+        elif kind:
+            devices = stanza.get("devices", [])
+            devices = devices if isinstance(devices, list) else [devices]
+            lines.append(" ".join([kind] + [_stringify(item) for item in devices]))
+        else:
+            continue
+        options = stanza.get("options", {})
+        if isinstance(options, dict):
+            for key, value in options.items():
+                lines.append(f"    {key} {_stringify(value)}")
+        lines.append("")
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def _config_pairs(fmt: str, targets: tuple[str, ...]) -> frozenset[tuple[str, str]]:
+    return frozenset({(fmt, target) for target in targets} | {("json", fmt)})
+
+
+class EditorconfigConverter(Converter):
+    name = "editorconfig-convert"
+    sources = frozenset({"editorconfig", "json"})
+    targets = frozenset({"editorconfig", "json", "csv", "tsv", "md", "txt"})
+    cost = 3
+    note = "Convert .editorconfig sections to/from JSON, CSV, TSV, Markdown and text"
+    pairs = _config_pairs("editorconfig", ("json", "csv", "tsv", "md", "txt"))
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        document = _parse_editorconfig(_read_text(source)) if src == "editorconfig" else _report.read_json(source, "EditorConfig JSON")
+        if dst == "editorconfig":
+            _write_text(target, _write_editorconfig(document))
+        else:
+            _report.write_report(target, document, dst, keys=("sections",), title="EditorConfig")
+
+
+class GitattributesConverter(Converter):
+    name = "gitattributes-convert"
+    sources = frozenset({"gitattributes", "json"})
+    targets = frozenset({"gitattributes", "json", "csv", "tsv", "md", "txt"})
+    cost = 3
+    note = "Convert .gitattributes rules to/from JSON, CSV, TSV, Markdown and text"
+    pairs = _config_pairs("gitattributes", ("json", "csv", "tsv", "md", "txt"))
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        document = _parse_gitattributes(_read_text(source)) if src == "gitattributes" else _report.read_json(source, "gitattributes JSON")
+        if dst == "gitattributes":
+            _write_text(target, _write_gitattributes(document))
+        else:
+            _report.write_report(target, document, dst, keys=("rules",), title="gitattributes")
+
+
+class GitmodulesConverter(Converter):
+    name = "gitmodules-convert"
+    sources = frozenset({"gitmodules", "json"})
+    targets = frozenset({"gitmodules", "json", "csv", "tsv", "md", "txt"})
+    cost = 3
+    note = "Convert .gitmodules submodules to/from JSON, CSV, TSV, Markdown and text"
+    pairs = _config_pairs("gitmodules", ("json", "csv", "tsv", "md", "txt"))
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        document = _parse_gitmodules(_read_text(source)) if src == "gitmodules" else _report.read_json(source, "gitmodules JSON")
+        if dst == "gitmodules":
+            _write_text(target, _write_gitmodules(document))
+        else:
+            _report.write_report(target, document, dst, keys=("submodules",), title="gitmodules")
+
+
+class InterfacesConverter(Converter):
+    name = "interfaces-convert"
+    sources = frozenset({"interfaces", "json"})
+    targets = frozenset({"interfaces", "json", "csv", "tsv", "md", "txt"})
+    cost = 3
+    note = "Convert Debian /etc/network/interfaces stanzas to/from JSON, CSV, TSV, Markdown and text"
+    pairs = _config_pairs("interfaces", ("json", "csv", "tsv", "md", "txt"))
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        document = _parse_interfaces(_read_text(source)) if src == "interfaces" else _report.read_json(source, "interfaces JSON")
+        if dst == "interfaces":
+            _write_text(target, _write_interfaces(document))
+        else:
+            _report.write_report(target, document, dst, keys=("stanzas",), title="Debian network interfaces")
+
+
 for _converter in (
     HclConverter(),
     NginxConverter(),
@@ -2622,5 +2874,9 @@ for _converter in (
     NpmrcConverter(),
     CmakeConverter(),
     K8sConverter(),
+    EditorconfigConverter(),
+    GitattributesConverter(),
+    GitmodulesConverter(),
+    InterfacesConverter(),
 ):
     register(_converter)

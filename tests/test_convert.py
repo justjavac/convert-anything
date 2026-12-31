@@ -7152,5 +7152,269 @@ class RoundTwelveFormatTests(unittest.TestCase):
             with self.subTest(source=source, target=target):
                 self.assertTrue(find_route(source, target))
 
+class RoundThirteenFormatTests(unittest.TestCase):
+    """Text encodings, developer configs, HTTP/API specs, CFF, OBO/phyloXML, InChI, PBN, audit/Loki, PHP serialize/netstring and B4S."""
+
+    def setUp(self) -> None:
+        self.temp = tempfile.TemporaryDirectory(prefix="ca-round13-test-")
+        self.work = Path(self.temp.name)
+
+    def tearDown(self) -> None:
+        self.temp.cleanup()
+
+    def write(self, name: str, text: str | None = None, data: bytes | None = None) -> Path:
+        path = self.work / name
+        if data is not None:
+            path.write_bytes(data)
+        else:
+            path.write_text(text or "", encoding="utf-8")
+        return path
+
+    def load(self, path: Path) -> object:
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    def test_text_encodings(self) -> None:
+        source = self.write("hello.txt", "Hello 世界!\n")
+        for fmt in ("uu", "a85", "qp"):
+            with self.subTest(fmt=fmt):
+                encoded = convert(source, self.work / f"encoded.{fmt}").target
+                self.assertEqual(sniff(encoded), fmt)
+                back = convert(encoded, self.work / f"back_{fmt}.txt").target
+                self.assertEqual(back.read_text(encoding="utf-8"), "Hello 世界!\n")
+        route = find_route("json", "png")
+        self.assertFalse(
+            {step.target_format for step in route[:-1]} & {"uu", "a85", "qp"}
+        )
+
+    def test_editorconfig_and_gitattributes(self) -> None:
+        ec = self.write(
+            ".editorconfig",
+            "root = true\n\n[*]\nindent_style = space\nindent_size = 2\nend_of_line = lf\ncharset = utf-8\n",
+        )
+        self.assertEqual(sniff(ec), "editorconfig")
+        document = self.load(convert(ec, self.work / "ec.json").target)
+        assert isinstance(document, dict)
+        self.assertTrue(document["root"])
+        self.assertEqual(len(document["sections"]), 1)
+        rt = convert(self.work / "ec.json", self.work / "rt.editorconfig").target
+        self.assertIn("indent_style = space", rt.read_text(encoding="utf-8"))
+        ga = self.write(
+            ".gitattributes",
+            "* text=auto\n*.png binary\n*.sh text eol=lf\n",
+        )
+        self.assertEqual(sniff(ga), "gitattributes")
+        rules = self.load(convert(ga, self.work / "ga.json").target)
+        assert isinstance(rules, dict)
+        self.assertEqual(len(rules["rules"]), 3)
+
+    def test_gitmodules_and_interfaces(self) -> None:
+        gm = self.write(
+            ".gitmodules",
+            '[submodule "lib/core"]\n\tpath = lib/core\n\turl = https://example.com/core.git\n',
+        )
+        self.assertEqual(sniff(gm), "gitmodules")
+        gj = convert(gm, self.work / "gm.json").target
+        document = self.load(gj)
+        assert isinstance(document, dict)
+        self.assertEqual(document["submodules"][0]["name"], "lib/core")
+        rt = convert(gj, self.work / "rt.gitmodules").target
+        self.assertIn('[submodule "lib/core"]', rt.read_text(encoding="utf-8"))
+        iface = self.write(
+            "interfaces",
+            "auto lo\niface lo inet loopback\n\nauto eth0\niface eth0 inet static\n    address 192.0.2.10\n",
+        )
+        self.assertEqual(sniff(iface), "interfaces")
+        ij = convert(iface, self.work / "iface.json").target
+        idoc = self.load(ij)
+        assert isinstance(idoc, dict)
+        self.assertEqual(len(idoc["stanzas"]), 4)
+        self.assertIn("192.0.2.10", convert(ij, self.work / "rt.interfaces").target.read_text(encoding="utf-8"))
+
+    def test_http_message(self) -> None:
+        raw_request = b"GET /index.html HTTP/1.1\r\nHost: example.com\r\nAccept: text/html\r\n\r\n"
+        request = self.write("req.http", data=raw_request)
+        self.assertEqual(sniff(request), "http")
+        j = convert(request, self.work / "req.json").target
+        document = self.load(j)
+        assert isinstance(document, dict)
+        self.assertEqual(document["method"], "GET")
+        self.assertEqual(document["headers"]["Host"], "example.com")
+        self.assertEqual(convert(j, self.work / "rt.http").target.read_bytes(), raw_request)
+        response = self.write(
+            "resp.http",
+            data=b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n\r\nhi",
+        )
+        self.assertEqual(sniff(response), "http")
+        rdoc = self.load(convert(response, self.work / "resp.json").target)
+        assert isinstance(rdoc, dict)
+        self.assertEqual(rdoc["status"], 200)
+        self.assertEqual(rdoc["body"], "hi")
+
+    def test_openapi_spec(self) -> None:
+        spec = self.write(
+            "api.openapi",
+            "openapi: 3.0.3\ninfo:\n  title: Demo\n  version: 1.0.0\npaths:\n  /items:\n    get:\n      operationId: listItems\n      summary: List items\n      responses:\n        '200':\n          description: OK\n",
+        )
+        self.assertEqual(sniff(spec), "openapi")
+        j = convert(spec, self.work / "api.json").target
+        doc = self.load(j)
+        assert isinstance(doc, dict)
+        self.assertEqual(len(doc["endpoints"]), 1)
+        self.assertEqual(doc["endpoints"][0]["method"], "GET")
+        self.assertIn("/items", convert(spec, self.work / "api.csv").target.read_text(encoding="utf-8"))
+        self.assertIn("listItems", convert(j, self.work / "rt.openapi").target.read_text(encoding="utf-8"))
+
+    def test_graphql_sdl(self) -> None:
+        sdl = self.write(
+            "schema.graphql",
+            "scalar Date\ntype Query {\n  items(limit: Int): [Item!]!\n}\ntype Item {\n  id: ID!\n  name: String\n}\nenum Status {\n  OPEN\n  CLOSED\n}\n",
+        )
+        self.assertEqual(sniff(sdl), "graphql")
+        j = convert(sdl, self.work / "schema.json").target
+        doc = self.load(j)
+        assert isinstance(doc, dict)
+        self.assertEqual(len(doc["types"]), 2)
+        self.assertEqual(len(doc["enums"]), 1)
+        rt = convert(j, self.work / "rt.graphql").target.read_text(encoding="utf-8")
+        self.assertIn("scalar Date", rt)
+        self.assertIn("enum Status", rt)
+
+    def test_cff_citation(self) -> None:
+        cff = self.write(
+            "CITATION.cff",
+            "cff-version: 1.2.0\nmessage: Please cite.\ntitle: Demo Tool\nauthors:\n  - family-names: Zhang\n    given-names: San\nlicense: MIT\n",
+        )
+        self.assertEqual(sniff(cff), "cff")
+        j = convert(cff, self.work / "cff.json").target
+        doc = self.load(j)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["title"], "Demo Tool")
+        rt = convert(j, self.work / "rt.cff").target
+        self.assertTrue(rt.read_text(encoding="utf-8").startswith("cff-version:"))
+        self.assertEqual(sniff(rt), "cff")
+
+    def test_obo_and_phyloxml(self) -> None:
+        obo = self.write(
+            "go.obo",
+            "format-version: 1.2\nontology: go\n\n[Term]\nid: GO:0005634\nname: nucleus\nis_a: GO:0043226\n",
+        )
+        self.assertEqual(sniff(obo), "obo")
+        odoc = self.load(convert(obo, self.work / "go.json").target)
+        assert isinstance(odoc, dict)
+        self.assertEqual(len(odoc["stanzas"]), 1)
+        phy = self.write(
+            "tree.phyloxml",
+            '<phyloxml><phylogeny rooted="true"><clade branch_length="0.1"><name>root</name><clade branch_length="0.2"><name>leafA</name></clade><clade><name>leafB</name></clade></clade></phylogeny></phyloxml>',
+        )
+        self.assertEqual(sniff(phy), "phyloxml")
+        pj = convert(phy, self.work / "tree.json").target
+        pdoc = self.load(pj)
+        assert isinstance(pdoc, dict)
+        self.assertEqual(len(pdoc["clades"]), 3)
+        self.assertIn("<name>leafA</name>", convert(pj, self.work / "rt.phyloxml").target.read_text(encoding="utf-8"))
+
+    def test_inchi_identifier(self) -> None:
+        inchi = self.write("benzene.inchi", "InChI=1S/C6H6/c1-2-4-6-5-3-1/h1-6H")
+        self.assertEqual(sniff(inchi), "inchi")
+        j = convert(inchi, self.work / "inchi.json").target
+        doc = self.load(j)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["formula"], "C6H6")
+        self.assertEqual(doc["layers"][0]["prefix"], "c")
+        self.assertIn("C6H6", convert(inchi, self.work / "inchi.md").target.read_text(encoding="utf-8"))
+
+    def test_pbn_bridge(self) -> None:
+        pbn = self.write(
+            "board.pbn",
+            '[Event "Club Game"]\n[Board "1"]\n[Deal "N:KQ32.A42.AJ6.987 QJT94.KQ83.75.AT 86.JT9.KQT9842.53 A75.65.T3.KQJ642"]\n[Auction "N"]\n1NT Pass 3NT Pass\nPass Pass Pass\n[Contract "3NT"]\n[Declarer "S"]\n[Result "=400"]\n',
+        )
+        self.assertEqual(sniff(pbn), "pbn")
+        j = convert(pbn, self.work / "board.json").target
+        doc = self.load(j)
+        assert isinstance(doc, dict)
+        self.assertEqual(len(doc["rows"]), 1)
+        self.assertIn("KQ32", doc["rows"][0]["deal"])
+        rt = convert(j, self.work / "rt.pbn").target.read_text(encoding="utf-8")
+        self.assertIn('[Event "Club Game"]', rt)
+        self.assertIn("1NT Pass 3NT Pass", rt)
+
+    def test_audit_and_loki(self) -> None:
+        audit = self.write(
+            "audit.log",
+            "type=SYSCALL msg=audit(1700000000.123:456): arch=c000003e syscall=59 success=yes exe=\"/bin/ls\"\n",
+        )
+        self.assertEqual(sniff(audit), "audit")
+        aj = convert(audit, self.work / "audit.json").target
+        adoc = self.load(aj)
+        assert isinstance(adoc, dict)
+        self.assertEqual(adoc["events"][0]["fields"]["syscall"], "59")
+        self.assertIn("syscall=59", convert(aj, self.work / "rt.audit").target.read_text(encoding="utf-8"))
+        loki = self.write(
+            "streams.loki",
+            json.dumps(
+                {
+                    "streams": [
+                        {
+                            "stream": {"job": "api"},
+                            "values": [["1700000000000000000", "hello"], ["1700000001000000000", "world"]],
+                        }
+                    ]
+                }
+            ),
+        )
+        self.assertEqual(sniff(loki), "loki")
+        lj = convert(loki, self.work / "loki.json").target
+        ldoc = self.load(lj)
+        assert isinstance(ldoc, dict)
+        self.assertEqual(len(ldoc["rows"]), 2)
+        self.assertIn('"job": "api"', convert(lj, self.work / "rt.loki").target.read_text(encoding="utf-8"))
+
+    def test_phpserialize_and_netstring(self) -> None:
+        php_data = b'a:2:{s:4:"name";s:5:"Alice";s:3:"age";i:30;}'
+        php = self.write("data.phpser", data=php_data)
+        self.assertEqual(sniff(php), "phpserialize")
+        j = convert(php, self.work / "php.json").target
+        self.assertEqual(self.load(j), {"name": "Alice", "age": 30})
+        self.assertEqual(convert(j, self.work / "rt.phpser").target.read_bytes(), php_data)
+        ns_data = b"5:hello,6:\xe4\xb8\x96\xe7\x95\x8c,"
+        ns = self.write("msg.netstring", data=ns_data)
+        self.assertEqual(sniff(ns), "netstring")
+        nj = convert(ns, self.work / "ns.json").target
+        ndoc = self.load(nj)
+        assert isinstance(ndoc, dict)
+        self.assertEqual(ndoc["strings"], ["hello", "世界"])
+        self.assertEqual(convert(nj, self.work / "rt.netstring").target.read_bytes(), ns_data)
+
+    def test_round13_aliases_and_routes(self) -> None:
+        expected = {
+            "uu": "uuencode", "a85": "ascii85", "qp": "quotedprintable",
+            "editorconfig": "editorconfigini", "gitattributes": "gitattrs",
+            "gitmodules": "gitsubmodules", "interfaces": "networkinterfaces",
+            "http": "httpmessage", "openapi": "swagger", "graphql": "gql",
+            "cff": "citationfile", "obo": "obofile", "phyloxml": "phyloxmlfile",
+            "inchi": "inchi1s", "pbn": "portablebridgenotebook",
+            "audit": "auditd", "loki": "grafanaloki",
+            "phpserialize": "phpser", "netstring": "netstrings",
+            "b4s": "winampb4s",
+        }
+        for canonical, alias in expected.items():
+            with self.subTest(alias=alias):
+                self.assertEqual(normalize(canonical), canonical)
+                self.assertEqual(normalize(alias), canonical)
+        pairs = [
+            ("uu", "txt"), ("a85", "txt"), ("qp", "txt"),
+            ("editorconfig", "json"), ("gitattributes", "json"),
+            ("gitmodules", "json"), ("interfaces", "json"),
+            ("http", "json"), ("openapi", "json"), ("graphql", "json"),
+            ("cff", "json"), ("obo", "json"), ("phyloxml", "json"),
+            ("inchi", "json"), ("pbn", "json"), ("audit", "json"),
+            ("loki", "json"), ("phpserialize", "json"),
+            ("netstring", "json"), ("b4s", "json"),
+            ("json", "b4s"), ("m3u", "b4s"), ("b4s", "m3u"),
+        ]
+        for source, target in pairs:
+            with self.subTest(source=source, target=target):
+                self.assertTrue(find_route(source, target))
+
 if __name__ == "__main__":
     unittest.main()

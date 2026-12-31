@@ -1,8 +1,8 @@
 # Supported formats and options
 
-The routing graph uses 386 canonical output formats and 248 registered converters,
-exposing 9,915 direct conversion pairs and 142,964 routable format pairs.
-Recognition accepts 1,631 input names: real extensions, codec names, container
+The routing graph uses 406 canonical output formats and 265 registered converters,
+exposing 10,447 direct conversion pairs and 158,484 routable format pairs.
+Recognition accepts 1,694 input names: real extensions, codec names, container
 names and aliases from `alias_data.py`. Every alias is normalized to a canonical
 format before routing, and a canonical name always wins over an alias, so
 `docm`, `avif` or `mka` are never rewritten into another format.
@@ -11,7 +11,7 @@ format before routing, and a canonical name always wins over an alias, so
 
 | Group | Formats |
 | --- | --- |
-| text | `txt` `md` `html` `xml` `json` `jsonc` `csv` `tsv` `yaml` `ini` `base64` `hex` `url` `log` `jsonl` `toml` `plist` `properties` |
+| text | `txt` `md` `html` `xml` `json` `jsonc` `csv` `tsv` `yaml` `ini` `base64` `hex` `url` `uu` `a85` `qp` `log` `jsonl` `toml` `plist` `properties` |
 | image | `png` `jpg` `webp` `avif` `heic` `bmp` `gif` `tiff` `ico` `icns` `jp2` `qoi` `pcx` `sgi` `dds` `ppm` `pgm` `pbm` `tga` `svg` `pdf` `eps` (output only) `xbm` `xpm` `psd` `cur` `fli` (input only) `im` `msp` |
 | audio | `mp3` `wav` `flac` `aac` `m4a` `m4b` `ogg` `opus` `wma` `aiff` `ac3` `eac3` `caf` `amr` `wv` `mka` `tta` `mp2` `au` `gsm` `voc` `alac` `g722` `spx` |
 | video | `mp4` `mkv` `webm` `avi` `mov` `flv` `wmv` `m4v` `ts` `m2ts` `ogv` `3gp` `vob` `asf` `f4v` `mpg` `m1v` `m2v` `h261` `h263` `h264` `hevc` |
@@ -19,21 +19,21 @@ format before routing, and a canonical name always wins over an alias, so
 | document | `docx` `docm` `dotx` `dotm` `xlsx` `xlsm` `xltx` `xltm` `xlam` `pptx` `pptm` `potx` `potm` `ppsx` `ppsm` `odt` `ods` `odp` `fodt` `fods` `fodp` `odg` `fodg` `ott` `ots` `otp` `odc` `odm` `docbook` `ps` `wordml` `spreadsheetml` `xps` `ofd` `sylk` `dif` `dbf` `gnumeric` `vsdx` `drawio` `msg` `epub` `rtf` `ipynb` `fb2` `sqlite` `eml` `mbox` `ics` `vcf` `mobi` `azw3` `emlx` `abw` `doc` `xls` `ppt` |
 | subtitle | `srt` `vtt` `ass` `ssa` `sbv` `lrc` `ttml` `sub` `smi` `scc` `mpl2` `usf` `microdvd` |
 | geospatial | `gpx` `kml` `geojson` `wkt` `osm` `tcx` `nmea` `igc` |
-| structured | `rss` `atom` `sitemap` `opml` `har` `junit` `dot` `dotenv` `mermaid` `qif` `ofx` `patch` `mt940` `ledger` `camt` `beancount` `fix` `po` `spdx` `gedcom` `debcontrol` `tap` `sarif` `cucumber` `testng` `nunit` `cobertura` `trx` `xunit` `checkstyle` `pmd` `lcov` `clover` |
-| bio | `fasta` `fastq` `bed` `gff` `gtf` `genbank` `pdb` `sam` `newick` `clustal` `stockholm` `phylip` `wig` `nexus` `mmcif` `paf` `gfa` `embl` `bedgraph` `maf` `gff3` `bedpe` |
+| structured | `rss` `atom` `sitemap` `opml` `har` `junit` `dot` `dotenv` `mermaid` `qif` `ofx` `patch` `mt940` `ledger` `camt` `beancount` `fix` `po` `spdx` `gedcom` `debcontrol` `tap` `sarif` `cucumber` `openapi` `graphql` `testng` `nunit` `cobertura` `trx` `xunit` `checkstyle` `pmd` `lcov` `clover` |
+| bio | `fasta` `fastq` `bed` `gff` `gtf` `genbank` `pdb` `sam` `newick` `clustal` `stockholm` `phylip` `wig` `nexus` `mmcif` `paf` `gfa` `embl` `bedgraph` `maf` `gff3` `bedpe` `obo` `phyloxml` |
 | markup | `rst` `org` `adoc` `mediawiki` `tex` `bbcode` `man` `textile` `creole` `pod` `rdoc` `plantuml` |
 | ops | `syslog` `accesslog` `hosts` `errorlog` `w3clog` `netflow` `nmap` `zeek` `snort` |
 | ml | `arff` `libsvm` `npy` `npz` |
 | mesh | `obj` `stl` `ply` `off` `gcode` `3mf` `gltf` `dae` `amf` |
-| citation | `bib` `ris` `csljson` `nbib` `endnote` `mods` |
-| serialization | `cbor` `msgpack` `bson` `pbtxt` `sexp` `bencode` `edn` `gml` `ntriples` `nquads` `turtle` `json5` `hjson` `ubjson` `kdl` `ron` |
-| config | `crontab` `fstab` `ldif` `desktop` `systemd` `sshconfig` `dns` `reg` `xresources` `dockerfile` `pkgconfig` `wireguard` `robots` `hcl` `nginx` `apacheconf` `gitconfig` `makefile` `netrc` `resolv` `sysctl` `logrotate` `haproxy` `dnsmasq` `sudoers` `squid` `gitignore` `npmrc` `cmake` `k8s` |
-| telemetry | `prometheus` `pcap` `logfmt` `influx` `statsd` `graphite` `cef` `ltsv` `pcapng` `leef` `journal` `otel` `gelf` |
-| chemistry | `sdf` `xyz` `mol2` `cml` `smiles` `mol` `pdbqt` `gro` `pqr` `gjf` |
-| games | `pgn` `sgf` `fen` `epd` `uci` |
-| webarchive | `mhtml` `warc` `arc` |
+| citation | `bib` `ris` `csljson` `nbib` `endnote` `mods` `cff` |
+| serialization | `cbor` `msgpack` `bson` `pbtxt` `sexp` `bencode` `edn` `gml` `ntriples` `nquads` `turtle` `json5` `hjson` `ubjson` `kdl` `ron` `phpserialize` `netstring` |
+| config | `crontab` `fstab` `ldif` `desktop` `systemd` `sshconfig` `dns` `reg` `xresources` `dockerfile` `pkgconfig` `wireguard` `robots` `hcl` `nginx` `apacheconf` `gitconfig` `makefile` `netrc` `resolv` `sysctl` `logrotate` `haproxy` `dnsmasq` `sudoers` `squid` `gitignore` `npmrc` `cmake` `k8s` `editorconfig` `gitattributes` `gitmodules` `interfaces` |
+| telemetry | `prometheus` `pcap` `logfmt` `influx` `statsd` `graphite` `cef` `ltsv` `pcapng` `leef` `journal` `otel` `gelf` `audit` `loki` |
+| chemistry | `sdf` `xyz` `mol2` `cml` `smiles` `mol` `pdbqt` `gro` `pqr` `gjf` `inchi` (input only) |
+| games | `pgn` `sgf` `fen` `epd` `uci` `pbn` |
+| webarchive | `mhtml` `warc` `arc` `http` |
 | crypto | `pem` `der` `jwt` `sshpubkey` `knownhosts` `jwk` |
-| playlist | `m3u` `pls` `xspf` `cue` `asx` `wpl` `smil` |
+| playlist | `m3u` `pls` `xspf` `cue` `asx` `wpl` `smil` `b4s` |
 | font | `ttf` `otf` `woff` `ttc` `bdf` `afm` |
 
 Aliases: `jpeg → jpg`, `tif → tiff`, `htm → html`, `yml → yaml`, `tgz → tar.gz`,
@@ -85,7 +85,15 @@ Aliases: `jpeg → jpg`, `tif → tiff`, `htm → html`, `yml → yaml`, `tgz �
 `checkstylexml → checkstyle`, `pmdreport → pmd`, `lcovinfo → lcov`,
 `clovercoverage → clover`, `gffversion3 → gff3`, `pairedendbed → bedpe`,
 `npmconfig → npmrc`, `cmakelists → cmake`, `kubernetes → k8s`,
-`opentelemetry → otel`, `graylog → gelf`, `puml → plantuml`.
+`opentelemetry → otel`, `graylog → gelf`, `puml → plantuml`,
+`uuencode → uu`, `ascii85 → a85`, `base85 → a85`, `quotedprintable → qp`,
+`editorconfigini → editorconfig`, `gitattrs → gitattributes`,
+`gitsubmodules → gitmodules`, `networkinterfaces → interfaces`,
+`httpmessage → http`, `swagger → openapi`, `gql → graphql`,
+`citationfile → cff`, `obofile → obo`, `phyloxmlfile → phyloxml`,
+`inchi1s → inchi`, `portablebridgenotebook → pbn`, `auditd → audit`,
+`grafanaloki → loki`, `phpser → phpserialize`, `netstrings → netstring`,
+`winampb4s → b4s`.
 Office/ODF/EPUB names
 (`docx`, `xlsx`, `pptx`, `odt`, `ods`, `odp`, `epub`) are read as text/table
 containers, not rendered documents; macro-enabled, template and slideshow
@@ -347,6 +355,23 @@ magic bytes second; an explicit `--from` always wins.
 | asx-convert | ASX playlists ↔ JSON/CSV/TSV | xml.etree |
 | wpl-convert | WPL playlists ↔ JSON/CSV/TSV | xml.etree |
 | smil-convert | SMIL playlists ↔ JSON/CSV/TSV | xml.etree |
+| http-message | Raw HTTP/1.x requests/responses ↔ JSON/CSV/TSV/Markdown/txt | Python standard library |
+| openapi-convert | OpenAPI/Swagger specs → JSON/YAML/CSV/TSV/Markdown/txt | Python standard library |
+| graphql-convert | GraphQL SDL schemas ↔ JSON/CSV/TSV/Markdown/txt | Python standard library |
+| cff-convert | CITATION.cff ↔ JSON/YAML/CSV/TSV/Markdown/txt | Python standard library |
+| obo-convert | OBO ontology stanzas ↔ JSON/CSV/TSV/Markdown/txt | Python standard library |
+| phyloxml-convert | phyloXML phylogenies ↔ JSON/CSV/TSV/Markdown/txt | xml.etree |
+| inchi-convert | InChI identifiers → JSON/CSV/TSV/Markdown/txt (input only) | Python standard library |
+| pbn-convert | Portable Bridge Notebook deals ↔ JSON/CSV/TSV/Markdown/txt | Python standard library |
+| audit-convert | Linux auditd logs ↔ JSON/CSV/TSV/Markdown/txt | Python standard library |
+| loki-convert | Grafana Loki streams ↔ JSON/CSV/TSV/Markdown/txt | Python standard library |
+| phpserialize-convert | PHP serialized values ↔ JSON/YAML/CSV/TSV/Markdown/txt | Python standard library |
+| netstring-convert | DJB netstrings ↔ JSON/YAML/CSV/TSV/Markdown/txt | Python standard library |
+| editorconfig-convert | .editorconfig ↔ JSON/CSV/TSV/Markdown/txt | Python standard library |
+| gitattributes-convert | .gitattributes ↔ JSON/CSV/TSV/Markdown/txt | Python standard library |
+| gitmodules-convert | .gitmodules ↔ JSON/CSV/TSV/Markdown/txt | Python standard library |
+| interfaces-convert | Debian /etc/network/interfaces ↔ JSON/CSV/TSV/Markdown/txt | Python standard library |
+| b4s-convert | Winamp B4S playlists ↔ JSON/CSV/TSV/Markdown/txt/M3U | xml.etree |
 
 - `cur/fli → png`, `wav → gsm/voc`, `mp4 → m1v/m2v`: cursor and animation images,
   legacy audio codecs and raw MPEG elementary streams.
@@ -357,6 +382,11 @@ magic bytes second; an explicit `--from` always wins.
   service configurations.
 - `ron ↔ json`, `uci → json/md`, `json → npz → json/csv`: compact data, engine
   move lists and NumPy archives.
+- `uu/a85/qp ↔ txt`, `editorconfig/gitattributes/gitmodules/interfaces → json`,
+  `http/openapi/graphql/cff → json`, `obo/phyloxml/inchi/pbn → json`,
+  `audit/loki → csv`, `phpserialize/netstring ↔ json`, `m3u ↔ b4s`:
+  text encodings, developer configs, API specs, citations, bioinformatics,
+  bridge records, telemetry, serialized payloads and playlists.
 ## Common routes
 
 - `json → csv → yaml`: structured data reflow.
@@ -663,6 +693,13 @@ by converters that do not use them.
   rows. GFF3/BEDPE and developer configs do not preserve comments on round-trip,
   Kubernetes manifests are read/written structurally, and PlantUML keeps only
   participant/relation statements (not layout or styling).
+- `spx` requires an ffmpeg build with the `libspeex` encoder; capability pairs
+  are probed at runtime and `spx` disappears when the encoder is missing (notably
+  some macOS Homebrew builds). InChI is input only: no InChI is generated from
+  structures. OpenAPI, GraphQL SDL, CITATION.cff, OBO, phyloXML and PBN exports
+  are structural and do not preserve comments or formatting; PHP serialize
+  objects are represented as `{"__php_class__": ..., "properties": {...}}`, and
+  netstring payloads are decoded as UTF-8 with replacement.
 - Byte-level gzip routes are deliberately expensive so the router will not use
   them as a shortcut between media domains.
 - Application formats are structural conversions: iCalendar/vCard styling,

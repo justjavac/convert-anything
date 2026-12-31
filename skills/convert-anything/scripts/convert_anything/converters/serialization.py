@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from ..errors import ConversionFailed
+from . import report as _report
 from .base import Converter, ConvertContext, register
 
 _MAX_DEPTH = 100
@@ -4140,9 +4141,241 @@ class RonConverter(Converter):
             raise ConversionFailed(f"unsupported target format: {dst}")
 
 
+# -- PHP serialize --------------------------------------------------------
+
+class _PhpParser:
+    def __init__(self, data: bytes) -> None:
+        self.data = data
+        self.pos = 0
+
+    def fail(self, message: str) -> None:
+        raise ConversionFailed(f"PHP serialize parse error at byte {self.pos}: {message}")
+
+    def expect(self, char: bytes) -> None:
+        if self.data[self.pos : self.pos + 1] != char:
+            self.fail(f"expected {char.decode('ascii')!r}")
+        self.pos += 1
+
+    def token(self) -> bytes:
+        end = self.data.find(b";", self.pos)
+        if end < 0:
+            self.fail("unterminated token")
+        value = self.data[self.pos : end]
+        self.pos = end + 1
+        return value
+
+    def length(self) -> int:
+        self.expect(b":")
+        end = self.pos
+        while end < len(self.data) and self.data[end : end + 1].isdigit():
+            end += 1
+        if end == self.pos or self.data[end : end + 1] != b":":
+            self.fail("invalid length delimiter")
+        size = int(self.data[self.pos : end])
+        if size < 0 or size > len(self.data):
+            self.fail("length out of range")
+        self.pos = end + 1
+        return size
+
+    def quoted(self) -> bytes:
+        size = self.length()
+        self.expect(b'"')
+        value = self.data[self.pos : self.pos + size]
+        if len(value) != size:
+            self.fail("truncated string")
+        self.pos += size
+        self.expect(b'"')
+        self.expect(b";")
+        return value
+
+    def parse(self, depth: int = 0) -> Any:
+        if depth > _MAX_DEPTH:
+            self.fail("maximum nesting depth exceeded")
+        if self.pos >= len(self.data):
+            self.fail("unexpected end of input")
+        tag = self.data[self.pos : self.pos + 1]
+        self.pos += 1
+        if tag == b"N":
+            self.expect(b";")
+            return None
+        if tag == b"b":
+            self.expect(b":")
+            token = self.token()
+            if token not in {b"0", b"1"}:
+                self.fail("invalid boolean")
+            return token == b"1"
+        if tag == b"i":
+            self.expect(b":")
+            try:
+                return int(self.token())
+            except ValueError as exc:
+                self.fail("invalid integer")
+                raise AssertionError from exc
+        if tag == b"d":
+            self.expect(b":")
+            try:
+                value = float(self.token())
+            except ValueError as exc:
+                self.fail("invalid float")
+                raise AssertionError from exc
+            return value if math.isfinite(value) else 0.0
+        if tag == b"s":
+            return self.quoted().decode("utf-8", errors="replace")
+        if tag == b"a":
+            count = self.length()
+            self.expect(b"{")
+            pairs = [(self.parse(depth + 1), self.parse(depth + 1)) for _ in range(count)]
+            self.expect(b"}")
+            if all(isinstance(key, int) and index == key for index, (key, _) in enumerate(pairs)):
+                return [value for _, value in pairs]
+            return {str(key): value for key, value in pairs}
+        if tag == b"O":
+            name = self.quoted().decode("utf-8", errors="replace")
+            count = self.length()
+            self.expect(b"{")
+            pairs = [(self.parse(depth + 1), self.parse(depth + 1)) for _ in range(count)]
+            self.expect(b"}")
+            return {"__php_class__": name, "properties": {str(key): value for key, value in pairs}}
+        self.fail(f"unsupported type tag {tag!r}")
+
+
+def _php_value(value: Any) -> str:
+    if value is None:
+        return "N;"
+    if isinstance(value, bool):
+        return f"b:{int(value)};"
+    if isinstance(value, int):
+        return f"i:{value};"
+    if isinstance(value, float):
+        return f"d:{value if math.isfinite(value) else 0.0};"
+    if isinstance(value, str):
+        raw = value.encode("utf-8")
+        return f's:{len(raw)}:"{value}";'
+    if isinstance(value, (list, tuple)):
+        return f"a:{len(value)}:{{" + "".join(_php_value(item) for item in value) + "}"
+    if isinstance(value, dict):
+        if "__php_class__" in value:
+            name = str(value["__php_class__"])
+            props = value.get("properties", {})
+            if not isinstance(props, dict):
+                props = {}
+            return f'O:{len(name.encode("utf-8"))}:"{name}":{len(props)}:{{' + "".join(
+                _php_value(str(key)) + _php_value(item) for key, item in props.items()
+            ) + "}"
+        return f"a:{len(value)}:{{" + "".join(
+            _php_value(str(key)) + _php_value(item) for key, item in value.items()
+        ) + "}"
+    return f's:{len(str(value).encode("utf-8"))}:"{value}";'
+
+
+class PhpserializeConverter(Converter):
+    name = "phpserialize-convert"
+    sources = frozenset({"phpserialize", "json"})
+    targets = frozenset({"phpserialize", "json", "yaml", "csv", "tsv", "md", "txt"})
+    cost = 3
+    note = "Convert PHP serialized values to/from JSON, YAML, CSV, TSV, Markdown and text"
+    pairs = frozenset(
+        {("phpserialize", target) for target in ("json", "yaml", "csv", "tsv", "md", "txt")}
+        | {("json", "phpserialize")}
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "phpserialize":
+            value = _PhpParser(source.read_bytes()).parse()
+        elif src == "json":
+            value = _report.read_json(source, "PHP serialize JSON")
+        else:
+            raise ConversionFailed(f"unsupported source format: {src}")
+        if dst == "phpserialize":
+            target.write_bytes(_php_value(value).encode("utf-8"))
+        elif dst == "yaml":
+            from .text import obj_to_yaml
+            _ser_write(target, obj_to_yaml(value))
+        else:
+            _report.write_report(target, value, dst, title="PHP serialized data")
+
+
+# -- Netstrings -----------------------------------------------------------
+
+def _parse_netstring(data: bytes) -> list[str]:
+    items: list[str] = []
+    pos = 0
+    while pos < len(data):
+        colon = data.find(b":", pos)
+        if colon < 0 or colon == pos:
+            raise ConversionFailed("invalid netstring: missing length prefix")
+        try:
+            size = int(data[pos:colon])
+        except ValueError as exc:
+            raise ConversionFailed("invalid netstring: non-numeric length") from exc
+        if size < 0:
+            raise ConversionFailed("invalid netstring: negative length")
+        start = colon + 1
+        end = start + size
+        if end >= len(data) or data[end : end + 1] != b",":
+            raise ConversionFailed("invalid netstring: missing trailing comma")
+        items.append(data[start:end].decode("utf-8", errors="replace"))
+        pos = end + 1
+    if not items:
+        raise ConversionFailed("empty netstring payload")
+    return items
+
+
+def _write_netstring(document: object) -> bytes:
+    if isinstance(document, dict):
+        values = document.get("strings")
+        if not isinstance(values, list):
+            rows = document.get("rows", [])
+            values = [row.get("value", "") for row in rows if isinstance(row, dict)]
+    elif isinstance(document, list):
+        values = document
+    else:
+        values = [document]
+    chunks: list[bytes] = []
+    for value in values:
+        raw = _report.stringify(value).encode("utf-8")
+        chunks.append(str(len(raw)).encode("ascii") + b":" + raw + b",")
+    return b"".join(chunks)
+
+
+class NetstringConverter(Converter):
+    name = "netstring-convert"
+    sources = frozenset({"netstring", "json"})
+    targets = frozenset({"netstring", "json", "yaml", "csv", "tsv", "md", "txt"})
+    cost = 3
+    note = "Convert DJB netstrings to/from JSON, YAML, CSV, TSV, Markdown and text"
+    pairs = frozenset(
+        {("netstring", target) for target in ("json", "yaml", "csv", "tsv", "md", "txt")}
+        | {("json", "netstring")}
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "netstring":
+            strings = _parse_netstring(source.read_bytes())
+            document: object = {
+                "format": "netstring",
+                "strings": strings,
+                "rows": [{"index": index, "value": item} for index, item in enumerate(strings)],
+            }
+        elif src == "json":
+            document = _report.read_json(source, "netstring JSON")
+        else:
+            raise ConversionFailed(f"unsupported source format: {src}")
+        if dst == "netstring":
+            target.write_bytes(_write_netstring(document))
+        elif dst == "yaml":
+            from .text import obj_to_yaml
+            _ser_write(target, obj_to_yaml(document))
+        else:
+            _report.write_report(target, document, dst, keys=("rows", "strings"), title="Netstrings")
+
+
 for _converter in (
     EdnConverter(), GmlConverter(), NtriplesConverter(), NquadsConverter(), TurtleConverter(),
     KdlConverter(),
     RonConverter(),
+    PhpserializeConverter(), NetstringConverter(),
 ):
     register(_converter)
