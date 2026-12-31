@@ -17,6 +17,7 @@ import zlib
 from pathlib import Path
 
 from ..errors import ConversionFailed
+from . import report as _report
 from .base import Converter, ConvertContext, register
 
 _TRUETYPE_FLAVORS = frozenset({0x00010000, 0x74727565})
@@ -673,6 +674,70 @@ class AfmConverter(Converter):
         _write_afm_report(target, document, ctx.target_ext(target), source.name)
 
 
+def _parse_sfd(text: str) -> dict[str, object]:
+    lines = text.splitlines()
+    if not lines or not lines[0].startswith("SplineFontDB:"):
+        raise ConversionFailed("invalid FontForge SFD: missing SplineFontDB header")
+    header: dict[str, str] = {}
+    glyphs: list[dict[str, object]] = []
+    current: dict[str, object] | None = None
+    for raw in lines[1:]:
+        line = raw.strip()
+        if line.startswith("StartChar:"):
+            if current is not None:
+                glyphs.append(current)
+            current = {"name": line.split(":", 1)[1].strip(), "encoding": "", "width": ""}
+            continue
+        if line.startswith("EndChar"):
+            if current is not None:
+                glyphs.append(current)
+                current = None
+            continue
+        if current is not None:
+            if line.startswith("Encoding:"):
+                current["encoding"] = line.split(":", 1)[1].strip()
+            elif line.startswith("Width:"):
+                current["width"] = line.split(":", 1)[1].strip()
+            continue
+        if ":" in line:
+            key, value = line.split(":", 1)
+            if key.strip() in {
+                "FontName", "FullName", "FamilyName", "Weight", "Version",
+                "Copyright", "Encoding", "DefaultBaseFilename",
+            }:
+                header[key.strip()] = value.strip()
+    if current is not None:
+        glyphs.append(current)
+    return {
+        "format": "sfd",
+        "spline_font_db": lines[0].split(":", 1)[1].strip(),
+        "font_name": header.get("FontName", ""),
+        "full_name": header.get("FullName", ""),
+        "family_name": header.get("FamilyName", ""),
+        "weight": header.get("Weight", ""),
+        "version": header.get("Version", ""),
+        "copyright": header.get("Copyright", ""),
+        "encoding": header.get("Encoding", ""),
+        "glyphs": glyphs,
+        "rows": glyphs,
+        "glyph_count": len(glyphs),
+    }
+
+
+class SfdConverter(Converter):
+    name = "sfd-convert"
+    sources = frozenset({"sfd"})
+    targets = frozenset({"json", "csv", "tsv", "md", "txt"})
+    cost = 3
+    note = "Extract FontForge SFD metadata and glyph metrics as JSON, CSV, TSV, Markdown or text (input only)"
+    pairs = frozenset(("sfd", target) for target in ("json", "csv", "tsv", "md", "txt"))
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        document = _parse_sfd(source.read_text(encoding="utf-8-sig", errors="replace"))
+        _report.write_report(target, document, ctx.target_ext(target), keys=("rows",), title="FontForge SFD")
+
+
+register(SfdConverter())
 register(FontConverter())
 register(TtcConverter())
 register(BdfConverter())

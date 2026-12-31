@@ -7416,5 +7416,322 @@ class RoundThirteenFormatTests(unittest.TestCase):
             with self.subTest(source=source, target=target):
                 self.assertTrue(find_route(source, target))
 
+class RoundFourteenFormatTests(unittest.TestCase):
+    """yEnc/XXencode, Git/Docker/Caddy/Netplan configs, JSON Schema/WSDL, PLINK, InChIKey, perft, ECS/Sysmon, SQL dumps, SFD, JWE, SXW and GeoJSONL."""
+
+    def setUp(self) -> None:
+        self.temp = tempfile.TemporaryDirectory(prefix="ca-round14-test-")
+        self.work = Path(self.temp.name)
+
+    def tearDown(self) -> None:
+        self.temp.cleanup()
+
+    def write(self, name: str, text: str | None = None, data: bytes | None = None) -> Path:
+        path = self.work / name
+        if data is not None:
+            path.write_bytes(data)
+        else:
+            path.write_text(text or "", encoding="utf-8")
+        return path
+
+    def load(self, path: Path) -> object:
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    def test_yenc_and_xxencode(self) -> None:
+        source = self.write("hello.txt", "Hello 世界!\nLine2 = test\n")
+        for fmt in ("yenc", "xxencode"):
+            with self.subTest(fmt=fmt):
+                encoded = convert(source, self.work / f"encoded.{fmt}").target
+                self.assertEqual(sniff(encoded), fmt)
+                back = convert(encoded, self.work / f"back_{fmt}.txt").target
+                self.assertEqual(back.read_text(encoding="utf-8"), "Hello 世界!\nLine2 = test\n")
+        route = find_route("json", "png")
+        self.assertFalse(
+            {step.target_format for step in route[:-1]} & {"yenc", "xxencode"}
+        )
+
+    def test_mailmap_and_codeowners(self) -> None:
+        mailmap = self.write(
+            "mailmap",
+            "Alice <alice@example.com> <alice@old.example.com>\n",
+        )
+        self.assertEqual(sniff(mailmap), "mailmap")
+        j = convert(mailmap, self.work / "mailmap.json").target
+        doc = self.load(j)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["mappings"][0]["proper_email"], "alice@example.com")
+        rt = convert(j, self.work / "rt.mailmap").target
+        self.assertIn("<alice@example.com> <alice@old.example.com>", rt.read_text(encoding="utf-8"))
+        owners = self.write(
+            "CODEOWNERS",
+            "* @alice\n/docs/ @org/docs-team\n",
+        )
+        self.assertEqual(sniff(owners), "codeowners")
+        oj = convert(owners, self.work / "owners.json").target
+        odoc = self.load(oj)
+        assert isinstance(odoc, dict)
+        self.assertEqual(odoc["rules"][0]["owners"], ["@alice"])
+        self.assertIn("/docs/ @org/docs-team", convert(oj, self.work / "rt.codeowners").target.read_text(encoding="utf-8"))
+
+    def test_dockerignore_and_caddy(self) -> None:
+        ignore = self.write(
+            ".dockerignore",
+            "node_modules\nDockerfile\n!README.md\n",
+        )
+        self.assertEqual(sniff(ignore), "dockerignore")
+        ij = convert(ignore, self.work / "ignore.json").target
+        idoc = self.load(ij)
+        assert isinstance(idoc, dict)
+        self.assertEqual(len(idoc["rules"]), 3)
+        self.assertIn("!README.md", convert(ij, self.work / "rt.dockerignore").target.read_text(encoding="utf-8"))
+        caddy = self.write(
+            "Caddyfile",
+            "example.com {\n  reverse_proxy localhost:8080\n  log {\n    output file app.log\n  }\n}\n",
+        )
+        self.assertEqual(sniff(caddy), "caddy")
+        cj = convert(caddy, self.work / "caddy.json").target
+        cdoc = self.load(cj)
+        assert isinstance(cdoc, dict)
+        self.assertEqual(cdoc["sites"][0]["address"], "example.com")
+        self.assertTrue(any(row["directive"] == "reverse_proxy" for row in cdoc["rows"]))
+        rt = convert(cj, self.work / "rt.caddy").target.read_text(encoding="utf-8")
+        self.assertIn("reverse_proxy localhost:8080", rt)
+        self.assertIn("output file app.log", rt)
+
+    def test_netplan(self) -> None:
+        netplan = self.write(
+            "netplan.netplan",
+            "network:\n  version: 2\n  ethernets:\n    eth0:\n      dhcp4: true\n",
+        )
+        self.assertEqual(sniff(netplan), "netplan")
+        j = convert(netplan, self.work / "netplan.json").target
+        doc = self.load(j)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["interfaces"][0]["name"], "eth0")
+        rt = convert(j, self.work / "rt.netplan").target
+        self.assertIn("dhcp4: true", rt.read_text(encoding="utf-8"))
+        self.assertEqual(sniff(rt), "netplan")
+
+    def test_jsonschema_and_wsdl(self) -> None:
+        schema = self.write(
+            "schema.jsonschema",
+            json.dumps(
+                {
+                    "$schema": "https://json-schema.org/draft/2020-12/schema",
+                    "type": "object",
+                    "required": ["name"],
+                    "properties": {
+                        "name": {"type": "string", "description": "Name"},
+                        "age": {"type": "integer"},
+                    },
+                }
+            ),
+        )
+        self.assertEqual(sniff(schema), "jsonschema")
+        j = convert(schema, self.work / "schema.json").target
+        doc = self.load(j)
+        assert isinstance(doc, dict)
+        self.assertEqual(len(doc["properties"]), 2)
+        self.assertTrue(doc["properties"][0]["required"])
+        rt = convert(j, self.work / "rt.jsonschema").target
+        self.assertIn("$schema", rt.read_text(encoding="utf-8"))
+        wsdl = self.write(
+            "service.wsdl",
+            '<definitions xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/" targetNamespace="urn:demo"><message name="AddRequest"><part name="a" element="tns:a"/></message><portType name="Calc"><operation name="Add"><input message="tns:AddRequest"/><output message="tns:AddResponse"/></operation></portType><service name="CalcService"><port name="CalcPort" binding="tns:CalcBinding"/></service></definitions>',
+        )
+        self.assertEqual(sniff(wsdl), "wsdl")
+        wj = convert(wsdl, self.work / "wsdl.json").target
+        wdoc = self.load(wj)
+        assert isinstance(wdoc, dict)
+        self.assertEqual(wdoc["operations"][0]["operation"], "Add")
+        self.assertEqual(wdoc["services"][0]["name"], "CalcService")
+        self.assertIn("Add", convert(wsdl, self.work / "wsdl.csv").target.read_text(encoding="utf-8"))
+
+    def test_plink_ped_and_bim(self) -> None:
+        ped = self.write("family.ped", "FAM1 IND1 0 0 1 2\nFAM1 IND2 0 0 2 1\n")
+        self.assertEqual(sniff(ped), "ped")
+        pj = convert(ped, self.work / "ped.json").target
+        pdoc = self.load(pj)
+        assert isinstance(pdoc, dict)
+        self.assertEqual(pdoc["records"][0]["fid"], "FAM1")
+        self.assertIn("FAM1 IND1 0 0 1 2", convert(pj, self.work / "rt.ped").target.read_text(encoding="utf-8"))
+        bim = self.write("markers.bim", "1\trs1\t0\t100\tA\tG\n1\trs2\t0\t200\tC\tT\n")
+        self.assertEqual(sniff(bim), "bim")
+        bj = convert(bim, self.work / "bim.json").target
+        bdoc = self.load(bj)
+        assert isinstance(bdoc, dict)
+        self.assertEqual(bdoc["markers"][0]["snp"], "rs1")
+        self.assertIn("rs2\t0\t200\tC\tT", convert(bj, self.work / "rt.bim").target.read_text(encoding="utf-8"))
+
+    def test_inchikey_and_perft(self) -> None:
+        key = self.write("benzene.inchikey", "UHOVQNZJYSORNB-UHFFFAOYSA-N")
+        self.assertEqual(sniff(key), "inchikey")
+        kj = convert(key, self.work / "key.json").target
+        kdoc = self.load(kj)
+        assert isinstance(kdoc, dict)
+        self.assertEqual(kdoc["connectivity"], "UHOVQNZJYSORNB")
+        self.assertEqual(kdoc["flag"], "N")
+        perft = self.write("perft.txt", "perft\ndepth 1: 20\ndepth 2: 400\n")
+        self.assertEqual(sniff(perft), "perft")
+        pj = convert(perft, self.work / "perft.json").target
+        pdoc = self.load(pj)
+        assert isinstance(pdoc, dict)
+        self.assertEqual(len(pdoc["rows"]), 2)
+        self.assertEqual(pdoc["total"], 420)
+        self.assertIn("depth 2: 400", convert(pj, self.work / "rt.perft").target.read_text(encoding="utf-8"))
+
+    def test_ecs_and_sysmon(self) -> None:
+        ecs = self.write(
+            "event.ecs",
+            json.dumps(
+                {
+                    "@timestamp": "2026-01-01T00:00:00Z",
+                    "ecs.version": "8.11.0",
+                    "event": {"dataset": "app", "action": "login"},
+                    "log": {"level": "info"},
+                    "message": "ok",
+                }
+            ),
+        )
+        self.assertEqual(sniff(ecs), "ecs")
+        ej = convert(ecs, self.work / "ecs.json").target
+        edoc = self.load(ej)
+        assert isinstance(edoc, dict)
+        self.assertEqual(edoc["events"][0]["dataset"], "app")
+        self.assertIn('"ecs.version"', convert(ej, self.work / "rt.ecs").target.read_text(encoding="utf-8"))
+        sysmon = self.write(
+            "event.sysmon",
+            '<Events><Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event"><System><Provider Name="Microsoft-Windows-Sysmon"/><EventID>1</EventID><Computer>host1</Computer><TimeCreated SystemTime="2026-01-01T00:00:00Z"/></System><EventData><Data Name="Image">C:\\Windows\\cmd.exe</Data></EventData></Event></Events>',
+        )
+        self.assertEqual(sniff(sysmon), "sysmon")
+        sj = convert(sysmon, self.work / "sysmon.json").target
+        sdoc = self.load(sj)
+        assert isinstance(sdoc, dict)
+        self.assertEqual(sdoc["events"][0]["event_id"], "1")
+        self.assertEqual(sdoc["events"][0]["Image"], "C:\\Windows\\cmd.exe")
+
+    def test_sqldump(self) -> None:
+        dump = self.write(
+            "dump.sql",
+            "-- sample\nINSERT INTO users (id, name, active) VALUES (1, 'Alice', TRUE), (2, 'Bob', FALSE);\n",
+        )
+        self.assertEqual(sniff(dump), "sqldump")
+        j = convert(dump, self.work / "dump.json").target
+        doc = self.load(j)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["tables"][0]["table"], "users")
+        self.assertEqual(doc["tables"][0]["rows"][0], {"id": 1, "name": "Alice", "active": True})
+        self.assertEqual(len(doc["tables"][0]["rows"]), 2)
+        rt = convert(j, self.work / "rt.sqldump").target.read_text(encoding="utf-8")
+        self.assertIn("INSERT INTO users", rt)
+        self.assertIn("'Alice'", rt)
+
+    def test_sfd_fontforge(self) -> None:
+        sfd = self.write(
+            "font.sfd",
+            "SplineFontDB: 3.2\nFontName: Demo-Regular\nFamilyName: Demo\nBeginChars: 2 2\nStartChar: A\nEncoding: 65\nWidth: 600\nEndChar\nStartChar: B\nEncoding: 66\nWidth: 620\nEndChar\nEndChars\n",
+        )
+        self.assertEqual(sniff(sfd), "sfd")
+        j = convert(sfd, self.work / "font.json").target
+        doc = self.load(j)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["font_name"], "Demo-Regular")
+        self.assertEqual(doc["glyph_count"], 2)
+        self.assertEqual(doc["rows"][0]["encoding"], "65")
+        self.assertIn("A", convert(sfd, self.work / "font.md").target.read_text(encoding="utf-8"))
+
+    def test_jwe(self) -> None:
+        import base64
+
+        header = base64.urlsafe_b64encode(
+            json.dumps({"alg": "dir", "enc": "A256GCM"}).encode()
+        ).decode().rstrip("=")
+        token = self.write("token.jwe", header + ".abc.def.ghi.jkl")
+        self.assertEqual(sniff(token), "jwe")
+        j = convert(token, self.work / "jwe.json").target
+        doc = self.load(j)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["alg"], "dir")
+        self.assertEqual(doc["enc"], "A256GCM")
+        self.assertEqual(len(doc["rows"]), 5)
+        self.assertIn("ciphertext", convert(token, self.work / "jwe.csv").target.read_text(encoding="utf-8"))
+
+    def test_sxw_starwriter(self) -> None:
+        import zipfile
+
+        sxw = self.write("doc.sxw", data=b"")
+        with zipfile.ZipFile(sxw, "w") as archive:
+            archive.writestr("mimetype", "application/vnd.sun.xml.writer")
+            archive.writestr(
+                "content.xml",
+                '<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"><office:body><office:text><text:p>Hello SXW</text:p><text:p>Second paragraph</text:p></office:text></office:body></office:document-content>',
+            )
+            archive.writestr(
+                "meta.xml",
+                '<office:document-meta xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:dc="http://purl.org/dc/elements/1.1/"><office:meta><dc:title>Demo</dc:title><dc:creator>Alice</dc:creator></office:meta></office:document-meta>',
+            )
+        self.assertEqual(sniff(sxw), "sxw")
+        j = convert(sxw, self.work / "sxw.json").target
+        doc = self.load(j)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["title"], "Demo")
+        self.assertEqual(doc["paragraphs"], ["Hello SXW", "Second paragraph"])
+        md = convert(sxw, self.work / "sxw.md").target.read_text(encoding="utf-8")
+        self.assertIn("# Demo", md)
+        self.assertIn("Hello SXW", md)
+
+    def test_geojsonl(self) -> None:
+        geo = self.write(
+            "points.geojsonl",
+            '{"type":"Feature","geometry":{"type":"Point","coordinates":[1,2]},"properties":{"name":"A"}}\n{"type":"Feature","geometry":{"type":"Point","coordinates":[3,4]},"properties":{"name":"B"}}\n',
+        )
+        self.assertEqual(sniff(geo), "geojsonl")
+        j = convert(geo, self.work / "points.json").target
+        doc = self.load(j)
+        assert isinstance(doc, list)
+        self.assertEqual(len(doc), 2)
+        collection = self.load(convert(geo, self.work / "points.geojson").target)
+        assert isinstance(collection, dict)
+        self.assertEqual(collection["type"], "FeatureCollection")
+        self.assertEqual(len(collection["features"]), 2)
+        rt = convert(geo, self.work / "rt.geojsonl").target.read_text(encoding="utf-8").splitlines()
+        self.assertEqual(len(rt), 2)
+        self.assertIn('"Feature"', rt[0])
+
+    def test_round14_aliases_and_routes(self) -> None:
+        expected = {
+            "yenc": "yencode", "xxencode": "xxenc", "mailmap": "gitmailmap",
+            "codeowners": "githubcodeowners", "dockerignore": "dockerignorefile",
+            "netplan": "netplanconf", "jsonschema": "jsonschemafile",
+            "wsdl": "webservicesdescription", "ped": "plinkped",
+            "bim": "plinkbim", "inchikey": "inchikeyhash",
+            "perft": "perftresults", "ecs": "elasticcommonschema",
+            "sysmon": "sysmonxml", "sqldump": "sqlinsert",
+            "sfd": "fontforge", "jwe": "jsonwebencryption",
+            "sxw": "starwriter", "geojsonl": "ndgeojson",
+            "caddy": "caddyfile",
+        }
+        for canonical, alias in expected.items():
+            with self.subTest(alias=alias):
+                self.assertEqual(normalize(canonical), canonical)
+                self.assertEqual(normalize(alias), canonical)
+        pairs = [
+            ("yenc", "txt"), ("xxencode", "txt"),
+            ("mailmap", "json"), ("codeowners", "json"),
+            ("dockerignore", "json"), ("netplan", "json"),
+            ("jsonschema", "json"), ("wsdl", "json"),
+            ("ped", "json"), ("bim", "json"), ("inchikey", "json"),
+            ("perft", "json"), ("ecs", "json"), ("sysmon", "json"),
+            ("sqldump", "json"), ("sfd", "json"), ("jwe", "json"),
+            ("sxw", "json"), ("geojsonl", "json"), ("caddy", "json"),
+            ("json", "netplan"), ("json", "caddy"), ("json", "ped"),
+            ("json", "bim"), ("json", "perft"), ("json", "ecs"),
+            ("json", "sqldump"), ("json", "geojsonl"),
+            ("json", "jsonschema"),
+        ]
+        for source, target in pairs:
+            with self.subTest(source=source, target=target):
+                self.assertTrue(find_route(source, target))
+
 if __name__ == "__main__":
     unittest.main()

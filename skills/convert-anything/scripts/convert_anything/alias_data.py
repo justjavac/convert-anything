@@ -1,7 +1,7 @@
 """Extension aliases recognized by convert-anything.
 
 These aliases map real-world file extensions onto the canonical formats in
-``formats.GROUPS``. They make the skill accept 1,694 input format names while
+``formats.GROUPS``. They make the skill accept 1,746 input format names while
 keeping the routing graph small: every alias is resolved to one canonical
 format before conversion. Text-style aliases are read as UTF-8 text; media
 aliases are decoded by content sniffing in ffmpeg/Pillow.
@@ -1125,6 +1125,35 @@ for _canonical, _names in _EXTRA_ALIASES.items():
     for _name in _names:
         EXTENSION_ALIASES[_name] = _canonical
 
+# Round 14 aliases: yEnc/XXencode, Git and Docker configs, Netplan/Caddy,
+# JSON Schema/WSDL, PLINK PED/BIM, InChIKey, perft, ECS/Sysmon, SQL dumps,
+# FontForge SFD, JWE, StarWriter SXW and newline-delimited GeoJSON.
+_EXTRA_ALIASES = {
+    "yenc": ("yenc", "yencode", "yencencoded"),
+    "xxencode": ("xxencode", "xxenc", "xx"),
+    "mailmap": ("mailmap", "gitmailmap"),
+    "codeowners": ("codeowners", "githubcodeowners"),
+    "dockerignore": ("dockerignore", "dockerignorefile"),
+    "netplan": ("netplan", "netplanconf", "netplanyaml"),
+    "jsonschema": ("jsonschema", "jsonschemafile", "schemadoc"),
+    "wsdl": ("wsdl", "webservicesdescription"),
+    "ped": ("ped", "plinkped", "pedigree"),
+    "bim": ("bim", "plinkbim", "bimarker"),
+    "inchikey": ("inchikey", "inchikeyhash", "iupacinchikey"),
+    "perft": ("perft", "perftresults", "movecount"),
+    "ecs": ("ecs", "elasticcommonschema", "ecsevent"),
+    "sysmon": ("sysmon", "sysmonxml", "windowssysmon"),
+    "sqldump": ("sqldump", "sqlinsert", "sqlscript"),
+    "sfd": ("sfd", "fontforge", "splinefontdb"),
+    "jwe": ("jwe", "jsonwebencryption", "jwecompact"),
+    "sxw": ("sxw", "starwriter", "openofficesxw"),
+    "geojsonl": ("geojsonl", "ndgeojson", "geojsonlines"),
+    "caddy": ("caddy", "caddyfile", "caddyconf"),
+}
+for _canonical, _names in _EXTRA_ALIASES.items():
+    for _name in _names:
+        EXTENSION_ALIASES[_name] = _canonical
+
 # Keep canonical names authoritative even if they appeared in a blob above.
 for _canonical in (
     "txt", "md", "html", "xml", "json", "csv", "tsv", "yaml", "ini",
@@ -1180,5 +1209,8 @@ for _canonical in (
     "uu", "a85", "qp", "editorconfig", "gitattributes", "gitmodules",
     "interfaces", "http", "openapi", "graphql", "cff", "obo", "phyloxml",
     "inchi", "pbn", "audit", "loki", "phpserialize", "netstring", "b4s",
+    "yenc", "xxencode", "mailmap", "codeowners", "dockerignore", "netplan",
+    "jsonschema", "wsdl", "ped", "bim", "inchikey", "perft", "ecs",
+    "sysmon", "sqldump", "sfd", "jwe", "sxw", "geojsonl", "caddy",
 ):
     EXTENSION_ALIASES[_canonical] = _canonical

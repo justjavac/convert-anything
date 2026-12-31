@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from ..errors import ConversionFailed
+from . import report as _report
 from .base import Converter, ConvertContext, register
 
 _MAX_BLOCKS = 10_000
@@ -665,8 +666,65 @@ class JwkConverter(Converter):
         _write_text(target, _jwk_summary(document, dst))
 
 
+def _decode_jwe_segment(segment: str) -> bytes:
+    padded = segment + "=" * (-len(segment) % 4)
+    try:
+        return base64.urlsafe_b64decode(padded)
+    except (ValueError, binascii.Error) as exc:
+        raise ConversionFailed(f"invalid JWE base64url segment: {exc}") from exc
+
+
+def _parse_jwe(text: str) -> dict[str, Any]:
+    token = text.strip().splitlines()[0].strip() if text.strip() else ""
+    parts = token.split(".")
+    if len(parts) != 5 or not all(re.fullmatch(r"[A-Za-z0-9_-]*", part) for part in parts):
+        raise ConversionFailed("invalid JWE compact token: expected 5 base64url parts")
+    protected_raw = _decode_jwe_segment(parts[0])
+    try:
+        header = json.loads(protected_raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ConversionFailed(f"invalid JWE protected header: {exc}") from exc
+    if not isinstance(header, dict) or "alg" not in header or "enc" not in header:
+        raise ConversionFailed("JWE protected header requires alg and enc")
+    segments = [
+        ("protected", parts[0], protected_raw),
+        ("encrypted_key", parts[1], _decode_jwe_segment(parts[1])),
+        ("iv", parts[2], _decode_jwe_segment(parts[2])),
+        ("ciphertext", parts[3], _decode_jwe_segment(parts[3])),
+        ("tag", parts[4], _decode_jwe_segment(parts[4])),
+    ]
+    rows = [
+        {
+            "part": name,
+            "bytes": len(raw),
+            "value": json.dumps(header, ensure_ascii=False, sort_keys=True) if name == "protected" else segment,
+        }
+        for name, segment, raw in segments
+    ]
+    return {
+        "format": "jwe",
+        "alg": header.get("alg", ""),
+        "enc": header.get("enc", ""),
+        "protected": header,
+        "rows": rows,
+    }
+
+
+class JweConverter(Converter):
+    name = "jwe-convert"
+    sources = frozenset({"jwe"})
+    targets = frozenset({"json", "csv", "tsv", "md", "txt"})
+    cost = 3
+    note = "Inspect compact JWE headers and segment sizes as JSON, CSV, TSV, Markdown or text (input only)"
+    pairs = frozenset(("jwe", target) for target in ("json", "csv", "tsv", "md", "txt"))
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        document = _parse_jwe(_read_text(source))
+        _report.write_report(target, document, ctx.target_ext(target), keys=("rows",), title="JSON Web Encryption")
+
+
 for _converter in (
     PemConverter(), DerConverter(), JwtConverter(),
-    SshpubkeyConverter(), KnownhostsConverter(), JwkConverter(),
+    SshpubkeyConverter(), KnownhostsConverter(), JwkConverter(), JweConverter(),
 ):
     register(_converter)

@@ -2855,6 +2855,416 @@ class InterfacesConverter(Converter):
             _report.write_report(target, document, dst, keys=("stanzas",), title="Debian network interfaces")
 
 
+# -- Git mailmap ----------------------------------------------------------
+
+_ANGLE_EMAIL = re.compile(r"<([^<>]+)>")
+
+
+def _parse_mailmap(text: str) -> dict[str, object]:
+    mappings: list[dict[str, str]] = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        emails = _ANGLE_EMAIL.findall(line)
+        if not emails:
+            raise ConversionFailed(f"invalid mailmap line: {line}")
+        first = line.find("<")
+        proper_name = line[:first].strip()
+        between = line[first + len(emails[0]) + 2 :] if len(emails) > 1 else ""
+        commit_name = _ANGLE_EMAIL.sub("", between).strip() if len(emails) > 1 else ""
+        mappings.append(
+            {
+                "proper_name": proper_name,
+                "proper_email": emails[0],
+                "commit_name": commit_name,
+                "commit_email": emails[1] if len(emails) > 1 else "",
+            }
+        )
+    return {"format": "mailmap", "mappings": mappings, "rows": mappings}
+
+
+def _write_mailmap(document: dict[str, object]) -> str:
+    mappings = document.get("mappings", document.get("rows", []))
+    assert isinstance(mappings, list)
+    lines: list[str] = []
+    for item in mappings:
+        if not isinstance(item, dict):
+            continue
+        proper_name = _stringify(item.get("proper_name", ""))
+        proper_email = _stringify(item.get("proper_email", ""))
+        commit_email = _stringify(item.get("commit_email", ""))
+        commit_name = _stringify(item.get("commit_name", ""))
+        if not proper_email:
+            continue
+        proper = f"{proper_name} <{proper_email}>".strip()
+        if commit_email:
+            commit = f"{commit_name} <{commit_email}>".strip()
+            lines.append(f"{proper} {commit}")
+        else:
+            lines.append(proper)
+    return "\n".join(lines) + ("\n" if lines else "")
+
+
+class MailmapConverter(Converter):
+    name = "mailmap-convert"
+    sources = frozenset({"mailmap", "json"})
+    targets = frozenset({"mailmap", "json", "csv", "tsv", "md", "txt"})
+    cost = 3
+    note = "Convert Git mailmap mappings to/from JSON, CSV, TSV, Markdown and text"
+    pairs = _config_pairs("mailmap", ("json", "csv", "tsv", "md", "txt"))
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        document = _parse_mailmap(_read_text(source)) if src == "mailmap" else _report.read_json(source, "mailmap JSON")
+        if dst == "mailmap":
+            _write_text(target, _write_mailmap(document))
+        else:
+            _report.write_report(target, document, dst, keys=("mappings", "rows"), title="Git mailmap")
+
+
+# -- GitHub CODEOWNERS ----------------------------------------------------
+
+def _parse_codeowners(text: str) -> dict[str, object]:
+    rules: list[dict[str, object]] = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split()
+        rules.append({"pattern": parts[0], "owners": parts[1:]})
+    return {"format": "codeowners", "rules": rules, "rows": rules}
+
+
+def _write_codeowners(document: dict[str, object]) -> str:
+    rules = document.get("rules", document.get("rows", []))
+    assert isinstance(rules, list)
+    lines: list[str] = []
+    for rule in rules:
+        if not isinstance(rule, dict):
+            continue
+        pattern = _stringify(rule.get("pattern", ""))
+        if not pattern:
+            continue
+        owners = rule.get("owners", [])
+        owners = owners if isinstance(owners, list) else [owners]
+        lines.append(" ".join([pattern] + [_stringify(owner) for owner in owners]))
+    return "\n".join(lines) + ("\n" if lines else "")
+
+
+class CodeownersConverter(Converter):
+    name = "codeowners-convert"
+    sources = frozenset({"codeowners", "json"})
+    targets = frozenset({"codeowners", "json", "csv", "tsv", "md", "txt"})
+    cost = 3
+    note = "Convert GitHub CODEOWNERS rules to/from JSON, CSV, TSV, Markdown and text"
+    pairs = _config_pairs("codeowners", ("json", "csv", "tsv", "md", "txt"))
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        document = _parse_codeowners(_read_text(source)) if src == "codeowners" else _report.read_json(source, "CODEOWNERS JSON")
+        if dst == "codeowners":
+            _write_text(target, _write_codeowners(document))
+        else:
+            _report.write_report(target, document, dst, keys=("rules", "rows"), title="CODEOWNERS")
+
+
+# -- Docker ignore --------------------------------------------------------
+
+def _parse_dockerignore(text: str) -> dict[str, object]:
+    rules: list[dict[str, object]] = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        negate = line.startswith("!")
+        pattern = line[1:].strip() if negate else line
+        directory = pattern.endswith("/")
+        rules.append({"pattern": pattern, "negate": negate, "directory": directory})
+    return {"format": "dockerignore", "rules": rules, "rows": rules}
+
+
+def _write_dockerignore(document: dict[str, object]) -> str:
+    rules = document.get("rules", document.get("rows", []))
+    assert isinstance(rules, list)
+    lines: list[str] = []
+    for rule in rules:
+        if not isinstance(rule, dict):
+            continue
+        pattern = _stringify(rule.get("pattern", ""))
+        if not pattern:
+            continue
+        if rule.get("directory") and not pattern.endswith("/"):
+            pattern += "/"
+        lines.append(("!" if rule.get("negate") else "") + pattern)
+    return "\n".join(lines) + ("\n" if lines else "")
+
+
+class DockerignoreConverter(Converter):
+    name = "dockerignore-convert"
+    sources = frozenset({"dockerignore", "json"})
+    targets = frozenset({"dockerignore", "json", "csv", "tsv", "md", "txt"})
+    cost = 3
+    note = "Convert .dockerignore rules to/from JSON, CSV, TSV, Markdown and text"
+    pairs = _config_pairs("dockerignore", ("json", "csv", "tsv", "md", "txt"))
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        document = _parse_dockerignore(_read_text(source)) if src == "dockerignore" else _report.read_json(source, "dockerignore JSON")
+        if dst == "dockerignore":
+            _write_text(target, _write_dockerignore(document))
+        else:
+            _report.write_report(target, document, dst, keys=("rules", "rows"), title="dockerignore")
+
+
+# -- Netplan --------------------------------------------------------------
+
+def _netplan_interfaces(network: dict[str, object]) -> list[dict[str, object]]:
+    rows: list[dict[str, object]] = []
+    for kind in ("ethernets", "wifis", "bridges", "bonds", "vlans", "tunnels"):
+        section = network.get(kind)
+        if not isinstance(section, dict):
+            continue
+        for name, config in section.items():
+            config = config if isinstance(config, dict) else {}
+            rows.append(
+                {
+                    "kind": kind,
+                    "name": name,
+                    "dhcp4": config.get("dhcp4", ""),
+                    "dhcp6": config.get("dhcp6", ""),
+                    "addresses": config.get("addresses", []),
+                    "gateway4": config.get("gateway4", ""),
+                    "mtu": config.get("mtu", ""),
+                }
+            )
+    return rows
+
+
+def _parse_netplan(text: str) -> dict[str, object]:
+    from .text import yaml_to_obj
+
+    try:
+        value = yaml_to_obj(text)
+    except Exception as exc:
+        raise ConversionFailed(f"invalid Netplan YAML: {exc}") from exc
+    if not isinstance(value, dict) or not isinstance(value.get("network"), dict):
+        raise ConversionFailed("Netplan file requires a network mapping")
+    network = value["network"]
+    rows = _netplan_interfaces(network)
+    return {
+        "format": "netplan",
+        "version": network.get("version", ""),
+        "interfaces": rows,
+        "rows": rows,
+        "document": value,
+    }
+
+
+def _write_netplan(document: dict[str, object]) -> str:
+    from .text import obj_to_yaml
+
+    raw = document.get("document")
+    if isinstance(raw, dict) and isinstance(raw.get("network"), dict):
+        return obj_to_yaml(raw)
+    rows = document.get("interfaces", document.get("rows", []))
+    assert isinstance(rows, list)
+    network: dict[str, object] = {"version": document.get("version", 2)}
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        kind = _stringify(row.get("kind", "ethernets")) or "ethernets"
+        name = _stringify(row.get("name", ""))
+        if not name:
+            continue
+        config: dict[str, object] = {}
+        for key in ("dhcp4", "dhcp6", "addresses", "gateway4", "mtu"):
+            if row.get(key) not in ("", None, []):
+                config[key] = row[key]
+        section = network.setdefault(kind, {})
+        assert isinstance(section, dict)
+        section[name] = config
+    return obj_to_yaml({"network": network})
+
+
+class NetplanConverter(Converter):
+    name = "netplan-convert"
+    sources = frozenset({"netplan", "json", "yaml"})
+    targets = frozenset({"netplan", "json", "yaml", "csv", "tsv", "md", "txt"})
+    cost = 3
+    note = "Convert Netplan network definitions to/from JSON, YAML, CSV, TSV, Markdown and text"
+    pairs = frozenset(
+        {("netplan", target) for target in ("json", "yaml", "csv", "tsv", "md", "txt")}
+        | {("json", "netplan"), ("yaml", "netplan")}
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        from .text import obj_to_yaml, yaml_to_obj
+
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        text = _read_text(source)
+        if src == "json":
+            value = _report.read_json(source, "Netplan JSON")
+            if isinstance(value, dict) and isinstance(value.get("document"), dict) and isinstance(value["document"].get("network"), dict):
+                value = value["document"]
+            if not isinstance(value, dict) or not isinstance(value.get("network"), dict):
+                raise ConversionFailed("Netplan file requires a network mapping")
+            network = value["network"]
+            rows = _netplan_interfaces(network)
+            document: dict[str, object] = {
+                "format": "netplan", "version": network.get("version", ""),
+                "interfaces": rows, "rows": rows, "document": value,
+            }
+        elif src == "yaml":
+            try:
+                value = yaml_to_obj(text)
+            except Exception as exc:
+                raise ConversionFailed(f"invalid Netplan YAML: {exc}") from exc
+            if not isinstance(value, dict) or not isinstance(value.get("network"), dict):
+                raise ConversionFailed("Netplan file requires a network mapping")
+            network = value["network"]
+            rows = _netplan_interfaces(network)
+            document = {
+                "format": "netplan", "version": network.get("version", ""),
+                "interfaces": rows, "rows": rows, "document": value,
+            }
+        else:
+            document = _parse_netplan(text)
+        if dst == "netplan":
+            _write_text(target, _write_netplan(document))
+        elif dst == "yaml":
+            raw = document.get("document", {})
+            _write_text(target, obj_to_yaml(raw))
+        else:
+            _report.write_report(target, document, dst, keys=("rows",), title="Netplan")
+
+
+# -- Caddyfile ------------------------------------------------------------
+
+def _parse_caddy(text: str) -> dict[str, object]:
+    sites: list[dict[str, object]] = []
+    current: dict[str, object] | None = None
+    stack: list[list[dict[str, object]]] = []
+    for raw in text.splitlines():
+        line = raw.split("#", 1)[0].strip()
+        if not line:
+            continue
+        if line == "}":
+            if stack:
+                stack.pop()
+            if not stack and current is not None:
+                sites.append(current)
+                current = None
+            continue
+        if line.endswith("{"):
+            head = line[:-1].strip()
+            if current is None:
+                current = {"address": head or "global", "directives": []}
+                directives = current["directives"]
+                assert isinstance(directives, list)
+                stack = [directives]
+            else:
+                parts = head.split()
+                block: list[dict[str, object]] = []
+                directive = {
+                    "directive": parts[0] if parts else "block",
+                    "args": parts[1:] if parts else [],
+                    "block": block,
+                }
+                assert stack
+                stack[-1].append(directive)
+                stack.append(block)
+            continue
+        if current is None:
+            current = {"address": "global", "directives": []}
+            directives = current["directives"]
+            assert isinstance(directives, list)
+            stack = [directives]
+        parts = line.split()
+        assert stack
+        stack[-1].append({"directive": parts[0], "args": parts[1:], "block": []})
+    if current is not None:
+        sites.append(current)
+    if not sites:
+        raise ConversionFailed("empty Caddyfile")
+    rows: list[dict[str, object]] = []
+
+    def flatten(address: str, directives: list[dict[str, object]], depth: int = 0) -> None:
+        for item in directives:
+            if not isinstance(item, dict):
+                continue
+            args = item.get("args", [])
+            rows.append(
+                {
+                    "site": address,
+                    "depth": depth,
+                    "directive": item.get("directive", ""),
+                    "args": " ".join(str(arg) for arg in args) if isinstance(args, list) else str(args),
+                }
+            )
+            block = item.get("block", [])
+            if isinstance(block, list):
+                flatten(address, block, depth + 1)
+
+    for site in sites:
+        directives = site.get("directives", [])
+        assert isinstance(directives, list)
+        flatten(_stringify(site.get("address", "")), directives)
+    return {"format": "caddy", "sites": sites, "rows": rows}
+
+
+def _write_caddy(document: dict[str, object]) -> str:
+    sites = document.get("sites", [])
+    assert isinstance(sites, list)
+
+    def emit(directives: list[dict[str, object]], indent: str) -> list[str]:
+        lines: list[str] = []
+        for item in directives:
+            if not isinstance(item, dict):
+                continue
+            args = item.get("args", [])
+            args_text = " ".join(str(arg) for arg in args) if isinstance(args, list) else str(args)
+            head = " ".join(part for part in (_stringify(item.get("directive", "")), args_text) if part)
+            block = item.get("block", [])
+            if isinstance(block, list) and block:
+                lines.append(f"{indent}{head} {{")
+                lines.extend(emit(block, indent + "  "))
+                lines.append(f"{indent}}}")
+            else:
+                lines.append(f"{indent}{head}")
+        return lines
+
+    lines: list[str] = []
+    for site in sites:
+        if not isinstance(site, dict):
+            continue
+        address = _stringify(site.get("address", "global")) or "global"
+        directives = site.get("directives", [])
+        assert isinstance(directives, list)
+        lines.append(f"{address} {{")
+        lines.extend(emit(directives, "  "))
+        lines.append("}")
+        lines.append("")
+    return "\n".join(lines).rstrip() + "\n"
+
+
+class CaddyConverter(Converter):
+    name = "caddy-convert"
+    sources = frozenset({"caddy", "json"})
+    targets = frozenset({"caddy", "json", "csv", "tsv", "md", "txt"})
+    cost = 3
+    note = "Convert Caddyfile site blocks to/from JSON, CSV, TSV, Markdown and text"
+    pairs = _config_pairs("caddy", ("json", "csv", "tsv", "md", "txt"))
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        document = _parse_caddy(_read_text(source)) if src == "caddy" else _report.read_json(source, "Caddyfile JSON")
+        if dst == "caddy":
+            _write_text(target, _write_caddy(document))
+        else:
+            _report.write_report(target, document, dst, keys=("rows",), title="Caddyfile")
+
+
 for _converter in (
     HclConverter(),
     NginxConverter(),
@@ -2878,5 +3288,10 @@ for _converter in (
     GitattributesConverter(),
     GitmodulesConverter(),
     InterfacesConverter(),
+    MailmapConverter(),
+    CodeownersConverter(),
+    DockerignoreConverter(),
+    NetplanConverter(),
+    CaddyConverter(),
 ):
     register(_converter)

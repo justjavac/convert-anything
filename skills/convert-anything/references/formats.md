@@ -1,8 +1,8 @@
 # Supported formats and options
 
-The routing graph uses 406 canonical output formats and 265 registered converters,
-exposing 10,447 direct conversion pairs and 158,484 routable format pairs.
-Recognition accepts 1,694 input names: real extensions, codec names, container
+The routing graph uses 426 canonical output formats and 283 registered converters,
+exposing 10,954 direct conversion pairs and 174,804 routable format pairs.
+Recognition accepts 1,746 input names: real extensions, codec names, container
 names and aliases from `alias_data.py`. Every alias is normalized to a canonical
 format before routing, and a canonical name always wins over an alias, so
 `docm`, `avif` or `mka` are never rewritten into another format.
@@ -11,30 +11,30 @@ format before routing, and a canonical name always wins over an alias, so
 
 | Group | Formats |
 | --- | --- |
-| text | `txt` `md` `html` `xml` `json` `jsonc` `csv` `tsv` `yaml` `ini` `base64` `hex` `url` `uu` `a85` `qp` `log` `jsonl` `toml` `plist` `properties` |
+| text | `txt` `md` `html` `xml` `json` `jsonc` `csv` `tsv` `yaml` `ini` `base64` `hex` `url` `uu` `a85` `qp` `yenc` `xxencode` `log` `jsonl` `toml` `plist` `properties` |
 | image | `png` `jpg` `webp` `avif` `heic` `bmp` `gif` `tiff` `ico` `icns` `jp2` `qoi` `pcx` `sgi` `dds` `ppm` `pgm` `pbm` `tga` `svg` `pdf` `eps` (output only) `xbm` `xpm` `psd` `cur` `fli` (input only) `im` `msp` |
 | audio | `mp3` `wav` `flac` `aac` `m4a` `m4b` `ogg` `opus` `wma` `aiff` `ac3` `eac3` `caf` `amr` `wv` `mka` `tta` `mp2` `au` `gsm` `voc` `alac` `g722` `spx` |
 | video | `mp4` `mkv` `webm` `avi` `mov` `flv` `wmv` `m4v` `ts` `m2ts` `ogv` `3gp` `vob` `asf` `f4v` `mpg` `m1v` `m2v` `h261` `h263` `h264` `hevc` |
 | archive | `zip` `tar` `tar.gz` `tar.bz2` `tar.xz` `7z` `gz` `bz2` `xz` `zst` `br` `ar` `cpio` `lzma` `lzip` `z` `deb` `jar` `apk` `whl` `iso` `egg` `rpm` plus directories (`dir`) |
-| document | `docx` `docm` `dotx` `dotm` `xlsx` `xlsm` `xltx` `xltm` `xlam` `pptx` `pptm` `potx` `potm` `ppsx` `ppsm` `odt` `ods` `odp` `fodt` `fods` `fodp` `odg` `fodg` `ott` `ots` `otp` `odc` `odm` `docbook` `ps` `wordml` `spreadsheetml` `xps` `ofd` `sylk` `dif` `dbf` `gnumeric` `vsdx` `drawio` `msg` `epub` `rtf` `ipynb` `fb2` `sqlite` `eml` `mbox` `ics` `vcf` `mobi` `azw3` `emlx` `abw` `doc` `xls` `ppt` |
+| document | `docx` `docm` `dotx` `dotm` `xlsx` `xlsm` `xltx` `xltm` `xlam` `pptx` `pptm` `potx` `potm` `ppsx` `ppsm` `odt` `ods` `odp` `fodt` `fods` `fodp` `odg` `fodg` `ott` `ots` `otp` `odc` `odm` `docbook` `ps` `wordml` `spreadsheetml` `xps` `ofd` `sylk` `dif` `dbf` `gnumeric` `vsdx` `drawio` `msg` `epub` `rtf` `ipynb` `fb2` `sqlite` `eml` `mbox` `ics` `vcf` `mobi` `azw3` `emlx` `abw` `doc` `xls` `ppt` `sxw` |
 | subtitle | `srt` `vtt` `ass` `ssa` `sbv` `lrc` `ttml` `sub` `smi` `scc` `mpl2` `usf` `microdvd` |
-| geospatial | `gpx` `kml` `geojson` `wkt` `osm` `tcx` `nmea` `igc` |
-| structured | `rss` `atom` `sitemap` `opml` `har` `junit` `dot` `dotenv` `mermaid` `qif` `ofx` `patch` `mt940` `ledger` `camt` `beancount` `fix` `po` `spdx` `gedcom` `debcontrol` `tap` `sarif` `cucumber` `openapi` `graphql` `testng` `nunit` `cobertura` `trx` `xunit` `checkstyle` `pmd` `lcov` `clover` |
-| bio | `fasta` `fastq` `bed` `gff` `gtf` `genbank` `pdb` `sam` `newick` `clustal` `stockholm` `phylip` `wig` `nexus` `mmcif` `paf` `gfa` `embl` `bedgraph` `maf` `gff3` `bedpe` `obo` `phyloxml` |
+| geospatial | `gpx` `kml` `geojson` `geojsonl` `wkt` `osm` `tcx` `nmea` `igc` |
+| structured | `rss` `atom` `sitemap` `opml` `har` `junit` `dot` `dotenv` `mermaid` `qif` `ofx` `patch` `mt940` `ledger` `camt` `beancount` `fix` `po` `spdx` `gedcom` `debcontrol` `tap` `sarif` `cucumber` `openapi` `graphql` `jsonschema` `wsdl` `testng` `nunit` `cobertura` `trx` `xunit` `checkstyle` `pmd` `lcov` `clover` |
+| bio | `fasta` `fastq` `bed` `gff` `gtf` `genbank` `pdb` `sam` `newick` `clustal` `stockholm` `phylip` `wig` `nexus` `mmcif` `paf` `gfa` `embl` `bedgraph` `maf` `gff3` `bedpe` `obo` `phyloxml` `ped` `bim` |
 | markup | `rst` `org` `adoc` `mediawiki` `tex` `bbcode` `man` `textile` `creole` `pod` `rdoc` `plantuml` |
 | ops | `syslog` `accesslog` `hosts` `errorlog` `w3clog` `netflow` `nmap` `zeek` `snort` |
 | ml | `arff` `libsvm` `npy` `npz` |
 | mesh | `obj` `stl` `ply` `off` `gcode` `3mf` `gltf` `dae` `amf` |
 | citation | `bib` `ris` `csljson` `nbib` `endnote` `mods` `cff` |
-| serialization | `cbor` `msgpack` `bson` `pbtxt` `sexp` `bencode` `edn` `gml` `ntriples` `nquads` `turtle` `json5` `hjson` `ubjson` `kdl` `ron` `phpserialize` `netstring` |
-| config | `crontab` `fstab` `ldif` `desktop` `systemd` `sshconfig` `dns` `reg` `xresources` `dockerfile` `pkgconfig` `wireguard` `robots` `hcl` `nginx` `apacheconf` `gitconfig` `makefile` `netrc` `resolv` `sysctl` `logrotate` `haproxy` `dnsmasq` `sudoers` `squid` `gitignore` `npmrc` `cmake` `k8s` `editorconfig` `gitattributes` `gitmodules` `interfaces` |
-| telemetry | `prometheus` `pcap` `logfmt` `influx` `statsd` `graphite` `cef` `ltsv` `pcapng` `leef` `journal` `otel` `gelf` `audit` `loki` |
-| chemistry | `sdf` `xyz` `mol2` `cml` `smiles` `mol` `pdbqt` `gro` `pqr` `gjf` `inchi` (input only) |
-| games | `pgn` `sgf` `fen` `epd` `uci` `pbn` |
+| serialization | `cbor` `msgpack` `bson` `pbtxt` `sexp` `bencode` `edn` `gml` `ntriples` `nquads` `turtle` `json5` `hjson` `ubjson` `kdl` `ron` `phpserialize` `netstring` `sqldump` |
+| config | `crontab` `fstab` `ldif` `desktop` `systemd` `sshconfig` `dns` `reg` `xresources` `dockerfile` `pkgconfig` `wireguard` `robots` `hcl` `nginx` `apacheconf` `gitconfig` `makefile` `netrc` `resolv` `sysctl` `logrotate` `haproxy` `dnsmasq` `sudoers` `squid` `gitignore` `npmrc` `cmake` `k8s` `editorconfig` `gitattributes` `gitmodules` `interfaces` `mailmap` `codeowners` `dockerignore` `netplan` `caddy` |
+| telemetry | `prometheus` `pcap` `logfmt` `influx` `statsd` `graphite` `cef` `ltsv` `pcapng` `leef` `journal` `otel` `gelf` `audit` `loki` `ecs` `sysmon` |
+| chemistry | `sdf` `xyz` `mol2` `cml` `smiles` `mol` `pdbqt` `gro` `pqr` `gjf` `inchi` `inchikey` |
+| games | `pgn` `sgf` `fen` `epd` `uci` `pbn` `perft` |
 | webarchive | `mhtml` `warc` `arc` `http` |
-| crypto | `pem` `der` `jwt` `sshpubkey` `knownhosts` `jwk` |
+| crypto | `pem` `der` `jwt` `sshpubkey` `knownhosts` `jwk` `jwe` |
 | playlist | `m3u` `pls` `xspf` `cue` `asx` `wpl` `smil` `b4s` |
-| font | `ttf` `otf` `woff` `ttc` `bdf` `afm` |
+| font | `ttf` `otf` `woff` `ttc` `bdf` `afm` `sfd` |
 
 Aliases: `jpeg → jpg`, `tif → tiff`, `htm → html`, `yml → yaml`, `tgz → tar.gz`,
 `tbz2 → tar.bz2`, `txz → tar.xz`, `aif → aiff`, `latex → tex`,
@@ -93,7 +93,19 @@ Aliases: `jpeg → jpg`, `tif → tiff`, `htm → html`, `yml → yaml`, `tgz �
 `citationfile → cff`, `obofile → obo`, `phyloxmlfile → phyloxml`,
 `inchi1s → inchi`, `portablebridgenotebook → pbn`, `auditd → audit`,
 `grafanaloki → loki`, `phpser → phpserialize`, `netstrings → netstring`,
-`winampb4s → b4s`.
+`winampb4s → b4s`, `yencode → yenc`, `yencencoded → yenc`, `xxenc → xxencode`,
+`xx → xxencode`, `gitmailmap → mailmap`, `githubcodeowners → codeowners`,
+`dockerignorefile → dockerignore`, `netplanconf → netplan`,
+`netplanyaml → netplan`, `jsonschemafile → jsonschema`, `schemadoc → jsonschema`,
+`webservicesdescription → wsdl`, `plinkped → ped`, `pedigree → ped`,
+`plinkbim → bim`, `bimarker → bim`, `inchikeyhash → inchikey`,
+`iupacinchikey → inchikey`, `perftresults → perft`, `movecount → perft`,
+`elasticcommonschema → ecs`, `ecsevent → ecs`, `sysmonxml → sysmon`,
+`windowssysmon → sysmon`, `sqlinsert → sqldump`, `sqlscript → sqldump`,
+`fontforge → sfd`, `splinefontdb → sfd`, `jsonwebencryption → jwe`,
+`jwecompact → jwe`, `starwriter → sxw`, `openofficesxw → sxw`,
+`ndgeojson → geojsonl`, `geojsonlines → geojsonl`, `caddyfile → caddy`,
+`caddyconf → caddy`.
 Office/ODF/EPUB names
 (`docx`, `xlsx`, `pptx`, `odt`, `ods`, `odp`, `epub`) are read as text/table
 containers, not rendered documents; macro-enabled, template and slideshow
@@ -372,6 +384,24 @@ magic bytes second; an explicit `--from` always wins.
 | gitmodules-convert | .gitmodules ↔ JSON/CSV/TSV/Markdown/txt | Python standard library |
 | interfaces-convert | Debian /etc/network/interfaces ↔ JSON/CSV/TSV/Markdown/txt | Python standard library |
 | b4s-convert | Winamp B4S playlists ↔ JSON/CSV/TSV/Markdown/txt/M3U | xml.etree |
+| mailmap-convert | Git mailmap mappings ↔ JSON/CSV/TSV/Markdown/txt | Python standard library |
+| codeowners-convert | GitHub CODEOWNERS rules ↔ JSON/CSV/TSV/Markdown/txt | Python standard library |
+| dockerignore-convert | .dockerignore rules ↔ JSON/CSV/TSV/Markdown/txt | Python standard library |
+| netplan-convert | Netplan network definitions ↔ JSON/YAML/CSV/TSV/Markdown/txt | Python standard library |
+| caddy-convert | Caddyfile site blocks ↔ JSON/CSV/TSV/Markdown/txt | Python standard library |
+| jsonschema-convert | JSON Schema properties/definitions ↔ JSON/YAML/CSV/TSV/Markdown/txt | Python standard library |
+| wsdl-convert | WSDL operations and services → JSON/CSV/TSV/Markdown/txt (input only) | Python standard library |
+| ped-convert | PLINK PED pedigree records ↔ JSON/CSV/TSV/Markdown/txt | Python standard library |
+| bim-convert | PLINK BIM marker records ↔ JSON/CSV/TSV/Markdown/txt | Python standard library |
+| inchikey-convert | InChIKey hashes → JSON/CSV/TSV/Markdown/txt (input only) | Python standard library |
+| perft-convert | Chess perft depth/node counts ↔ JSON/CSV/TSV/Markdown/txt | Python standard library |
+| ecs-convert | Elastic Common Schema events ↔ JSON/CSV/TSV/Markdown/txt | Python standard library |
+| sysmon-convert | Windows Sysmon XML events → JSON/CSV/TSV/Markdown/txt (input only) | Python standard library |
+| sqldump-convert | SQL INSERT dumps ↔ JSON/YAML/CSV/TSV/Markdown/txt | Python standard library |
+| sfd-convert | FontForge SFD metadata and glyph metrics → JSON/CSV/TSV/Markdown/txt (input only) | Python standard library |
+| jwe-convert | Compact JWE headers and segment sizes → JSON/CSV/TSV/Markdown/txt (input only) | Python standard library |
+| sxw-convert | OpenOffice 1.x StarWriter SXW text and metadata → JSON/CSV/TSV/Markdown/txt (input only) | Python standard library |
+| geojsonl-convert | Newline-delimited GeoJSON features ↔ GeoJSON/JSON/CSV/TSV/WKT | Python standard library |
 
 - `cur/fli → png`, `wav → gsm/voc`, `mp4 → m1v/m2v`: cursor and animation images,
   legacy audio codecs and raw MPEG elementary streams.
@@ -387,6 +417,15 @@ magic bytes second; an explicit `--from` always wins.
   `audit/loki → csv`, `phpserialize/netstring ↔ json`, `m3u ↔ b4s`:
   text encodings, developer configs, API specs, citations, bioinformatics,
   bridge records, telemetry, serialized payloads and playlists.
+- `yenc/xxencode ↔ txt`, `mailmap/codeowners/dockerignore → json`,
+  `netplan/caddy ↔ json`, `jsonschema ↔ json/yaml`, `wsdl/sysmon/sfd/jwe/sxw → json`,
+  `ped/bim ↔ json`, `inchikey → json`, `perft ↔ json`, `ecs ↔ json`,
+  `sqldump ↔ json/yaml`, `geojsonl ↔ geojson/wkt`:
+  additional text encodings, Git/Docker/Caddy/Netplan configs, schemas and
+  service descriptions, PLINK genetics, InChIKey hashes, chess perft counts,
+  ECS/Sysmon events, SQL dumps, FontForge sources, JWE headers, StarWriter
+  documents and newline-delimited GeoJSON.
+
 ## Common routes
 
 - `json → csv → yaml`: structured data reflow.
@@ -549,7 +588,7 @@ magic bytes second; an explicit `--from` always wins.
 - `png → xbm`, `png → eps`: Pillow image encoders (EPS is output-only; reading
   arbitrary PostScript needs Ghostscript, so no `eps → ...` route is advertised).
 - `md → html`, `html → md`, `html → txt`.
-- `txt → base64 / hex / url` and the reverse with `--from`.
+- `txt → base64 / hex / url / uu / a85 / qp / yenc / xxencode` and the reverse with `--from`.
 
 **Text conversion boundaries.** `text-transform` does not treat every text
 format as interchangeable; unimplemented pairs are rejected instead of writing
@@ -557,7 +596,7 @@ the source bytes under a new suffix. Supported pairs are: `txt`/`log`/`md`
 interchange; `json` ↔ `yaml`, `json` ↔ `csv`/`tsv`, `json` ↔ `xml`,
 `ini` ↔ `json`, `md` ↔ `html`, `html` → `txt`/`log`, and structured data
 (`json`/`yaml`/`xml`/`csv`/`tsv`) → `txt`/`log`/`md`. Encoding targets
-(`base64`/`hex`/`url`) are terminal: decode them first with `--from`, then
+(`base64`/`hex`/`url`/`uu`/`a85`/`qp`/`yenc`/`xxencode`) are terminal: decode them first with `--from`, then
 convert the contents. A plain `txt` → `json` request has no route by design —
 wrap or parse the text explicitly instead.
 - `md → pdf`, `txt → pdf`, `docx → txt → pdf`, `epub → txt → pdf`: A4 PDF output.
@@ -700,6 +739,19 @@ by converters that do not use them.
   are structural and do not preserve comments or formatting; PHP serialize
   objects are represented as `{"__php_class__": ..., "properties": {...}}`, and
   netstring payloads are decoded as UTF-8 with replacement.
+- InChIKey, WSDL, Sysmon XML, FontForge SFD, compact JWE and OpenOffice 1.x
+  StarWriter SXW are input only and extracted as structural records: InChIKey
+  splits the 27-character hash into connectivity and stereochemistry blocks;
+  WSDL collects services, ports and operations; Sysmon keeps EventID, channel,
+  computer, time and event-data fields; SFD reports font metadata and glyph
+  metrics; JWE exposes the protected header and segment byte sizes without
+  decrypting; SXW reads `content.xml`/`meta.xml` paragraphs and title/creator
+  metadata from the zip container. SQL dump parsing handles `INSERT INTO`
+  statements with explicit column lists and ignores DDL, `CREATE TABLE` and
+  comments; GeoJSONL requires one JSON feature object per non-empty line;
+  yEnc and XXencode are text encoding wrappers whose decoded payload is UTF-8
+  with replacement, and mailmap/CODEOWNERS/dockerignore/Netplan/Caddyfile
+  round-trips are structural and drop comments or formatting.
 - Byte-level gzip routes are deliberately expensive so the router will not use
   them as a shortcut between media domains.
 - Application formats are structural conversions: iCalendar/vCard styling,

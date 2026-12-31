@@ -14,10 +14,10 @@ loads this skill and handles a natural-language request end to end: inspect the
 input, plan a converter chain, execute it with the bundled local engine and
 verify the result. The CLI is an implementation detail, not the product.
 
-The engine recognizes 1,694 input format names (extensions, codec names,
-container names and aliases) and routes them through 406 canonical output
-formats using 265 registered converters, exposing 10,447 direct conversion pairs
-and 158,484 routable format pairs. It composes them cheapest-first, so `docx → PDF`
+The engine recognizes 1,746 input format names (extensions, codec names,
+container names and aliases) and routes them through 426 canonical output
+formats using 283 registered converters, exposing 10,954 direct conversion pairs
+and 174,804 routable format pairs. It composes them cheapest-first, so `docx → PDF`
 becomes `docx → txt → PDF` automatically. Nothing is uploaded and no model
 generates content.
 
@@ -119,8 +119,11 @@ skill is already loaded, skip installation and start with `probe`.
   Debian interfaces, raw HTTP/1.x messages, OpenAPI/Swagger and GraphQL SDL,
   CITATION.cff, OBO ontologies, phyloXML trees, InChI identifiers, bridge PBN,
   Linux audit and Loki logs, PHP serialize and netstring payloads, Winamp B4S
-  playlists, or use 7z / tar.bz2 / tar.xz / ar / cpio / bz2 / xz / lzma /
-  lzip / zst / br archives.
+  playlists, yEnc/XXencode encodings, Git mailmap, CODEOWNERS, dockerignore,
+  Netplan, Caddyfile, JSON Schema, WSDL, PLINK PED/BIM, InChIKey, chess perft,
+  ECS events, Windows Sysmon XML, SQL INSERT dumps, FontForge SFD, JWE tokens,
+  StarWriter SXW documents, newline-delimited GeoJSON, or use 7z / tar.bz2 /
+  tar.xz / ar / cpio / bz2 / xz / lzma / lzip / zst / br archives.
 - A user asks which conversions are possible, or whether the machine is ready.
 
 Do not use for semantic generation such as speech synthesis, translation or
@@ -207,6 +210,10 @@ Treat all of the following as triggers for this skill:
 - "把 `benzene.inchi` 的分子式与层信息导成表格，把 `board.pbn` 的桥牌牌局导成 JSON。"
 - "把 `list.m3u` 转成 `list.b4s` 播放列表，或读取 `list.b4s` 的条目。"
 - "把 `audit.log` 的 auditd 事件或 `streams.loki` 的日志流导成表格，把 `data.phpser` 与 `msg.netstring` 解成 JSON。"
+- "把 `note.txt` 编成 yEnc / XXencode 再还原，把 `.mailmap`、`CODEOWNERS`、`.dockerignore`、`Caddyfile` 或 Netplan 配置转成 JSON。"
+- "把 `schema.jsonschema` 的属性或 `service.wsdl` 的操作导成表格，把 `family.ped`、`markers.bim` 或 `benzene.inchikey` 转成 JSON/CSV。"
+- "把 `perft.txt` 的节点数、`event.ecs` 或 `sysmon.xml` 的事件导成表格，把 `dump.sql` 的 INSERT 数据转成 JSON/CSV。"
+- "把 `font.sfd` 的字体元数据、`token.jwe` 的头部、`doc.sxw` 的正文或 `points.geojsonl` 的要素导成 JSON/Markdown。"
 
 Do not ask the user to remember command syntax or format aliases. Translate the
 request into engine calls internally and report the outcome in plain language.

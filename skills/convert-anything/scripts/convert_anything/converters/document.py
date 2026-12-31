@@ -16,6 +16,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
+from . import report as _report
 from .base import Converter, ConvertContext, register
 from ..errors import ConversionFailed
 
@@ -761,6 +762,63 @@ class MarkupDocumentConverter(Converter):
             raise ConversionFailed(f"unsupported target format: {dst}")
 
 
+def _parse_sxw(path: Path) -> dict[str, object]:
+    try:
+        with zipfile.ZipFile(path) as archive:
+            content = _xml(archive, "content.xml")
+            if content is None:
+                raise ConversionFailed("SXW archive is missing content.xml")
+            meta = _xml(archive, "meta.xml")
+    except (zipfile.BadZipFile, OSError) as exc:
+        raise ConversionFailed(f"invalid SXW archive: {exc}") from exc
+    paragraphs: list[str] = []
+    for node in content.iter():
+        if _local(node.tag) in {"p", "h"}:
+            value = "".join(node.itertext()).strip()
+            if value:
+                paragraphs.append(value)
+    metadata: dict[str, str] = {}
+    if meta is not None:
+        for node in meta.iter():
+            name = _local(node.tag)
+            if name in {"title", "creator", "description", "subject", "language"} and node.text:
+                metadata.setdefault(name, node.text.strip())
+    rows = [{"index": index, "text": text} for index, text in enumerate(paragraphs, 1)]
+    return {
+        "format": "sxw",
+        "title": metadata.get("title", ""),
+        "creator": metadata.get("creator", ""),
+        "description": metadata.get("description", ""),
+        "language": metadata.get("language", ""),
+        "paragraphs": paragraphs,
+        "rows": rows,
+    }
+
+
+class SxwConverter(Converter):
+    name = "sxw-convert"
+    sources = frozenset({"sxw"})
+    targets = frozenset({"json", "csv", "tsv", "md", "txt"})
+    cost = 3
+    note = "Extract OpenOffice 1.x StarWriter SXW text and metadata as JSON, CSV, TSV, Markdown or text (input only)"
+    pairs = frozenset(("sxw", target) for target in ("json", "csv", "tsv", "md", "txt"))
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        document = _parse_sxw(source)
+        dst = ctx.target_ext(target)
+        if dst in {"txt", "md"}:
+            title = str(document.get("title", ""))
+            paragraphs = document.get("paragraphs", [])
+            assert isinstance(paragraphs, list)
+            parts = ([title] if title else []) + [str(item) for item in paragraphs]
+            if dst == "md" and parts:
+                parts = ["# " + parts[0], "", *parts[1:]]
+            _report.write_text(target, "\n\n".join(parts) + ("\n" if parts else ""))
+        else:
+            _report.write_report(target, document, dst, keys=("rows",), title="OpenOffice StarWriter")
+
+
+register(SxwConverter())
 register(MarkupDocumentConverter())
 register(OdfChartConverter())
 register(DocumentTextConverter())

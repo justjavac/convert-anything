@@ -262,5 +262,165 @@ class GraphqlConverter(Converter):
             _report.write_report(target, document, dst, keys=("types", "enums", "unions", "schema", "directives"), title="GraphQL SDL")
 
 
-for _converter in (OpenapiConverter(), GraphqlConverter()):
+def _jsonschema_document(value: object) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        raise ConversionFailed("JSON Schema must be a mapping")
+    if "$schema" not in value and not ("type" in value and ("properties" in value or "items" in value)):
+        raise ConversionFailed("JSON Schema requires $schema or type/properties")
+    properties = value.get("properties")
+    required = set(value.get("required", [])) if isinstance(value.get("required"), list) else set()
+    rows: list[dict[str, Any]] = []
+    if isinstance(properties, dict):
+        for name, schema in properties.items():
+            schema = schema if isinstance(schema, dict) else {}
+            rows.append(
+                {
+                    "name": name,
+                    "type": schema.get("type", ""),
+                    "required": name in required,
+                    "description": schema.get("description", ""),
+                }
+            )
+    if not rows:
+        defs = value.get("$defs", value.get("definitions", {}))
+        if isinstance(defs, dict):
+            for name, schema in defs.items():
+                schema = schema if isinstance(schema, dict) else {}
+                rows.append(
+                    {
+                        "name": name,
+                        "type": schema.get("type", "definition"),
+                        "required": False,
+                        "description": schema.get("description", ""),
+                    }
+                )
+    if not rows:
+        for key, item in value.items():
+            if key != "format":
+                rows.append({"name": key, "type": type(item).__name__, "required": False, "description": ""})
+    return {
+        "format": "jsonschema",
+        "schema_uri": value.get("$schema", ""),
+        "title": value.get("title", ""),
+        "type": value.get("type", ""),
+        "properties": rows,
+        "rows": rows,
+        "schema": value,
+    }
+
+
+class JsonschemaConverter(Converter):
+    name = "jsonschema-convert"
+    sources = frozenset({"jsonschema", "json", "yaml"})
+    targets = frozenset({"jsonschema", "json", "yaml", "csv", "tsv", "md", "txt"})
+    cost = 3
+    note = "Inspect JSON Schema properties/definitions and convert to/from JSON, YAML, CSV, TSV, Markdown and text"
+    pairs = frozenset(
+        {("jsonschema", target) for target in ("json", "yaml", "csv", "tsv", "md", "txt")}
+        | {("json", "jsonschema"), ("yaml", "jsonschema")}
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        from .text import obj_to_yaml, yaml_to_obj
+
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        text = _report.read_text(source)
+        if src == "json":
+            value = _report.read_json(source, "JSON Schema JSON")
+            if isinstance(value, dict) and isinstance(value.get("schema"), dict):
+                value = value["schema"]
+        elif src == "yaml":
+            try:
+                value = yaml_to_obj(text)
+            except Exception as exc:
+                raise ConversionFailed(f"invalid JSON Schema YAML: {exc}") from exc
+        else:
+            try:
+                value = json.loads(text)
+            except json.JSONDecodeError:
+                try:
+                    value = yaml_to_obj(text)
+                except Exception as exc:
+                    raise ConversionFailed(f"invalid JSON Schema: {exc}") from exc
+        document = _jsonschema_document(value)
+        if dst == "jsonschema":
+            _report.write_text(target, _report.dump_json(document["schema"]))
+        elif dst == "yaml":
+            _report.write_text(target, obj_to_yaml(document["schema"]))
+        else:
+            _report.write_report(target, document, dst, keys=("rows",), title="JSON Schema")
+
+
+def _local_name(tag: str) -> str:
+    return tag.split("}", 1)[-1]
+
+
+def _parse_wsdl(text: str) -> dict[str, Any]:
+    import xml.etree.ElementTree as ET
+
+    try:
+        root = ET.fromstring(text)
+    except ET.ParseError as exc:
+        raise ConversionFailed(f"invalid WSDL XML: {exc}") from exc
+    if _local_name(root.tag) != "definitions":
+        raise ConversionFailed("WSDL requires a definitions root element")
+    messages: dict[str, str] = {}
+    for node in root.iter():
+        if _local_name(node.tag) == "message":
+            name = node.attrib.get("name", "")
+            part = next((child for child in node if _local_name(child.tag) == "part"), None)
+            messages[name] = part.attrib.get("element", part.attrib.get("type", "")) if part is not None else ""
+    operations: list[dict[str, Any]] = []
+    for node in root.iter():
+        if _local_name(node.tag) != "portType":
+            continue
+        port_type = node.attrib.get("name", "")
+        for operation in node:
+            if _local_name(operation.tag) != "operation":
+                continue
+            input_node = next((child for child in operation if _local_name(child.tag) == "input"), None)
+            output_node = next((child for child in operation if _local_name(child.tag) == "output"), None)
+            input_msg = input_node.attrib.get("message", "").split(":")[-1] if input_node is not None else ""
+            output_msg = output_node.attrib.get("message", "").split(":")[-1] if output_node is not None else ""
+            operations.append(
+                {
+                    "portType": port_type,
+                    "operation": operation.attrib.get("name", ""),
+                    "input": input_msg,
+                    "input_element": messages.get(input_msg, ""),
+                    "output": output_msg,
+                    "output_element": messages.get(output_msg, ""),
+                }
+            )
+    services: list[dict[str, Any]] = []
+    for node in root.iter():
+        if _local_name(node.tag) == "service":
+            services.append({"name": node.attrib.get("name", ""), "ports": [
+                {"name": port.attrib.get("name", ""), "binding": port.attrib.get("binding", "")}
+                for port in node
+                if _local_name(port.tag) == "port"
+            ]})
+    return {
+        "format": "wsdl",
+        "target_namespace": root.attrib.get("targetNamespace", ""),
+        "services": services,
+        "operations": operations,
+        "rows": operations,
+    }
+
+
+class WsdlConverter(Converter):
+    name = "wsdl-convert"
+    sources = frozenset({"wsdl"})
+    targets = frozenset({"json", "csv", "tsv", "md", "txt"})
+    cost = 3
+    note = "Extract WSDL operations and services to JSON, CSV, TSV, Markdown and text (input only)"
+    pairs = frozenset(("wsdl", target) for target in ("json", "csv", "tsv", "md", "txt"))
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        document = _parse_wsdl(_report.read_text(source))
+        _report.write_report(target, document, ctx.target_ext(target), keys=("rows",), title="WSDL operations")
+
+
+for _converter in (OpenapiConverter(), GraphqlConverter(), JsonschemaConverter(), WsdlConverter()):
     register(_converter)

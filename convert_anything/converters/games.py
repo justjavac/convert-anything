@@ -1081,5 +1081,61 @@ class PbnConverter(Converter):
             _report.write_report(target, document, dst, keys=("rows",), title="Portable Bridge Notebook")
 
 
-for _converter in (PgnConverter(), SgfConverter(), FenConverter(), EpdConverter(), UciConverter(), PbnConverter()):
+# -- Chess perft counts ---------------------------------------------------
+
+_PERFT_LINE = re.compile(r"^\s*depth\s+(\d+)\s*:\s*(\d+)\s*$", re.IGNORECASE)
+
+
+def _parse_perft(text: str) -> dict[str, Any]:
+    rows: list[dict[str, Any]] = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        match = _PERFT_LINE.match(line)
+        if match:
+            rows.append({"depth": int(match.group(1)), "nodes": int(match.group(2))})
+    if not rows:
+        raise ConversionFailed("no perft depth/count lines found")
+    rows.sort(key=lambda row: row["depth"])
+    return {
+        "format": "perft",
+        "rows": rows,
+        "total": sum(int(row["nodes"]) for row in rows),
+        "max_depth": max(int(row["depth"]) for row in rows),
+    }
+
+
+def _write_perft(document: dict[str, Any]) -> str:
+    rows = document.get("rows", [])
+    assert isinstance(rows, list)
+    lines = [
+        f"depth {row.get('depth', index)}: {row.get('nodes', 0)}"
+        for index, row in enumerate(rows, 1)
+        if isinstance(row, dict)
+    ]
+    return "\n".join(lines) + ("\n" if lines else "")
+
+
+class PerftConverter(Converter):
+    name = "perft-convert"
+    sources = frozenset({"perft", "json"})
+    targets = frozenset({"perft", "json", "csv", "tsv", "md", "txt"})
+    cost = 3
+    note = "Convert chess perft depth/node counts to/from JSON, CSV, TSV, Markdown and text"
+    pairs = frozenset(
+        {("perft", target) for target in ("json", "csv", "tsv", "md", "txt")}
+        | {("json", "perft")}
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        document = _parse_perft(_read_text(source)) if src == "perft" else _report.read_json(source, "perft JSON")
+        if dst == "perft":
+            _write_text(target, _write_perft(document))
+        else:
+            _report.write_report(target, document, dst, keys=("rows",), title="Chess perft")
+
+
+for _converter in (PgnConverter(), SgfConverter(), FenConverter(), EpdConverter(), UciConverter(), PbnConverter(), PerftConverter()):
     register(_converter)

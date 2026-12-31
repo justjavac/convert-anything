@@ -1945,6 +1945,40 @@ class InchiConverter(Converter):
         _report.write_report(target, document, ctx.target_ext(target), keys=("rows",), title="InChI")
 
 
+def _parse_inchikey(text: str) -> dict[str, object]:
+    key = text.strip()
+    if not re.fullmatch(r"[A-Z]{14}-[A-Z]{10}-[NS]", key):
+        raise ConversionFailed("invalid InChIKey: expected 14-10-1 uppercase blocks")
+    first, second, flag = key.split("-")
+    rows = [
+        {"block": "connectivity", "value": first},
+        {"block": "stereochemistry", "value": second},
+        {"block": "flag", "value": flag},
+    ]
+    return {
+        "format": "inchikey",
+        "key": key,
+        "connectivity": first,
+        "stereochemistry": second,
+        "flag": flag,
+        "rows": rows,
+    }
+
+
+class InchikeyConverter(Converter):
+    name = "inchikey-convert"
+    sources = frozenset({"inchikey"})
+    targets = frozenset({"json", "csv", "tsv", "md", "txt"})
+    cost = 3
+    note = "Parse InChIKey hashes into connectivity/stereochemistry blocks (input only)"
+    pairs = frozenset(("inchikey", target) for target in ("json", "csv", "tsv", "md", "txt"))
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        document = _parse_inchikey(_read_text(source))
+        _report.write_report(target, document, ctx.target_ext(target), keys=("rows",), title="InChIKey")
+
+
+register(InchikeyConverter())
 register(InchiConverter())
 register(GroConverter())
 register(PqrConverter())
