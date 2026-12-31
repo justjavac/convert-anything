@@ -17,6 +17,7 @@ from pathlib import Path
 from xml.sax.saxutils import escape as _xml_escape
 
 from ..errors import ConversionFailed
+from . import report as _report
 from .base import Converter, ConvertContext, register
 
 _MAX_ENTRIES = 100_000
@@ -1468,5 +1469,101 @@ class CitationConverter(Converter):
         _emit(entries, ctx.target_ext(target), target)
 
 
-for _converter in (BibConverter(), RisConverter(), CitationConverter()):
+def _parse_cff(value: object) -> dict[str, object]:
+    if not isinstance(value, dict) or not (
+        "cff-version" in value or "cff_version" in value
+    ):
+        raise ConversionFailed("CITATION.cff requires a cff-version key")
+    raw = dict(value)
+    if "cff_version" in raw and "cff-version" not in raw:
+        raw["cff-version"] = raw.pop("cff_version")
+    authors = raw.get("authors", [])
+    if not isinstance(authors, list):
+        authors = []
+    rows: list[dict[str, object]] = [
+        {"field": key, "value": item}
+        for key, item in raw.items()
+        if key != "authors"
+    ]
+    for author in authors:
+        if isinstance(author, dict):
+            rows.append(
+                {
+                    "name": author.get("name", author.get("family-names", "")),
+                    "given-names": author.get("given-names", ""),
+                    "family-names": author.get("family-names", ""),
+                    "orcid": author.get("orcid", ""),
+                    "affiliation": author.get("affiliation", ""),
+                }
+            )
+        else:
+            rows.append({"name": str(author)})
+    return {
+        "format": "cff",
+        "cff_version": str(raw.get("cff-version", "")),
+        "title": str(raw.get("title", "")),
+        "authors": authors,
+        "rows": rows,
+        "document": raw,
+    }
+
+
+def _write_cff(document: dict[str, object]) -> str:
+    from .text import obj_to_yaml
+
+    raw = document.get("document")
+    if isinstance(raw, dict) and "cff-version" in raw:
+        ordered = {"cff-version": raw["cff-version"]}
+        ordered.update({key: item for key, item in raw.items() if key != "cff-version"})
+        return obj_to_yaml(ordered)
+    raw = {
+        "cff-version": str(document.get("cff_version", "1.2.0")),
+        "message": "If you use this software, please cite it as below.",
+        "title": str(document.get("title", "")),
+        "authors": document.get("authors", []),
+    }
+    return obj_to_yaml(raw)
+
+
+class CffConverter(Converter):
+    name = "cff-convert"
+    sources = frozenset({"cff", "json", "yaml"})
+    targets = frozenset({"cff", "json", "yaml", "csv", "tsv", "md", "txt"})
+    cost = 3
+    note = "Convert CITATION.cff metadata to/from JSON, YAML, CSV, TSV, Markdown and text"
+    pairs = frozenset(
+        {("cff", target) for target in ("json", "yaml", "csv", "tsv", "md", "txt")}
+        | {("json", "cff"), ("yaml", "cff")}
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        from .text import obj_to_yaml, yaml_to_obj
+
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        text = _report.read_text(source)
+        if src == "json":
+            value = _report.read_json(source, "CITATION.cff JSON")
+        elif src == "yaml":
+            try:
+                value = yaml_to_obj(text)
+            except Exception as exc:
+                raise ConversionFailed(f"invalid CITATION.cff YAML: {exc}") from exc
+        else:
+            try:
+                value = json.loads(text)
+            except json.JSONDecodeError:
+                try:
+                    value = yaml_to_obj(text)
+                except Exception as exc:
+                    raise ConversionFailed(f"invalid CITATION.cff: {exc}") from exc
+        document = _parse_cff(value)
+        if dst == "cff":
+            _report.write_text(target, _write_cff(document))
+        elif dst == "yaml":
+            _report.write_text(target, obj_to_yaml(document["document"]))
+        else:
+            _report.write_report(target, document, dst, keys=("rows",), title="CITATION.cff")
+
+
+for _converter in (BibConverter(), RisConverter(), CitationConverter(), CffConverter()):
     register(_converter)

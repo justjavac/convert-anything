@@ -9,9 +9,9 @@
 - 用户以自然语言提出转换请求；Agent 加载 `skills/convert-anything/SKILL.md`
   后完成探测、规划、执行与验证。CLI 与 Python API 只是 skill 调用的执行层。
 - 目标：文本 / 数据、图片、音频、视频、归档格式之间尽可能互相转换。
-- 口径：**1631 种可识别输入格式名**（去重后的扩展名、编码器名、ffmpeg 容器名与别名），
-  归一化为 **386 种规范输出格式**、由 **248 个转换器**执行；直接转换 **9915 对**，
-  经多步路由可达 **142,964 / 148,610 对（96.2%）**。不要混为一谈。
+- 口径：**1694 种可识别输入格式名**（去重后的扩展名、编码器名、ffmpeg 容器名与别名），
+  归一化为 **406 种规范输出格式**、由 **265 个转换器**执行；直接转换 **10447 对**，
+  经多步路由可达 **158,484 / 164,430 对（96.4%）**。不要混为一谈。
 - 方法：小转换器 + 代价图路由。没有单一"万能编码器"，而是把每个可实现的
   单向能力注册为 `Converter`，由路由器串联多步链条。
 - 边界：不联网、不上传文件、不嵌入模型；能力来自本机 Python、Pillow 与 ffmpeg。
@@ -32,13 +32,13 @@ convert_anything/
   cli.py               # argparse CLI（UTF-8 stdio）
   core.py              # 路由、转换、probe、doctor、batch
   formats.py           # 格式别名合并、分组、魔数嗅探
-  alias_data.py        # 1544 个输入别名 token（共 1550 个可识别输入名）
+  alias_data.py        # 1688 个输入别名 token（共 1694 个可识别输入名）
   deps.py              # 可选依赖发现（跨平台二进制解析）与安装提示
   fonts.py             # 跨平台字体发现与 CJK 判定
   pdfwrite.py          # 最小 PDF 写入器（可选文本页 + Flate 图像页）
   converters/
     base.py            # Converter 协议、注册表、ConvertContext
-    text.py            # 标准库文本/结构化数据转换
+    text.py            # 标准库文本/结构化数据转换与 uu/ASCII85/quoted-printable 编码
     image.py           # Pillow 光栅图像转换（含 CUR/FLI 输入；能力按 Pillow 构建动态探测）
     ffmpeg_media.py    # 音频（含 GSM/Voc）、视频（含 m1v/m2v 原生码流）、抽帧、波形
     archive.py         # zip/tar 系列、ar/cpio、7z、gz、bz2、xz、lzma、lzip、Unix compress (.Z)、Debian .deb、JAR/APK/Wheel 包信息
@@ -47,24 +47,26 @@ convert_anything/
     special.py         # 文本→图片/PDF、图片→ASCII、SVG、OCR
     scenario.py        # plist/properties/sqlite/eml/mbox/ics/vcf 等应用数据
     geoweb.py          # KML/GeoJSON/WKT/OSM、RSS/Atom/sitemap/OPML、HAR/JUnit/DOT/dotenv、TCX/NMEA/IGC
-    bio.py             # FASTA/FASTQ/BED/GFF/GTF/GenBank、PDB、SAM、Newick、Clustal、Stockholm、PAF/GFA/EMBL
+    bio.py             # FASTA/FASTQ/BED/GFF/GTF/GenBank、PDB、SAM、Newick、Clustal、Stockholm、PAF/GFA/EMBL、OBO、phyloXML
     finance.py         # QIF/OFX/MT940/Ledger/CAMT/Beancount 交易与账单、FIX 协议消息
     markup.py          # RST/Org/AsciiDoc/MediaWiki/LaTeX/BBCode/Textile/Creole、Mermaid↔DOT、roff man、POD
     ops.py             # syslog、访问日志、hosts
     mlformats.py       # ARFF、LIBSVM、NPZ 归档
     mesh3d.py          # OBJ/STL/PLY/OFF、3MF、glTF 2.0、COLLADA、AMF 网格与 G-code 刀路
     vcs.py             # unified diff 补丁
-    citation.py        # BibTeX、RIS、CSL JSON、MEDLINE/NBIB、EndNote、MODS 文献格式
-    serialization.py   # CBOR、MessagePack、BSON、JSONC、JSON5、Hjson、UBJSON、KDL、RON、pbtxt、N-Quads、Turtle 编解码
+    citation.py        # BibTeX、RIS、CSL JSON、MEDLINE/NBIB、EndNote、MODS、CITATION.cff 文献格式
+    serialization.py   # CBOR、MessagePack、BSON、JSONC、JSON5、Hjson、UBJSON、KDL、RON、PHP serialize、netstring、pbtxt、N-Quads、Turtle 编解码
     sysconf.py         # crontab、fstab、LDIF、.desktop、systemd、SSH 配置、DNS 区域、Windows 注册表
-    devconfig.py       # HCL、nginx、Apache httpd、HAProxy、dnsmasq、gitconfig、Makefile、Debian control、netrc、resolv.conf、sysctl、logrotate
+    devconfig.py       # HCL、nginx、Apache httpd、HAProxy、dnsmasq、gitconfig、Makefile、Debian control、netrc、resolv.conf、sysctl、logrotate、EditorConfig、gitattributes、gitmodules、Debian interfaces
+    api.py             # OpenAPI/Swagger 与 GraphQL SDL 接口规范
+    report.py          # 转换器共用的 JSON/CSV/TSV/Markdown/txt 报告输出 helper
     office.py          # Word/Excel/PowerPoint 97-2003 二进制、扁平 ODF、WordprocessingML、SpreadsheetML、XPS、OFD、SYLK、DIF、DBF、Gnumeric、Visio、draw.io、Outlook MSG
-    telemetry.py       # Prometheus、StatsD、Graphite、logfmt、LTSV、CEF、InfluxDB、PCAP/PCAPNG
-    chemistry.py       # MDL MOL/SDF V2000、XYZ、Tripos MOL2、AutoDock PDBQT、GROMACS/PQR 分子结构
-    games.py           # 国际象棋 PGN/FEN/EPD/UCI 棋步、围棋 SGF 棋谱
-    webarchive.py      # MHTML、WARC 网页归档
+    telemetry.py       # Prometheus、StatsD、Graphite、logfmt、LTSV、CEF、InfluxDB、PCAP/PCAPNG、Linux audit、Loki
+    chemistry.py       # MDL MOL/SDF V2000、XYZ、Tripos MOL2、AutoDock PDBQT、GROMACS/PQR、InChI 分子结构
+    games.py           # 国际象棋 PGN/FEN/EPD/UCI 棋步、围棋 SGF 棋谱、桥牌 PBN
+    webarchive.py      # MHTML、WARC、ARC 网页归档与原始 HTTP/1.x 消息
     crypto.py          # PEM、DER 证书与密钥容器
-    playlist.py        # M3U、PLS、XSPF、ASX、WPL、SMIL 播放列表与 CUE 光盘镜像表
+    playlist.py        # M3U、PLS、XSPF、ASX、WPL、SMIL、B4S 播放列表与 CUE 光盘镜像表
     ebook.py           # MOBI/AZW3 电子书、Apple Mail EMLX、AbiWord ABW 文本抽取
     font.py            # TTF/OTF 与 WOFF 重新打包、TTC 集合提取、BDF 点阵字体、AFM 字体度量、字体元数据读取
 skills/convert-anything/  # agent skill（见该目录的 SKILL.md）

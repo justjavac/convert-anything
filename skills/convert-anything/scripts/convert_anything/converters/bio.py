@@ -15,6 +15,7 @@ import re
 from pathlib import Path
 
 from ..errors import ConversionFailed
+from . import report as _report
 from .base import Converter, ConvertContext, register
 
 _MAX_RECORDS = 200_000
@@ -3127,6 +3128,214 @@ class BedpeConverter(Converter):
             _emit(rows, dst, target)
 
 
+# -- OBO ontologies -------------------------------------------------------
+
+def _parse_obo(text: str) -> dict[str, object]:
+    header: dict[str, str] = {}
+    stanzas: list[dict[str, object]] = []
+    current: dict[str, object] | None = None
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("!"):
+            continue
+        if line.startswith("[") and line.endswith("]"):
+            current = {"type": line[1:-1], "fields": {}}
+            stanzas.append(current)
+            continue
+        if ":" not in line:
+            continue
+        key, value = (part.strip() for part in line.split(":", 1))
+        if current is None:
+            header[key] = value
+        else:
+            fields = current["fields"]
+            assert isinstance(fields, dict)
+            fields.setdefault(key, []).append(value)
+    rows: list[dict[str, object]] = [
+        {"field": key, "value": value} for key, value in header.items()
+    ]
+    for stanza in stanzas:
+        fields = stanza.get("fields", {})
+        assert isinstance(fields, dict)
+        row: dict[str, object] = {"type": stanza.get("type", "")}
+        for key, values in fields.items():
+            assert isinstance(values, list)
+            row[key] = "; ".join(values)
+        rows.append(row)
+    return {
+        "format": "obo",
+        "header": header,
+        "stanzas": stanzas,
+        "rows": rows,
+        "document": {"header": header, "stanzas": stanzas},
+    }
+
+
+def _write_obo(document: dict[str, object]) -> str:
+    raw = document.get("document")
+    if not isinstance(raw, dict):
+        raw = {"header": document.get("header", {}), "stanzas": document.get("stanzas", [])}
+    header = raw.get("header", {})
+    lines: list[str] = []
+    if isinstance(header, dict):
+        for key, value in header.items():
+            lines.append(f"{key}: {_report.stringify(value)}")
+    stanzas = raw.get("stanzas", [])
+    assert isinstance(stanzas, list)
+    for stanza in stanzas:
+        if not isinstance(stanza, dict):
+            continue
+        lines.append("")
+        lines.append(f"[{_report.stringify(stanza.get('type', 'Term'))}]")
+        fields = stanza.get("fields", {})
+        if isinstance(fields, dict):
+            for key, values in fields.items():
+                values = values if isinstance(values, list) else [values]
+                for value in values:
+                    lines.append(f"{key}: {_report.stringify(value)}")
+    return "\n".join(lines).rstrip() + "\n"
+
+
+class OboConverter(Converter):
+    name = "obo-convert"
+    sources = frozenset({"obo", "json"})
+    targets = frozenset({"obo", "json", "csv", "tsv", "md", "txt"})
+    cost = 3
+    note = "Convert OBO ontology stanzas to/from JSON, CSV, TSV, Markdown and text"
+    pairs = frozenset(
+        {("obo", target) for target in ("json", "csv", "tsv", "md", "txt")}
+        | {("json", "obo")}
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        document = _parse_obo(_read_text(source)) if src == "obo" else _report.read_json(source, "OBO JSON")
+        if dst == "obo":
+            _write_text(target, _write_obo(document))
+        else:
+            _report.write_report(target, document, dst, keys=("rows",), title="OBO ontology")
+
+
+# -- phyloXML -------------------------------------------------------------
+
+def _local_name(tag: str) -> str:
+    return tag.split("}", 1)[-1]
+
+
+def _xml_child_text(node: "ET.Element", name: str) -> str:
+    for child in node:
+        if _local_name(child.tag) == name:
+            return "".join(child.itertext()).strip()
+    return ""
+
+
+def _parse_phyloxml(text: str) -> dict[str, object]:
+    import xml.etree.ElementTree as ET
+
+    try:
+        root = ET.fromstring(text)
+    except ET.ParseError as exc:
+        raise ConversionFailed(f"invalid phyloXML: {exc}") from exc
+    clades: list[dict[str, object]] = []
+
+    def walk(node: "ET.Element", parent: str, depth: int) -> None:
+        name = _xml_child_text(node, "name")
+        clades.append(
+            {
+                "parent": parent,
+                "depth": depth,
+                "name": name,
+                "branch_length": node.attrib.get("branch_length", ""),
+                "confidence": _xml_child_text(node, "confidence"),
+                "taxonomy": _xml_child_text(node, "taxonomy"),
+                "description": _xml_child_text(node, "description"),
+            }
+        )
+        for child in node:
+            if _local_name(child.tag) == "clade":
+                walk(child, name, depth + 1)
+
+    phylogenies = [
+        node for node in root.iter() if _local_name(node.tag) == "phylogeny"
+    ] or [root]
+    for phylogeny in phylogenies:
+        for child in phylogeny:
+            if _local_name(child.tag) == "clade":
+                walk(child, "", 0)
+    return {
+        "format": "phyloxml",
+        "clades": clades,
+        "rows": clades,
+    }
+
+
+def _write_phyloxml(document: dict[str, object]) -> str:
+    from xml.sax.saxutils import escape as xml_escape
+
+    rows = document.get("rows")
+    if not isinstance(rows, list):
+        rows = document.get("clades", [])
+    assert isinstance(rows, list)
+    children: dict[str, list[dict[str, object]]] = {}
+    roots: list[dict[str, object]] = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        parent = str(row.get("parent", ""))
+        name = str(row.get("name", ""))
+        if parent:
+            children.setdefault(parent, []).append(row)
+        else:
+            roots.append(row)
+    lines = ['<phyloxml>', '  <phylogeny rooted="true">']
+
+    def emit(row: dict[str, object], indent: str, seen: set[str]) -> None:
+        name = str(row.get("name", ""))
+        if name in seen:
+            return
+        seen.add(name)
+        branch = str(row.get("branch_length", ""))
+        attrs = f' branch_length="{xml_escape(branch)}"' if branch else ""
+        lines.append(f"{indent}<clade{attrs}>")
+        if name:
+            lines.append(f"{indent}  <name>{xml_escape(name)}</name>")
+        confidence = str(row.get("confidence", ""))
+        if confidence:
+            lines.append(f"{indent}  <confidence>{xml_escape(confidence)}</confidence>")
+        for child in children.get(name, []):
+            emit(child, indent + "  ", seen)
+        lines.append(f"{indent}</clade>")
+
+    seen: set[str] = set()
+    for row in roots:
+        emit(row, "    ", seen)
+    for row in rows:
+        if isinstance(row, dict) and str(row.get("name", "")) not in seen:
+            emit(row, "    ", seen)
+    lines.extend(["  </phylogeny>", "</phyloxml>"])
+    return "\n".join(lines) + "\n"
+
+
+class PhyloxmlConverter(Converter):
+    name = "phyloxml-convert"
+    sources = frozenset({"phyloxml", "json"})
+    targets = frozenset({"phyloxml", "json", "csv", "tsv", "md", "txt"})
+    cost = 3
+    note = "Convert phyloXML phylogenies to/from JSON, CSV, TSV, Markdown and text"
+    pairs = frozenset(
+        {("phyloxml", target) for target in ("json", "csv", "tsv", "md", "txt")}
+        | {("json", "phyloxml")}
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        document = _parse_phyloxml(_read_text(source)) if src == "phyloxml" else _report.read_json(source, "phyloXML JSON")
+        if dst == "phyloxml":
+            _write_text(target, _write_phyloxml(document))
+        else:
+            _report.write_report(target, document, dst, keys=("rows",), title="phyloXML clades")
+
+
 for _converter in (
     FastaConverter(),
     FastqConverter(),
@@ -3150,5 +3359,7 @@ for _converter in (
     MafConverter(),
     Gff3Converter(),
     BedpeConverter(),
+    OboConverter(),
+    PhyloxmlConverter(),
 ):
     register(_converter)

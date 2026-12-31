@@ -16,6 +16,7 @@ from typing import Any
 from xml.sax.saxutils import escape as _xml_escape, quoteattr as _xml_quoteattr
 
 from ..errors import ConversionFailed
+from . import report as _report
 from .base import Converter, ConvertContext, register
 
 _MAX_ENTRIES = 200_000
@@ -997,8 +998,94 @@ class SmilConverter(Converter):
             _write_text(target, _delimited(entries, "\t" if dst == "tsv" else ","))
 
 
+# -- Winamp B4S ----------------------------------------------------------
+
+def _local_name(tag: str) -> str:
+    return tag.split("}", 1)[-1]
+
+
+def _parse_b4s(text: str) -> list[dict[str, object]]:
+    try:
+        root = ET.fromstring(text)
+    except ET.ParseError as exc:
+        raise ConversionFailed(f"invalid B4S XML: {exc}") from exc
+    if _local_name(root.tag).lower() != "winampxml":
+        raise ConversionFailed("B4S playlist requires a WinampXML root")
+    entries: list[dict[str, object]] = []
+    for node in root.iter():
+        if _local_name(node.tag).lower() != "entry":
+            continue
+        attrs = {key.lower(): value for key, value in node.attrib.items()}
+        path = attrs.get("playstring", "")
+        if not path:
+            continue
+        entry: dict[str, object] = {"path": path}
+        title = attrs.get("name") or attrs.get("title")
+        if title:
+            entry["title"] = title
+        length = attrs.get("length")
+        if length and length.isdigit():
+            entry["duration"] = int(length)
+        entries.append(entry)
+    if not entries:
+        raise ConversionFailed("B4S playlist has no entries")
+    return entries
+
+
+def _write_b4s(entries: list[dict[str, object]]) -> str:
+    lines = [
+        "<WinampXML>",
+        f'  <playlist num_entries="{len(entries)}" label="Playlist">',
+    ]
+    for entry in entries:
+        path = _stringify(entry.get("path", ""))
+        if not path:
+            continue
+        attrs = [f'Playstring={_xml_quoteattr(path)}']
+        title = _stringify(entry.get("title", ""))
+        if title:
+            attrs.append(f'Name={_xml_quoteattr(title)}')
+        duration = entry.get("duration")
+        if duration is not None:
+            attrs.append(f'Length={_xml_quoteattr(_number(duration))}')
+        lines.append("    <entry " + " ".join(attrs) + " />")
+    lines.extend(["  </playlist>", "</WinampXML>"])
+    return "\n".join(lines) + "\n"
+
+
+class B4sConverter(Converter):
+    name = "b4s-convert"
+    sources = frozenset({"b4s", "json", "csv", "tsv", "m3u"})
+    targets = frozenset({"b4s", "json", "csv", "tsv", "md", "txt", "m3u"})
+    cost = 3
+    note = "Convert Winamp B4S playlists to/from JSON, CSV, TSV, Markdown, text and M3U"
+    pairs = frozenset(
+        (source, target)
+        for source in ("b4s", "json", "csv", "tsv", "m3u")
+        for target in ("b4s", "json", "csv", "tsv", "md", "txt", "m3u")
+        if source != target
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "b4s":
+            entries = _parse_b4s(_read_text(source))
+        elif src == "json":
+            entries = _entries_from_value(_report.read_json(source, "B4S JSON"))
+        elif src == "m3u":
+            entries = _parse_m3u(_read_text(source))
+        else:
+            entries = _entries_from_value(_from_delimited(_read_text(source), "\t" if src == "tsv" else ","))
+        if dst == "b4s":
+            _write_text(target, _write_b4s(entries))
+        elif dst == "m3u":
+            _write_text(target, _write_m3u(entries))
+        else:
+            _report.write_report(target, entries, dst, title="Winamp B4S playlist")
+
+
 for _converter in (
     M3uConverter(), PlsConverter(), XspfConverter(), CueConverter(),
-    AsxConverter(), WplConverter(), SmilConverter(),
+    AsxConverter(), WplConverter(), SmilConverter(), B4sConverter(),
 ):
     register(_converter)

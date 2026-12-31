@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from ..errors import ConversionFailed
+from . import report as _report
 from .base import Converter, ConvertContext, register
 from .text import html_to_text
 
@@ -423,5 +424,91 @@ class ArcConverter(Converter):
             raise ConversionFailed(f"unsupported target format: {dst}")
 
 
-for _converter in (MhtmlConverter(), WarcConverter(), ArcConverter()):
+# -- Raw HTTP/1.x messages ------------------------------------------------
+
+def _parse_http(text: str) -> dict[str, Any]:
+    normalized = text.replace("\r\n", "\n").replace("\r", "")
+    head, body = normalized.split("\n\n", 1) if "\n\n" in normalized else (normalized, "")
+    lines = head.strip("\n").split("\n")
+    if not lines or not lines[0].strip():
+        raise ConversionFailed("empty HTTP start line")
+    start = lines[0].strip()
+    headers: dict[str, str] = {}
+    for line in lines[1:]:
+        if ":" in line:
+            key, value = line.split(":", 1)
+            headers[key.strip()] = value.strip()
+    parts = start.split()
+    if start.startswith("HTTP/"):
+        if len(parts) < 2 or not parts[1].isdigit():
+            raise ConversionFailed(f"invalid HTTP status line: {start}")
+        document: dict[str, Any] = {
+            "kind": "response",
+            "version": parts[0],
+            "status": int(parts[1]),
+            "reason": " ".join(parts[2:]),
+        }
+    else:
+        if len(parts) < 3:
+            raise ConversionFailed(f"invalid HTTP request line: {start}")
+        document = {
+            "kind": "request",
+            "method": parts[0],
+            "target": parts[1],
+            "version": parts[2],
+        }
+    document["headers"] = headers
+    document["body"] = body
+    return {"format": "http", **document}
+
+
+def _write_http(document: dict[str, Any]) -> bytes:
+    if document.get("kind") == "response":
+        start = " ".join(
+            str(part)
+            for part in (
+                document.get("version", "HTTP/1.1"),
+                document.get("status", 200),
+                document.get("reason", "OK"),
+            )
+            if part != ""
+        )
+    else:
+        start = " ".join(
+            str(document.get(key, ""))
+            for key in ("method", "target", "version")
+        )
+    headers = document.get("headers", {})
+    if not isinstance(headers, dict):
+        raise ConversionFailed("invalid HTTP headers")
+    lines = [start] + [f"{key}: {value}" for key, value in headers.items()] + ["", str(document.get("body", ""))]
+    return ("\r\n".join(lines)).encode("utf-8")
+
+
+class HttpMessageConverter(Converter):
+    name = "http-message"
+    sources = frozenset({"http", "json"})
+    targets = frozenset({"http", "json", "csv", "tsv", "md", "txt"})
+    cost = 3
+    note = "Parse raw HTTP/1.x requests and responses to JSON, CSV, TSV, Markdown and text"
+    pairs = frozenset(
+        {("http", target) for target in ("json", "csv", "tsv", "md", "txt")}
+        | {("json", "http")}
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "http":
+            document = _parse_http(_read_text(source))
+        elif src == "json":
+            document = _report.read_json(source, "HTTP JSON")
+        else:
+            raise ConversionFailed(f"unsupported source format: {src}")
+        if dst == "http":
+            target.write_bytes(_write_http(document))
+        else:
+            _report.write_report(target, document, dst, title="HTTP message")
+
+
+for _converter in (MhtmlConverter(), WarcConverter(), ArcConverter(), HttpMessageConverter()):
     register(_converter)

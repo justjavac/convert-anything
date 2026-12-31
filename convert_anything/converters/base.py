@@ -173,7 +173,7 @@ def ensure_loaded() -> None:
     if _MODULES_LOADED:
         return
     from . import (  # noqa: F401
-        archive, bio, chemistry, citation, crypto, devconfig, document,
+        api, archive, bio, chemistry, citation, crypto, devconfig, document,
         ebook, ffmpeg_media, finance, font, games, geoweb, image, markup,
         mesh3d, mlformats, office, ops, playlist, scenario, serialization,
         software, special, subtitle, sysconf, telemetry, text, vcs, webarchive,
