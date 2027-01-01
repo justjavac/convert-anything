@@ -70,10 +70,12 @@ skill is already loaded, skip installation and start with `probe`.
   convert HEIC/AVIF/JPEG 2000 photos.
 - A user asks to extract text from PDF, DOCX/XLSX/PPTX (including macro-enabled
   and template variants), ODF (ODT/ODS/ODP), EPUB, RTF, Jupyter notebooks or
-  FB2, convert SRT ↔ WebVTT / ASS / SSA / SBV / LRC / TTML / SubViewer / SAMI
-  subtitles, export SQLite tables, iCalendar events, vCard contacts, GPX
-  tracks, emails and mbox mailboxes to JSON/CSV, convert plist and Java
-  properties, normalize KML/GeoJSON/WKT map geometry, extract RSS/Atom feeds,
+  FB2,   convert SRT ↔ WebVTT / ASS / SSA / SBV / LRC / TTML / SubViewer / SAMI
+  subtitles (WebVTT timestamps allow zero hours to be omitted independently
+  on either side of the arrow), export SQLite tables, iCalendar events,
+  vCard contacts, GPX tracks, emails and mbox mailboxes to JSON/CSV, convert
+  plist and Java properties, normalize KML/GeoJSON/WKT map geometry, extract
+  RSS/Atom feeds,
   sitemaps, HAR traces or JUnit reports, and convert Graphviz DOT or `.env`
   configuration, Mermaid diagrams, reStructuredText/Org-mode, FASTA/FASTQ
   sequences, BED/GFF/GenBank annotations and QIF/OFX transactions, parse

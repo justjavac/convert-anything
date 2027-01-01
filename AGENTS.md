@@ -45,7 +45,7 @@ convert_anything/
     document.py        # PDF/DOCX/XLSX/PPTX（含宏模板与放映变体）/ODF（含模板与图形）/EPUB/RTF/ipynb/FB2/StarWriter SXW/JATS 文章 XML 文本抽取、表格导出、PDF 渲染
     edi.py             # EDI X12、UN/EDIFACT、HL7 v2 与 XBRL/iXBRL 结构化报文
     binmeta.py         # PE/COFF、ELF、Mach-O、Java class、WASM、Windows ShellLink、DICOM、SWF、JPEG XL、GIMP XCF、Stata DTA、DMG 与 CAB 二进制容器元数据
-    subtitle.py        # SRT/VTT/ASS/SSA/SBV/LRC/USF/MPL2/MicroDVD/SCC(CEA-608) 互转
+    subtitle.py        # SRT/VTT/ASS/SSA/SBV/LRC/USF/MPL2/MicroDVD/SCC(CEA-608) 互转（WebVTT 允许箭头两侧独立省略零小时）
     special.py         # 文本→图片/PDF、图片→ASCII、SVG、OCR
     scenario.py        # plist/properties/sqlite/eml/mbox/ics/vcf、CycloneDX SBOM、TaskPaper、.webloc 与 .url 快捷方式等应用数据
     geoweb.py          # KML/GeoJSON/GeoJSONL/WKT/OSM、RSS/Atom/sitemap/OPML、HAR/JUnit/DOT/dotenv、TCX/NMEA/IGC、OGC GeoPackage、TopoJSON

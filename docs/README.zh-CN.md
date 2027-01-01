@@ -220,7 +220,7 @@ register(MyConverter())
 python -m unittest discover -s tests -v
 ```
 
-303 个端到端用例覆盖文本/数据互转、Markdown/HTML、文本渲染、图像转换与现代图片格式
+304 个端到端用例覆盖文本/数据互转、Markdown/HTML、文本渲染、图像转换与现代图片格式
 （AVIF、JPEG 2000、QOI、PCX、SGI、DDS、ICNS、HEIC）、音频/视频转换（依赖 ffmpeg 时）、
 文档与 PDF 文本抽取、工作表导出 CSV、PDF 页面渲染、文本转 PDF（拉丁文本可选中、中日韩栅格化）、
 字幕互转、归档与单文件压缩往返（含 7z、bz2、xz）、SVG 栅格化、路由守卫、自定义转换器、

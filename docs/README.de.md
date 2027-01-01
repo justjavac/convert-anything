@@ -223,7 +223,7 @@ an der Laufzeit die eingebettete Kopie synchronisieren. Siehe [AGENTS.md](../AGE
 python -m unittest discover -s tests -v
 ```
 
-303 End-to-End-Tests decken Text/Daten, Markdown/HTML, Textrendering, Bilder und
+304 End-to-End-Tests decken Text/Daten, Markdown/HTML, Textrendering, Bilder und
 ASCII, moderne Bildformate (AVIF, JPEG 2000, QOI, PCX, SGI, DDS, ICNS, HEIC), Audio/Video
 (mit ffmpeg), Dokument- und PDF-Textextraktion, Arbeitsblatt-Export nach CSV, PDF-Seiten-
 rendering, Text → PDF (lateinischer Text selektierbar, CJK rasterisiert), Untertitel-

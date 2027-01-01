@@ -224,7 +224,7 @@ runtime sincronizza la copia inclusa. Vedi [AGENTS.md](../AGENTS.md).
 python -m unittest discover -s tests -v
 ```
 
-303 test end-to-end coprono testo/dati, Markdown/HTML, rendering del testo, immagini
+304 test end-to-end coprono testo/dati, Markdown/HTML, rendering del testo, immagini
 e ASCII, formati immagine moderni (AVIF, JPEG 2000, QOI, PCX, SGI, DDS, ICNS, HEIC),
 audio/video (se ffmpeg è disponibile), estrazione di testo da documenti e PDF, esportazione
 dei fogli in CSV, rendering delle pagine PDF, testo → PDF (latino selezionabile, CJK

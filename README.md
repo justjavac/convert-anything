@@ -230,7 +230,7 @@ code, sync the bundled copy. See [AGENTS.md](AGENTS.md) for conventions.
 python -m unittest discover -s tests -v
 ```
 
-303 end-to-end tests cover text/data conversion, Markdown/HTML, text
+304 end-to-end tests cover text/data conversion, Markdown/HTML, text
 rendering, image conversion and ASCII output, modern image formats (AVIF, JPEG
 2000, QOI, PCX, SGI, DDS, ICNS, HEIC), audio/video conversion (when ffmpeg is
 available), document/PDF text extraction, worksheet → CSV export, PDF page

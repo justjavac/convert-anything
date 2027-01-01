@@ -771,6 +771,9 @@ wrap or parse the text explicitly instead.
   `ipynb → md`, `fb2 → txt`: text/table extraction.
 - `xlsx → csv`, `ods → csv`: worksheet export, `-o sheet=NAME` or a 1-based index.
 - `srt → vtt → srt`: subtitle round-trip without timing loss.
+- `vtt → srt`: WebVTT allows zero hours to be omitted independently on either
+  side of `-->` (e.g. `59:59.500 --> 01:00:01.000`); cues crossing the
+  one-hour mark are preserved and normalized to `hh:mm:ss,mmm` in SRT.
 - `srt ↔ ass ↔ ssa ↔ sbv ↔ lrc`: subtitle format conversion; LRC has no end
   time, so timed outputs use the next cue start or a 3-second fallback.
 - `mpl2 ↔ srt/vtt`, `scc ↔ srt/vtt`: MPL2 and CEA-608 (Scenarist SCC)

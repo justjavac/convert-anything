@@ -224,7 +224,7 @@ modification du runtime, synchronisez la copie embarquée. Voir [AGENTS.md](../A
 python -m unittest discover -s tests -v
 ```
 
-303 tests de bout en bout couvrent la conversion texte/données, Markdown/HTML,
+304 tests de bout en bout couvrent la conversion texte/données, Markdown/HTML,
 le rendu de texte, l'image et l'ASCII, les formats d'image modernes (AVIF, JPEG 2000, QOI,
 PCX, SGI, DDS, ICNS, HEIC), l'audio/vidéo (si ffmpeg est présent), l'extraction de texte de
 documents et PDF, l'export de feuilles en CSV, le rendu de pages PDF, texte → PDF (latin

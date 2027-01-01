@@ -220,7 +220,7 @@ register(MyConverter())
 python -m unittest discover -s tests -v
 ```
 
-303 の End-to-End テストがテキスト／データ相互変換、Markdown/HTML、テキスト描画、
+304 の End-to-End テストがテキスト／データ相互変換、Markdown/HTML、テキスト描画、
 画像変換と ASCII 化、現代的な画像形式（AVIF、JPEG 2000、QOI、PCX、SGI、DDS、ICNS、HEIC）、
 音声／動画変換（ffmpeg がある場合）、ドキュメントと PDF のテキスト抽出、ワークシートの CSV 書き出し、
 PDF ページ描画、テキスト → PDF（ラテン文字は選択可能、CJK はラスタライズ）、字幕の相互変換、
