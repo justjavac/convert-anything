@@ -818,7 +818,110 @@ class SxwConverter(Converter):
             _report.write_report(target, document, dst, keys=("rows",), title="OpenOffice StarWriter")
 
 
+def _jats_local(tag: str) -> str:
+    return tag.rsplit("}", 1)[-1].lower()
+
+
+def _jats_text(element: ET.Element | None) -> str:
+    return " ".join("".join(element.itertext()).split()) if element is not None else ""
+
+
+def _jats_first(element: ET.Element | None, name: str) -> ET.Element | None:
+    if element is None:
+        return None
+    for child in element.iter():
+        if _jats_local(child.tag) == name:
+            return child
+    return None
+
+
+def _parse_jats(text: str) -> dict[str, Any]:
+    try:
+        root = ET.fromstring(text)
+    except ET.ParseError as exc:
+        raise ConversionFailed(f"invalid JATS XML: {exc}") from exc
+    if _jats_local(root.tag) != "article":
+        raise ConversionFailed("JATS document root must be <article>")
+    front = _jats_first(root, "front")
+    meta = _jats_first(front, "article-meta")
+    title = _jats_text(_jats_first(meta, "article-title"))
+    abstract = _jats_text(_jats_first(meta, "abstract"))
+    ids = [
+        {"type": node.attrib.get("pub-id-type", ""), "value": _jats_text(node)}
+        for node in meta.iter() if _jats_local(node.tag) == "article-id"
+    ] if meta is not None else []
+    authors: list[str] = []
+    if meta is not None:
+        for contrib in meta.iter():
+            if _jats_local(contrib.tag) != "contrib":
+                continue
+            collab = _jats_first(contrib, "collab")
+            if collab is not None:
+                authors.append(_jats_text(collab))
+                continue
+            surname = _jats_first(contrib, "surname")
+            given = _jats_first(contrib, "given-names")
+            name = " ".join(part for part in (_jats_text(given), _jats_text(surname)) if part)
+            if name:
+                authors.append(name)
+    pub_date = _jats_first(meta, "pub-date")
+    date_parts = [
+        _jats_text(_jats_first(pub_date, field))
+        for field in ("year", "month", "day")
+    ] if pub_date is not None else []
+    published = "-".join(part for part in date_parts if part)
+    metadata = {
+        "title": title, "abstract": abstract, "authors": authors,
+        "published": published, "volume": _jats_text(_jats_first(meta, "volume")),
+        "issue": _jats_text(_jats_first(meta, "issue")),
+        "fpage": _jats_text(_jats_first(meta, "fpage")),
+        "lpage": _jats_text(_jats_first(meta, "lpage")),
+        "ids": ids,
+    }
+    sections: list[dict[str, Any]] = []
+    body = _jats_first(root, "body")
+    if body is not None:
+        for node in body.iter():
+            tag = _jats_local(node.tag)
+            if tag == "sec":
+                sections.append({"index": len(sections) + 1, "title": _jats_text(_jats_first(node, "title")), "paragraphs": [
+                    _jats_text(child) for child in node.iter() if _jats_local(child.tag) == "p"
+                ]})
+    references: list[dict[str, Any]] = []
+    back = _jats_first(root, "back")
+    if back is not None:
+        for ref in back.iter():
+            if _jats_local(ref.tag) != "ref":
+                continue
+            references.append({
+                "id": ref.attrib.get("id", ""),
+                "title": _jats_text(_jats_first(ref, "article-title")) or _jats_text(_jats_first(ref, "source")),
+                "source": _jats_text(_jats_first(ref, "source")),
+                "year": _jats_text(_jats_first(ref, "year")),
+            })
+    rows = [{"kind": "metadata", "name": key, "value": value} for key, value in metadata.items() if key not in {"ids", "authors"}]
+    rows += [{"kind": "author", "name": author, "value": ""} for author in authors]
+    rows += [{"kind": "identifier", "name": item["type"], "value": item["value"]} for item in ids]
+    rows += [{"kind": "section", "name": section["title"], "value": " ".join(section["paragraphs"])} for section in sections]
+    rows += [{"kind": "reference", "name": ref["title"], "value": f"{ref['source']} {ref['year']}".strip()} for ref in references]
+    return {"format": "jats", "metadata": metadata, "sections": sections, "references": references, "rows": rows}
+
+
+class JatsConverter(Converter):
+    name = "jats-convert"
+    sources = frozenset({"jats"})
+    targets = frozenset({"json", "csv", "tsv", "md", "txt"})
+    cost = 3
+    note = "Extract JATS/NLM article metadata, sections and references as JSON, CSV, TSV, Markdown or text (input only)"
+    pairs = frozenset(("jats", target) for target in ("json", "csv", "tsv", "md", "txt"))
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        document = _parse_jats(_report.read_text(source))
+        _report.write_report(target, document, ctx.target_ext(target), title="JATS Article")
+
+
 register(SxwConverter())
+register(JatsConverter())
 register(MarkupDocumentConverter())
 register(OdfChartConverter())
 register(DocumentTextConverter())

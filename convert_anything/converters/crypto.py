@@ -723,8 +723,254 @@ class JweConverter(Converter):
         _report.write_report(target, document, ctx.target_ext(target), keys=("rows",), title="JSON Web Encryption")
 
 
+# -- PKCS#10 Certificate Signing Request -----------------------------------
+
+_OID_NAMES = {
+    "2.5.4.3": "CN", "2.5.4.6": "C", "2.5.4.7": "L", "2.5.4.8": "ST",
+    "2.5.4.10": "O", "2.5.4.11": "OU", "1.2.840.113549.1.9.1": "emailAddress",
+    "1.2.840.113549.1.1.1": "rsaEncryption",
+    "1.2.840.113549.1.1.11": "sha256WithRSAEncryption",
+    "1.2.840.113549.1.1.12": "sha384WithRSAEncryption",
+    "1.2.840.113549.1.1.13": "sha512WithRSAEncryption",
+    "1.2.840.10045.2.1": "ecPublicKey",
+    "1.2.840.10045.4.3.2": "ecdsa-with-SHA256",
+    "1.2.840.10045.4.3.3": "ecdsa-with-SHA384",
+    "1.3.101.112": "Ed25519",
+}
+
+
+def _der_tlv(data: bytes, offset: int) -> tuple[int, bytes, int]:
+    if offset + 2 > len(data):
+        raise ConversionFailed("truncated DER TLV")
+    tag = data[offset]
+    length = data[offset + 1]
+    offset += 2
+    if length & 0x80:
+        count = length & 0x7F
+        if not count or offset + count > len(data):
+            raise ConversionFailed("invalid DER length")
+        length = int.from_bytes(data[offset : offset + count], "big")
+        offset += count
+    if offset + length > len(data):
+        raise ConversionFailed("truncated DER value")
+    return tag, data[offset : offset + length], offset + length
+
+
+def _der_oid(raw: bytes) -> str:
+    if not raw:
+        return ""
+    first = raw[0]
+    parts = [str(first // 40), str(first % 40)]
+    value = 0
+    for byte in raw[1:]:
+        value = (value << 7) | (byte & 0x7F)
+        if not byte & 0x80:
+            parts.append(str(value))
+            value = 0
+    return ".".join(parts)
+
+
+def _parse_csr(text: str) -> dict[str, Any]:
+    match = _PEM_BLOCK.search(text)
+    if not match or "CERTIFICATE REQUEST" not in match.group(1).upper():
+        raise ConversionFailed("expected a PEM PKCS#10 CERTIFICATE REQUEST block")
+    try:
+        der = base64.b64decode(re.sub(r"\s+", "", match.group(2)), validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise ConversionFailed(f"invalid CSR base64: {exc}") from exc
+    try:
+        tag, outer, end = _der_tlv(der, 0)
+        if tag != 0x30 or end != len(der):
+            raise ConversionFailed("CSR is not a single DER SEQUENCE")
+        tag, cri, cri_end = _der_tlv(outer, 0)
+        if tag != 0x30:
+            raise ConversionFailed("missing CertificationRequestInfo")
+        cursor = 0
+        _, version_raw, cursor = _der_tlv(cri, cursor)
+        version = int.from_bytes(version_raw, "big") if version_raw else 0
+        tag, subject, cursor = _der_tlv(cri, cursor)
+        if tag != 0x30:
+            raise ConversionFailed("missing CSR subject")
+        tag, spki, cursor = _der_tlv(cri, cursor)
+        if tag != 0x30:
+            raise ConversionFailed("missing subjectPublicKeyInfo")
+        _, sig_alg, _ = _der_tlv(outer, cri_end)
+    except (ConversionFailed, ValueError) as exc:
+        raise ConversionFailed(f"invalid CSR DER structure: {exc}") from exc
+
+    attributes: list[dict[str, Any]] = []
+    pos = 0
+    while pos < len(subject):
+        _, rdn, pos = _der_tlv(subject, pos)
+        inner = 0
+        while inner < len(rdn):
+            _, attr, inner = _der_tlv(rdn, inner)
+            cursor = 0
+            oid = ""
+            value = ""
+            while cursor < len(attr):
+                item_tag, item_raw, cursor = _der_tlv(attr, cursor)
+                if item_tag == 0x06 and not oid:
+                    oid = _der_oid(item_raw)
+                elif not value:
+                    value = item_raw.decode("utf-8", errors="replace")
+            name = _OID_NAMES.get(oid, oid)
+            entry = {"oid": oid, "name": name, "value": value}
+            attributes.append(entry)
+    pub_alg_oid = ""
+    pub_bits = 0
+    try:
+        _, alg_seq, spki_cursor = _der_tlv(spki, 0)
+        acursor = 0
+        while acursor < len(alg_seq):
+            item_tag, item_raw, acursor = _der_tlv(alg_seq, acursor)
+            if item_tag == 0x06:
+                pub_alg_oid = _der_oid(item_raw)
+                break
+        _, bit_string, _ = _der_tlv(spki, spki_cursor)
+        if bit_string:
+            pub_bits = (len(bit_string) - 1) * 8 - bit_string[0]
+    except (ConversionFailed, ValueError):
+        pass
+    sig_alg_oid = ""
+    try:
+        cursor = 0
+        while cursor < len(sig_alg):
+            item_tag, item_raw, cursor = _der_tlv(sig_alg, cursor)
+            if item_tag == 0x06:
+                sig_alg_oid = _der_oid(item_raw)
+                break
+    except (ConversionFailed, ValueError):
+        pass
+    rows = [{"kind": "subject", "name": item["name"], "value": item["value"], "oid": item["oid"]} for item in attributes]
+    rows.extend([
+        {"kind": "metadata", "name": "version", "value": str(version), "oid": ""},
+        {"kind": "metadata", "name": "signatureAlgorithm", "value": _OID_NAMES.get(sig_alg_oid, sig_alg_oid), "oid": sig_alg_oid},
+        {"kind": "metadata", "name": "publicKeyAlgorithm", "value": _OID_NAMES.get(pub_alg_oid, pub_alg_oid), "oid": pub_alg_oid},
+        {"kind": "metadata", "name": "publicKeyBits", "value": str(pub_bits), "oid": ""},
+    ])
+    return {
+        "format": "csr", "label": match.group(1), "version": version,
+        "subject": attributes, "signatureAlgorithm": _OID_NAMES.get(sig_alg_oid, sig_alg_oid),
+        "publicKeyAlgorithm": _OID_NAMES.get(pub_alg_oid, pub_alg_oid),
+        "publicKeyBits": pub_bits, "rows": rows,
+    }
+
+
+class CsrConverter(Converter):
+    name = "csr-convert"
+    sources = frozenset({"csr"})
+    targets = frozenset({"json", "csv", "tsv", "md", "txt"})
+    cost = 3
+    note = "Inspect PKCS#10 PEM certificate signing requests (subject, algorithms, key size) as JSON, CSV, TSV, Markdown or text (input only)"
+    pairs = frozenset(("csr", target) for target in ("json", "csv", "tsv", "md", "txt"))
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        document = _parse_csr(_read_text(source))
+        _report.write_report(target, document, ctx.target_ext(target), title="PKCS#10 CSR")
+
+
+# -- OpenPGP ASCII armor ---------------------------------------------------
+
+_PGP_ARMOR = re.compile(
+    r"-----BEGIN PGP ([A-Z0-9 ]+)-----[ \t]*\r?\n(.*?)-----END PGP \1-----",
+    re.DOTALL,
+)
+_PGP_TAGS = {
+    1: "Public-Key Encrypted Session Key", 2: "Signature", 3: "Symmetric-Key Encrypted Session Key",
+    4: "One-Pass Signature", 5: "Secret-Key", 6: "Public-Key", 7: "Secret-Subkey",
+    8: "Compressed Data", 9: "Symmetric-Encrypted Data", 11: "Literal Data",
+    13: "User ID", 14: "Public-Subkey", 17: "User Attribute", 18: "Sym Encrypted Integrity Protected Data",
+    19: "Modification Detection Code", 20: "Marker", 21: "Padding",
+}
+
+
+def _parse_pgp(text: str) -> dict[str, Any]:
+    match = _PGP_ARMOR.search(text)
+    if not match:
+        raise ConversionFailed("expected an ASCII-armored OpenPGP block")
+    kind = match.group(1).strip()
+    lines = match.group(2).splitlines()
+    headers: dict[str, str] = {}
+    body_lines: list[str] = []
+    in_body = False
+    for line in lines:
+        stripped = line.strip()
+        if not in_body:
+            if not stripped:
+                in_body = True
+            elif ":" in stripped:
+                key, value = stripped.split(":", 1)
+                headers[key.strip()] = value.strip()
+        elif stripped.startswith("=") and len(stripped) == 5:
+            break
+        elif stripped:
+            body_lines.append(stripped)
+    try:
+        raw = base64.b64decode("".join(body_lines), validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise ConversionFailed(f"invalid OpenPGP armor base64: {exc}") from exc
+    packets: list[dict[str, Any]] = []
+    offset = 0
+    while offset < len(raw):
+        first = raw[offset]
+        offset += 1
+        if first & 0x80:
+            if first & 0x40:
+                tag = first & 0x3F
+                length_byte = raw[offset] if offset < len(raw) else 0
+                offset += 1
+                if length_byte < 192:
+                    length = length_byte
+                elif length_byte < 224:
+                    if offset + 1 > len(raw):
+                        break
+                    length = ((length_byte - 192) << 8) + raw[offset] + 192
+                    offset += 1
+                elif length_byte == 255:
+                    if offset + 4 > len(raw):
+                        break
+                    length = int.from_bytes(raw[offset : offset + 4], "big")
+                    offset += 4
+                else:
+                    length = 1 << (length_byte & 0x1F)
+            else:
+                tag = (first >> 2) & 0x0F
+                length_type = first & 0x03
+                size = 1 << length_type
+                if offset + size > len(raw):
+                    break
+                length = int.from_bytes(raw[offset : offset + size], "big")
+                offset += size
+        else:
+            raise ConversionFailed("invalid OpenPGP packet header")
+        end = min(len(raw), offset + length)
+        packets.append({
+            "index": len(packets) + 1, "tag": tag,
+            "name": _PGP_TAGS.get(tag, f"Private/Experimental {tag}"), "bytes": end - offset,
+        })
+        offset = end
+    rows = [{"kind": "armor", "name": key, "value": value} for key, value in headers.items()]
+    rows += [{"kind": "packet", "name": item["name"], "value": f"tag={item['tag']} bytes={item['bytes']}"} for item in packets]
+    return {"format": "pgp", "kind": kind, "headers": headers, "packets": packets, "rows": rows}
+
+
+class PgpConverter(Converter):
+    name = "pgp-convert"
+    sources = frozenset({"pgp"})
+    targets = frozenset({"json", "csv", "tsv", "md", "txt"})
+    cost = 3
+    note = "Inspect ASCII-armored OpenPGP headers and packet tags as JSON, CSV, TSV, Markdown or text (input only; no decryption)"
+    pairs = frozenset(("pgp", target) for target in ("json", "csv", "tsv", "md", "txt"))
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        document = _parse_pgp(_read_text(source))
+        _report.write_report(target, document, ctx.target_ext(target), title="OpenPGP Armor")
+
+
 for _converter in (
     PemConverter(), DerConverter(), JwtConverter(),
     SshpubkeyConverter(), KnownhostsConverter(), JwkConverter(), JweConverter(),
+    CsrConverter(), PgpConverter(),
 ):
     register(_converter)

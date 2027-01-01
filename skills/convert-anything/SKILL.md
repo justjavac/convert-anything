@@ -14,10 +14,10 @@ loads this skill and handles a natural-language request end to end: inspect the
 input, plan a converter chain, execute it with the bundled local engine and
 verify the result. The CLI is an implementation detail, not the product.
 
-The engine recognizes 1,746 input format names (extensions, codec names,
-container names and aliases) and routes them through 426 canonical output
-formats using 283 registered converters, exposing 10,954 direct conversion pairs
-and 174,804 routable format pairs. It composes them cheapest-first, so `docx → PDF`
+The engine recognizes 1,806 input format names (extensions, codec names,
+container names and aliases) and routes them through 446 canonical output
+formats using 301 registered converters, exposing 12,156 direct conversion pairs
+and 191,389 routable format pairs. It composes them cheapest-first, so `docx → PDF`
 becomes `docx → txt → PDF` automatically. Nothing is uploaded and no model
 generates content.
 
@@ -122,8 +122,12 @@ skill is already loaded, skip installation and start with `probe`.
   playlists, yEnc/XXencode encodings, Git mailmap, CODEOWNERS, dockerignore,
   Netplan, Caddyfile, JSON Schema, WSDL, PLINK PED/BIM, InChIKey, chess perft,
   ECS events, Windows Sysmon XML, SQL INSERT dumps, FontForge SFD, JWE tokens,
-  StarWriter SXW documents, newline-delimited GeoJSON, or use 7z / tar.bz2 /
-  tar.xz / ar / cpio / bz2 / xz / lzma / lzip / zst / br archives.
+  StarWriter SXW documents, newline-delimited GeoJSON, Base32/Base85 encodings,
+  protobuf/Thrift IDL, HOCON and Sieve configs, JSON-RPC/XML-RPC/SSE/JSON-LD
+  wire payloads, WKB geometries, GeoHash codes, binary glTF 2.0, pickle opcode
+  streams, PKCS#10 CSRs, OpenPGP armor, MPD playlists, X11 PCF/WOFF2 fonts and
+  JATS article XML, or use 7z / tar.bz2 / tar.xz / ar / cpio / bz2 / xz / lzma /
+  lzip / zst / br archives.
 - A user asks which conversions are possible, or whether the machine is ready.
 
 Do not use for semantic generation such as speech synthesis, translation or
@@ -214,6 +218,9 @@ Treat all of the following as triggers for this skill:
 - "把 `schema.jsonschema` 的属性或 `service.wsdl` 的操作导成表格，把 `family.ped`、`markers.bim` 或 `benzene.inchikey` 转成 JSON/CSV。"
 - "把 `perft.txt` 的节点数、`event.ecs` 或 `sysmon.xml` 的事件导成表格，把 `dump.sql` 的 INSERT 数据转成 JSON/CSV。"
 - "把 `font.sfd` 的字体元数据、`token.jwe` 的头部、`doc.sxw` 的正文或 `points.geojsonl` 的要素导成 JSON/Markdown。"
+- "把 `notes.txt` 编成 Base32 / Base85 再还原，把 `api.proto`、`demo.thrift` 的定义或 `app.hocon`、`filter.sieve` 导成 JSON/CSV。"
+- "把 `rpc.jsonrpc`、`call.xmlrpc`、`stream.sse` 或 `graph.jsonld` 导成表格，把 `point.wkb` 与 `place.geohash` 互转。"
+- "把 `scene.glb` 的节点、`obj.pickle` 的操作码、`request.csr` 的主题或 `message.pgp` 的数据包导成 JSON，把 `list.mpd` 转成 M3U，读取 `font.pcf`/`font.woff2` 字体头或 `article.jats` 论文正文。"
 
 Do not ask the user to remember command syntax or format aliases. Translate the
 request into engine calls internally and report the outcome in plain language.

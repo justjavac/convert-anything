@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import base64
 import json
+import pickle
 import struct
 import subprocess
 import sys
@@ -7732,6 +7734,340 @@ class RoundFourteenFormatTests(unittest.TestCase):
         for source, target in pairs:
             with self.subTest(source=source, target=target):
                 self.assertTrue(find_route(source, target))
+
+class RoundFifteenFormatTests(unittest.TestCase):
+    """Base32/Base85, IDL and Web wire formats, HOCON/Sieve, WKB/GeoHash, GLB, pickle, CSR/PGP, MPD, PCF, WOFF2 and JATS."""
+
+    def setUp(self) -> None:
+        self.temp = tempfile.TemporaryDirectory(prefix="ca-round15-test-")
+        self.work = Path(self.temp.name)
+
+    def tearDown(self) -> None:
+        self.temp.cleanup()
+
+    def write(self, name: str, text: str | None = None, data: bytes | None = None) -> Path:
+        path = self.work / name
+        if data is not None:
+            path.write_bytes(data)
+        else:
+            path.write_text(text or "", encoding="utf-8", newline="\n")
+        return path
+
+    def load(self, path: Path) -> object:
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    def test_base32_and_base85(self) -> None:
+        source = self.write("hello.txt", "Hello from round 15! 世界\n")
+        for fmt in ("base32", "base85"):
+            with self.subTest(fmt=fmt):
+                encoded = convert(source, self.work / f"encoded.{fmt}").target
+                self.assertEqual(sniff(encoded), fmt)
+                back = convert(encoded, self.work / f"back_{fmt}.txt").target
+                self.assertEqual(back.read_text(encoding="utf-8"), "Hello from round 15! 世界\n")
+        route = find_route("json", "png")
+        self.assertFalse({step.target_format for step in route[:-1]} & {"base32", "base85"})
+
+    def test_proto_schema(self) -> None:
+        source = self.write(
+            "demo.proto",
+            'syntax = "proto3";\npackage demo;\n'
+            "message User {\n  string name = 1;\n  int32 age = 2;\n}\n"
+            "enum Role { ADMIN = 0; MEMBER = 1; }\n"
+            "service Api { rpc Get(User) returns (User); }\n",
+        )
+        self.assertEqual(sniff(source), "proto")
+        doc = self.load(convert(source, self.work / "proto.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["syntax"], "proto3")
+        self.assertEqual(doc["package"], "demo")
+        self.assertIn("demo.User", doc["messages"])
+        fields = [row for row in doc["rows"] if row["kind"] == "field"]
+        self.assertEqual([(row["name"], row["number"]) for row in fields], [("name", 1), ("age", 2)])
+        self.assertIn("Get", {row["name"] for row in doc["rows"] if row["kind"] == "rpc"})
+        csv_text = convert(source, self.work / "proto.csv").target.read_text(encoding="utf-8")
+        self.assertIn("name", csv_text)
+
+    def test_thrift_idl(self) -> None:
+        source = self.write(
+            "demo.thrift",
+            'namespace py demo\ninclude "common.thrift"\n'
+            "struct User { 1: string name, 2: i32 age }\n"
+            "enum Role { ADMIN = 0, MEMBER = 1 }\n"
+            "service Api { string ping(1: string msg) }\n",
+        )
+        self.assertEqual(sniff(source), "thrift")
+        doc = self.load(convert(source, self.work / "thrift.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["namespaces"], ["py demo"])
+        self.assertEqual(doc["includes"], ["common.thrift"])
+        self.assertEqual([row["name"] for row in doc["rows"] if row["kind"] == "field"], ["name", "age"])
+        self.assertIn("ping", {row["name"] for row in doc["rows"] if row["kind"] == "method"})
+
+    def test_hocon_config(self) -> None:
+        source = self.write(
+            "demo.hocon",
+            'include "base.conf"\napp = {\n  name = "demo"\n  port = 8080\n  debug = true\n}\n',
+        )
+        self.assertEqual(sniff(source), "hocon")
+        doc = self.load(convert(source, self.work / "hocon.json").target)
+        assert isinstance(doc, dict)
+        cfg = doc["document"]
+        self.assertEqual(cfg["app"]["name"], "demo")
+        self.assertEqual(cfg["app"]["port"], 8080)
+        self.assertIs(cfg["app"]["debug"], True)
+        self.assertEqual(cfg["include"], ["base.conf"])
+        rt = convert(source, self.work / "rt.hocon").target
+        self.assertEqual(sniff(rt), "hocon")
+        self.assertIn('name = "demo"', rt.read_text(encoding="utf-8"))
+        y = convert(source, self.work / "hocon.yaml").target
+        self.assertIn("demo", y.read_text(encoding="utf-8"))
+
+    def test_sieve_filter(self) -> None:
+        source = self.write(
+            "filter.sieve",
+            'require ["fileinto", "reject"];\n'
+            'if header :contains "Subject" ["spam"] {\n  fileinto "Junk";\n  stop;\n}\n'
+            'keep;\n',
+        )
+        self.assertEqual(sniff(source), "sieve")
+        doc = self.load(convert(source, self.work / "sieve.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["requires"], ["fileinto", "reject"])
+        self.assertEqual(len(doc["rules"]), 2)
+        self.assertIn("fileinto", doc["rules"][0]["actions"][0])
+        csv_text = convert(source, self.work / "sieve.csv").target.read_text(encoding="utf-8")
+        self.assertIn("fileinto", csv_text)
+
+    def test_jsonrpc_messages(self) -> None:
+        source = self.write(
+            "rpc.jsonrpc",
+            '{"jsonrpc": "2.0", "id": 1, "method": "ping", "params": {"x": 2}}\n',
+        )
+        self.assertEqual(sniff(source), "jsonrpc")
+        doc = self.load(convert(source, self.work / "rpc.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["rows"][0]["method"], "ping")
+        rt = convert(source, self.work / "rt.jsonrpc").target
+        self.assertEqual(sniff(rt), "jsonrpc")
+        generic = self.write("payload.json", '{"value": 42}\n')
+        emitted = convert(generic, self.work / "from.jsonrpc").target
+        self.assertEqual(sniff(emitted), "jsonrpc")
+
+    def test_xmlrpc_payload(self) -> None:
+        source = self.write(
+            "call.xmlrpc",
+            '<?xml version="1.0"?><methodCall><methodName>echo</methodName>'
+            "<params><param><value><string>hi</string></value></param>"
+            "<param><value><int>7</int></value></param></params></methodCall>\n",
+        )
+        self.assertEqual(sniff(source), "xmlrpc")
+        doc = self.load(convert(source, self.work / "xmlrpc.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["method"], "echo")
+        self.assertEqual(doc["params"], ["hi", 7])
+        self.assertEqual([row["type"] for row in doc["rows"]], ["string", "int"])
+
+    def test_sse_stream(self) -> None:
+        source = self.write(
+            "stream.sse",
+            ': connected\nevent: update\nid: 7\ndata: {"ok": true}\n\n'
+            'event: done\ndata: bye\n\n',
+        )
+        self.assertEqual(sniff(source), "sse")
+        doc = self.load(convert(source, self.work / "sse.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(len(doc["events"]), 2)
+        self.assertEqual(doc["events"][0]["id"], "7")
+        self.assertEqual(doc["events"][1]["data"], "bye")
+        csv_text = convert(source, self.work / "sse.csv").target.read_text(encoding="utf-8")
+        self.assertIn("update", csv_text)
+
+    def test_jsonld_graph(self) -> None:
+        source = self.write(
+            "graph.jsonld",
+            '{"@context": {"ex": "https://example.org/"}, "@id": "ex:alice", "ex:name": "Alice"}\n',
+        )
+        self.assertEqual(sniff(source), "jsonld")
+        doc = self.load(convert(source, self.work / "jsonld.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["triples"][0]["predicate"], "https://example.org/name")
+        self.assertEqual(doc["triples"][0]["object"], "Alice")
+        rt = convert(source, self.work / "rt.jsonld").target
+        self.assertEqual(sniff(rt), "jsonld")
+
+    def test_wkb_geometry(self) -> None:
+        data = b"\x01" + struct.pack("<I", 1) + struct.pack("<dd", 12.5, 41.9)
+        source = self.write("point.wkb", data=data)
+        self.assertEqual(sniff(source), "wkb")
+        geojson = self.load(convert(source, self.work / "point.geojson").target)
+        assert isinstance(geojson, dict)
+        self.assertEqual(geojson["type"], "Point")
+        self.assertEqual(geojson["coordinates"], [12.5, 41.9])
+        wkt = convert(source, self.work / "point.wkt").target.read_text(encoding="utf-8")
+        self.assertEqual(wkt.strip(), "POINT(12.5 41.9)")
+        back = convert(self.work / "point.geojson", self.work / "back.wkb").target
+        self.assertEqual(back.read_bytes(), data)
+
+    def test_geohash_codec(self) -> None:
+        source = self.write("place.geohash", "u4pruydqqvj\n")
+        self.assertEqual(sniff(source), "geohash")
+        doc = self.load(convert(source, self.work / "place.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["rows"][0]["geohash"], "u4pruydqqvj")
+        self.assertAlmostEqual(doc["rows"][0]["lat"], 57.64911, places=3)
+        self.assertAlmostEqual(doc["rows"][0]["lon"], 10.40744, places=3)
+        rt = convert(source, self.work / "rt.geojson").target
+        back = convert(rt, self.work / "back.geohash").target
+        self.assertEqual(back.read_text(encoding="utf-8").strip(), "u4pruydqqvj")
+
+    def test_glb_binary(self) -> None:
+        payload = json.dumps({"asset": {"version": "2.0"}, "nodes": [{"name": "Root"}]}).encode()
+        payload += b" " * (-len(payload) % 4)
+        data = b"glTF" + struct.pack("<II", 2, 20 + len(payload))
+        data += struct.pack("<II", len(payload), 0x4E4F534A) + payload
+        source = self.write("scene.glb", data=data)
+        self.assertEqual(sniff(source), "glb")
+        doc = self.load(convert(source, self.work / "glb.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["version"], 2)
+        self.assertEqual(doc["asset"]["version"], "2.0")
+        self.assertEqual(doc["rows"][0]["name"], "Root")
+
+    def test_pickle_disassembly(self) -> None:
+        source = self.write("obj.pickle", data=pickle.dumps({"a": 1}, protocol=4))
+        self.assertEqual(sniff(source), "pickle")
+        doc = self.load(convert(source, self.work / "pickle.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["protocol"], 4)
+        self.assertTrue(any(row["opcode"] == "STOP" for row in doc["opcodes"]))
+        csv_text = convert(source, self.work / "pickle.csv").target.read_text(encoding="utf-8")
+        self.assertIn("STOP", csv_text)
+
+    @staticmethod
+    def _der_tlv(tag: int, value: bytes) -> bytes:
+        length = len(value)
+        head = bytes([tag])
+        if length < 128:
+            head += bytes([length])
+        else:
+            raw = length.to_bytes((length.bit_length() + 7) // 8, "big")
+            head += bytes([0x80 | len(raw)]) + raw
+        return head + value
+
+    def test_csr_and_pgp(self) -> None:
+        der_tlv = self._der_tlv
+        oid_cn = der_tlv(0x06, bytes([0x55, 0x04, 0x03]))
+        attr = der_tlv(0x30, oid_cn + der_tlv(0x0C, b"demo.example"))
+        subject = der_tlv(0x30, der_tlv(0x31, attr))
+        version = der_tlv(0x02, b"\x00")
+        alg = der_tlv(0x30, der_tlv(0x06, bytes([0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x01, 0x01])) + der_tlv(0x05, b""))
+        spki = der_tlv(0x30, alg + der_tlv(0x03, b"\x00" + b"\x01" * 32))
+        cri = der_tlv(0x30, version + subject + spki)
+        sig_alg = der_tlv(0x30, der_tlv(0x06, bytes([0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x01, 0x0B])))
+        outer = der_tlv(0x30, cri + sig_alg + der_tlv(0x03, b"\x00" + b"\x02" * 16))
+        body = base64.b64encode(outer).decode()
+        csr_text = "-----BEGIN CERTIFICATE REQUEST-----\n" + "\n".join(
+            body[i : i + 64] for i in range(0, len(body), 64)
+        ) + "\n-----END CERTIFICATE REQUEST-----\n"
+        csr = self.write("request.csr", csr_text)
+        self.assertEqual(sniff(csr), "csr")
+        doc = self.load(convert(csr, self.work / "csr.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["subject"][0]["value"], "demo.example")
+        self.assertEqual(doc["publicKeyAlgorithm"], "rsaEncryption")
+
+        pgp_payload = base64.b64encode(b"\xcb" + bytes([3]) + b"abc").decode()
+        pgp_text = (
+            "-----BEGIN PGP MESSAGE-----\nVersion: Test\n\n"
+            f"{pgp_payload}\n=abcd\n-----END PGP MESSAGE-----\n"
+        )
+        pgp = self.write("message.pgp", pgp_text)
+        self.assertEqual(sniff(pgp), "pgp")
+        pdoc = self.load(convert(pgp, self.work / "pgp.json").target)
+        assert isinstance(pdoc, dict)
+        self.assertEqual(pdoc["headers"]["Version"], "Test")
+        self.assertEqual(pdoc["packets"][0]["name"], "Literal Data")
+
+    def test_mpd_pcf_woff2_and_jats(self) -> None:
+        mpd = self.write("list.mpd", "#MPD playlist\nfile: songs/a.mp3\ndirectory: albums\n")
+        self.assertEqual(sniff(mpd), "mpd")
+        m3u = convert(mpd, self.work / "list.m3u").target
+        self.assertIn("songs/a.mp3", m3u.read_text(encoding="utf-8"))
+        back = convert(m3u, self.work / "back.mpd", source_format="m3u", target_format="mpd").target
+        self.assertEqual(sniff(back), "mpd")
+
+        strings = b"FAMILY_NAME\x00Demo\x00PIXEL_SIZE\x0012\x00"
+        props = struct.pack("<II", 1, 2)
+        props += struct.pack("<iiB", 0, len(b"FAMILY_NAME\x00"), 1)
+        off2 = len(b"FAMILY_NAME\x00Demo\x00")
+        props += struct.pack("<iiB", off2, off2 + len(b"PIXEL_SIZE\x00"), 1)
+        props += struct.pack("<I", len(strings)) + strings
+        pcf_data = b"pcf\x01" + struct.pack("<IIII", 20, 16, 20, 0)
+        pcf_data += struct.pack("<IIII", 1, 1, len(props), 36) + props
+        pcf = self.write("font.pcf", data=pcf_data)
+        self.assertEqual(sniff(pcf), "pcf")
+        pdoc = self.load(convert(pcf, self.work / "pcf.json").target)
+        assert isinstance(pdoc, dict)
+        self.assertEqual(pdoc["properties"]["FAMILY_NAME"], "Demo")
+
+        woff2_data = b"wOF2" + struct.pack(
+            ">IIHHIIHHIIIII", 0x00010000, 512, 1, 0, 1024, 300, 1, 0, 0, 0, 0, 0, 0
+        )
+        woff2 = self.write("font.woff2", data=woff2_data)
+        self.assertEqual(sniff(woff2), "woff2")
+        wdoc = self.load(convert(woff2, self.work / "woff2.json").target)
+        assert isinstance(wdoc, dict)
+        self.assertEqual(wdoc["header"]["totalCompressedSize"], 300)
+
+        jats = self.write(
+            "article.jats",
+            '<article><front><article-meta><article-title>Study</article-title>'
+            "<contrib><name><surname>Doe</surname><given-names>Jane</given-names></name></contrib>"
+            "<pub-date><year>2026</year></pub-date></article-meta></front>"
+            "<body><sec><title>Intro</title><p>Hello JATS</p></sec></body>"
+            '<back><ref-list><ref id="r1"><article-title>Paper</article-title></ref></ref-list></back></article>\n',
+        )
+        self.assertEqual(sniff(jats), "jats")
+        jdoc = self.load(convert(jats, self.work / "jats.json").target)
+        assert isinstance(jdoc, dict)
+        self.assertEqual(jdoc["metadata"]["title"], "Study")
+        self.assertEqual(jdoc["metadata"]["authors"], ["Jane Doe"])
+        self.assertEqual(jdoc["sections"][0]["title"], "Intro")
+        self.assertEqual(jdoc["references"][0]["title"], "Paper")
+
+    def test_round15_aliases_and_routes(self) -> None:
+        expected = {
+            "base32": "b32", "base85": "b85", "proto": "protobuf",
+            "thrift": "thriftidl", "hocon": "typesafeconfig", "sieve": "sievefilter",
+            "jsonrpc": "jsonrpc2", "xmlrpc": "xmlrpcrequest",
+            "sse": "serversentevents", "jsonld": "ldjson",
+            "wkb": "wellknownbinary", "geohash": "geohashcode",
+            "glb": "binarygltf", "pickle": "pickletools",
+            "csr": "pkcs10", "pgp": "openpgp", "mpd": "mpdplaylist",
+            "pcf": "x11pcf", "woff2": "woff2font", "jats": "jatsxml",
+        }
+        for canonical, alias in expected.items():
+            with self.subTest(alias=alias):
+                self.assertEqual(normalize(canonical), canonical)
+                self.assertEqual(normalize(alias), canonical)
+        pairs = [
+            ("base32", "txt"), ("base85", "txt"),
+            ("proto", "json"), ("thrift", "json"),
+            ("hocon", "json"), ("json", "hocon"),
+            ("sieve", "csv"), ("jsonrpc", "json"), ("json", "jsonrpc"),
+            ("xmlrpc", "json"), ("sse", "csv"),
+            ("jsonld", "csv"), ("json", "jsonld"),
+            ("wkb", "geojson"), ("geojson", "wkb"),
+            ("geohash", "geojson"), ("geojson", "geohash"),
+            ("glb", "json"), ("pickle", "csv"),
+            ("csr", "json"), ("pgp", "json"),
+            ("mpd", "m3u"), ("m3u", "mpd"),
+            ("pcf", "json"), ("woff2", "json"), ("jats", "json"),
+        ]
+        for source, target in pairs:
+            with self.subTest(source=source, target=target):
+                self.assertTrue(find_route(source, target))
+
 
 if __name__ == "__main__":
     unittest.main()
