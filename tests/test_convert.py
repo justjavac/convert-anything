@@ -9622,5 +9622,315 @@ class RoundNineteenFormatTests(unittest.TestCase):
                 self.assertTrue(find_route(source, target))
 
 
+class RoundTwentyFormatTests(unittest.TestCase):
+    """End-to-end coverage for the 20th format expansion."""
+
+    def setUp(self) -> None:
+        self.temp = tempfile.TemporaryDirectory(prefix="ca-round20-test-")
+        self.work = Path(self.temp.name)
+
+    def tearDown(self) -> None:
+        self.temp.cleanup()
+
+    def write(self, name: str, text: str | None = None, data: bytes | None = None) -> Path:
+        path = self.work / name
+        if data is not None:
+            path.write_bytes(data)
+        else:
+            path.write_text(text or "", encoding="utf-8", newline="\n")
+        return path
+
+    def load(self, path: Path) -> object:
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    def test_hdf5_mat_and_rdata(self) -> None:
+        hdf5 = self.write(
+            "data.hdf5",
+            data=b"\x89HDF\r\n\x1a\n" + b"\x00\x00\x00\x02"
+            + bytes([8, 8, 0]) + struct.pack("<4Q", 0, 0, 512, 96)
+            + b"\x00" * 4 + b"dataset1\x00",
+        )
+        self.assertEqual(sniff(hdf5), "hdf5")
+        doc = self.load(convert(hdf5, self.work / "hdf5.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["superblock_version"], 2)
+        self.assertEqual(doc["end_of_file_address"], 512)
+
+        desc = b"MATLAB 5.0 MAT-file, Platform: PCWIN64".ljust(116, b" ")
+        mat = self.write(
+            "values.mat",
+            data=desc + b"\x00" * 8 + struct.pack("<H", 0x0100) + b"IM"
+            + struct.pack("<I", 5) + b"speed\x00\x00\x00"
+            + struct.pack("<II", 9, 8) + struct.pack("<d", 12.5),
+        )
+        self.assertEqual(sniff(mat), "mat")
+        doc = self.load(convert(mat, self.work / "mat.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["variables"], ["speed"])
+        self.assertEqual(doc["endianness"], "little")
+
+        rdata = self.write("stream.rdata", data=b"RDX2\n" + b"\x00" * 16)
+        self.assertEqual(sniff(rdata), "rdata")
+        doc = self.load(convert(rdata, self.work / "rdata.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["serialization_version"], 2)
+        self.assertEqual(doc["kind"], "single-object")
+
+    def test_netcdf_duckdb_arrow_and_orc(self) -> None:
+        def name(value: bytes) -> bytes:
+            return struct.pack(">I", len(value)) + value.ljust(((len(value) + 3) // 4) * 4, b"\x00")
+
+        nc = b"CDF\x01" + struct.pack(">I", 10) + b"DIM" + bytes([0]) + struct.pack(">I", 2)
+        nc += name(b"time") + struct.pack(">I", 100) + name(b"lat") + struct.pack(">I", 5)
+        nc += b"GATT" + struct.pack(">I", 0) + b"VAR" + bytes([0]) + struct.pack(">I", 1)
+        nc += name(b"temp") + struct.pack(">III", 2, 0, 1) + struct.pack(">I", 0)
+        nc += struct.pack(">III", 5, 4, 0)
+        netcdf = self.write("climate.nc", data=nc)
+        self.assertEqual(sniff(netcdf), "netcdf")
+        doc = self.load(convert(netcdf, self.work / "nc.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual([d["name"] for d in doc["dimensions"]], ["time", "lat"])
+        self.assertEqual(doc["variables"], ["temp"])
+
+        duckdb = self.write(
+            "db.duckdb", data=b"\x00" * 4 + b"DUCK" + struct.pack("<Q", 64) + b"\x00" * 32,
+        )
+        self.assertEqual(sniff(duckdb), "duckdb")
+        doc = self.load(convert(duckdb, self.work / "duckdb.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["storage_version"], 64)
+
+        arrow = self.write(
+            "batch.arrow",
+            data=b"ARROW1" + struct.pack("<I", 40) + b"\x00" * 40 + b"\xff" * 16
+            + b"schema\x00" * 4 + struct.pack("<I", 24) + b"ARROW1",
+        )
+        self.assertEqual(sniff(arrow), "arrow")
+        doc = self.load(convert(arrow, self.work / "arrow.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["footer_length"], 24)
+
+        footer = bytes([0x18, 0xFA, 0x01]) + b"\x00" * 13
+        ps = bytes([0x08, len(footer), 0x10, 0x01])
+        orc = self.write("dataset.orc", data=b"ORC" + b"\x00" * 8 + footer + ps + bytes([len(ps)]) + b"ORC")
+        self.assertEqual(sniff(orc), "orc")
+        doc = self.load(convert(orc, self.work / "orc.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["number_of_rows"], 250)
+
+    def test_pyc_rar_and_sz(self) -> None:
+        pyc = self.write(
+            "module.pyc",
+            data=struct.pack("<I", 3531 | (0x0A0D << 16))
+            + struct.pack("<III", 0, 1700000000, 1234) + b"\x00" * 8,
+        )
+        self.assertEqual(sniff(pyc), "pyc")
+        doc = self.load(convert(pyc, self.work / "pyc.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["python_version"], "3.12")
+        self.assertEqual(doc["source_size"], 1234)
+
+        def header(htype: int, body: bytes) -> bytes:
+            return struct.pack("<HBHH", 0, htype, 0, 7 + len(body)) + body
+
+        rar = self.write(
+            "pack.rar",
+            data=b"Rar!\x1a\x07\x00" + header(0x73, b"\x00" * 6)
+            + header(0x74, b"\x00" * 25) + header(0x7B, b""),
+        )
+        self.assertEqual(sniff(rar), "rar")
+        doc = self.load(convert(rar, self.work / "rar.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["version"], 4)
+        self.assertEqual(doc["header_count"], 3)
+
+        sz = self.write(
+            "frame.sz", data=b"\xff\x06\x00\x00sNaPpY" + b"\x00\x07\x00\x00" + b"\x01" * 7,
+        )
+        self.assertEqual(sniff(sz), "sz")
+        doc = self.load(convert(sz, self.work / "sz.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["compressed_chunks"], 1)
+
+    def test_vhd_and_qcow2(self) -> None:
+        footer = bytearray(512)
+        footer[0:8] = b"conectix"
+        struct.pack_into(">I", footer, 8, 2)
+        struct.pack_into(">I", footer, 12, 0x00010000)
+        struct.pack_into(">Q", footer, 16, 0xFFFFFFFFFFFFFFFF)
+        struct.pack_into(">I", footer, 24, 852_000)
+        footer[36:40] = b"Wi2k"
+        struct.pack_into(">QQ", footer, 40, 1048576, 1048576)
+        struct.pack_into(">I", footer, 60, 3)
+        footer[68:84] = bytes(range(16))
+        vhd = self.write("disk.vhd", data=bytes(footer))
+        self.assertEqual(sniff(vhd), "vhd")
+        doc = self.load(convert(vhd, self.work / "vhd.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["disk_type"], "dynamic")
+        self.assertEqual(doc["current_size"], 1048576)
+
+        qcow = bytearray(104)
+        qcow[0:4] = b"QFI\xfb"
+        struct.pack_into(">I", qcow, 4, 3)
+        struct.pack_into(">I", qcow, 20, 16)
+        struct.pack_into(">Q", qcow, 24, 1073741824)
+        struct.pack_into("<III", qcow, 72, 0, 0, 0)
+        struct.pack_into(">II", qcow, 96, 4, 104)
+        qcow2 = self.write("image.qcow2", data=bytes(qcow))
+        self.assertEqual(sniff(qcow2), "qcow2")
+        doc = self.load(convert(qcow2, self.work / "qcow2.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["version"], 3)
+        self.assertEqual(doc["virtual_size"], 1073741824)
+
+    def test_p12(self) -> None:
+        pfx_oid = bytes.fromhex("2a864886f70d010c0a01")
+        inner = b"\x06\x0a" + pfx_oid + b"\x05\x00"
+        p12 = self.write("store.p12", data=b"\x30" + bytes([len(inner)]) + inner)
+        self.assertEqual(sniff(p12), "p12")
+        doc = self.load(convert(p12, self.work / "p12.json").target)
+        assert isinstance(doc, dict)
+        self.assertTrue(any(item["oid"] == "1.2.840.113549.1.12.10.1" for item in doc["oids"]))
+        csv = (convert(p12, self.work / "p12.csv").target).read_text(encoding="utf-8")
+        self.assertIn("pkcs12-pfxData", csv)
+
+    def test_step_iges_and_blend(self) -> None:
+        step = self.write(
+            "model.step",
+            text=(
+                "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('test'),'2;1');\n"
+                "FILE_SCHEMA(('AUTOMOTIVE_DESIGN'));\nENDSEC;\nDATA;\n"
+                "#1=POINT('',(0.,0.,0.));\n#2=LINE('',#1,#1);\n#3=LINE('',#1,#1);\n"
+                "ENDSEC;\nEND-ISO-10303-21;\n"
+            ),
+        )
+        self.assertEqual(sniff(step), "step")
+        doc = self.load(convert(step, self.work / "step.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["entity_count"], 3)
+        self.assertIn("AUTOMOTIVE_DESIGN", doc["header"]["FILE_SCHEMA"])
+
+        iges = self.write(
+            "drawing.iges",
+            text=" " * 72 + "S      1"
+            + "APPLICATION PROTOCOL,round20 product,author".ljust(72) + "G      1"
+            + "110      " + "0" * 63 + "D      1"
+            + "110      " + "0" * 63 + "D      2"
+            + "        " + "0" * 64 + "P      1"
+            + "        " + "0" * 64 + "T      1",
+        )
+        self.assertEqual(sniff(iges), "iges")
+        doc = self.load(convert(iges, self.work / "iges.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["section_counts"].get("D"), 2)
+        self.assertEqual(doc["entity_count"], 2)
+
+        blend = self.write(
+            "scene.blend",
+            data=b"BLENDER_v420" + b"DNA1" + struct.pack("<I", 4)
+            + b"\x00" * 8 + struct.pack("<II", 0, 1) + b"\x00" * 4
+            + b"ENDB" + struct.pack("<I", 0) + b"\x00" * 16,
+        )
+        self.assertEqual(sniff(blend), "blend")
+        doc = self.load(convert(blend, self.work / "blend.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["version"], "420")
+        self.assertTrue(doc["has_sdna"])
+
+    def test_exr_and_mzml(self) -> None:
+        exr = self.write(
+            "sample.exr",
+            data=b"\x76\x2f\x31\x01" + struct.pack("<I", 2)
+            + b"compression\x00compression\x00" + struct.pack("<I", 1) + b"\x03"
+            + b"displayWindow\x00box2i\x00" + struct.pack("<I", 16) + struct.pack("<4i", 0, 0, 639, 479)
+            + b"creator\x00string\x00" + struct.pack("<I", 5) + b"test\x00" + b"\x00",
+        )
+        self.assertEqual(sniff(exr), "exr")
+        doc = self.load(convert(exr, self.work / "exr.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["decoded"]["compression"], 3)
+        self.assertEqual(doc["decoded"]["displayWindow"], [0, 0, 639, 479])
+
+        mzml = self.write(
+            "spec.mzml",
+            text=(
+                '<?xml version="1.0"?><mzML xmlns="http://psi.hupo.org/ms/mzml">'
+                '<softwareList><software id="sw1"/></softwareList><run>'
+                '<spectrumList count="2"><spectrum id="s1"/><spectrum id="s2"/></spectrumList>'
+                '<chromatogramList count="1"><chromatogram id="c1"/></chromatogramList>'
+                '</run><cvParam name="ms level"/></mzML>\n'
+            ),
+        )
+        self.assertEqual(sniff(mzml), "mzml")
+        doc = self.load(convert(mzml, self.work / "mzml.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["spectrum_count"], 2)
+        self.assertEqual(doc["chromatogram_count"], 1)
+
+    def test_rego_and_ninja(self) -> None:
+        rego = self.write(
+            "auth.rego",
+            text="package demo.auth\nimport data.users\nallow {\n  users[u]\n}\ndefault deny = false\n",
+        )
+        self.assertEqual(sniff(rego), "rego")
+        doc = self.load(convert(rego, self.work / "rego.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["package"], "demo.auth")
+        self.assertEqual(doc["rule_count"], 2)
+
+        ninja = self.write(
+            "build.ninja",
+            text=(
+                "ninja_required_version = 1.11\nrule cc\n  command = gcc -c $in -o $out\n"
+                "build out.o: cc in.c\ndefault out.o\n"
+            ),
+        )
+        self.assertEqual(sniff(ninja), "ninja")
+        doc = self.load(convert(ninja, self.work / "ninja.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["rules"], ["cc"])
+        self.assertEqual(doc["build_count"], 1)
+
+    def test_round20_aliases_and_routes(self) -> None:
+        aliases = {
+            "hdf5": ("hdf5", "h5", "hdf"),
+            "mat": ("mat", "matlab", "matlabdata"),
+            "rdata": ("rdata", "rds", "rworkspace"),
+            "netcdf": ("netcdf", "nc", "cdf"),
+            "duckdb": ("duckdb", "ddb", "duckdbfile"),
+            "arrow": ("arrow", "arrowipc", "feather"),
+            "orc": ("orc", "orcfile", "apacheorc"),
+            "pyc": ("pyc", "pyo", "pythonbytecode"),
+            "rar": ("rar", "rar4", "rar5"),
+            "sz": ("sz", "snappy", "snappyframe"),
+            "vhd": ("vhd", "vhdx", "virtualharddisk"),
+            "qcow2": ("qcow2", "qcow", "qemu"),
+            "p12": ("p12", "pfx", "pkcs12"),
+            "step": ("step", "stp", "iso10303"),
+            "iges": ("iges", "igs", "igesfile"),
+            "blend": ("blend", "blender", "blenderfile"),
+            "exr": ("exr", "openexr", "exrimage"),
+            "mzml": ("mzml", "mzmlfile", "massspec"),
+            "rego": ("rego", "opa", "policyrego"),
+            "ninja": ("ninja", "ninjabuild", "buildninja"),
+        }
+        for canonical, names in aliases.items():
+            for alias in names:
+                with self.subTest(alias=alias):
+                    self.assertEqual(normalize(canonical), canonical)
+                    self.assertEqual(normalize(alias), canonical)
+        pairs = [
+            ("hdf5", "json"), ("mat", "csv"), ("rdata", "json"), ("netcdf", "json"),
+            ("duckdb", "json"), ("arrow", "json"), ("orc", "json"), ("pyc", "json"),
+            ("rar", "json"), ("sz", "json"), ("vhd", "json"), ("qcow2", "json"),
+            ("p12", "json"), ("step", "json"), ("iges", "json"), ("blend", "json"),
+            ("exr", "json"), ("mzml", "json"), ("rego", "json"), ("ninja", "json"),
+        ]
+        for source, target in pairs:
+            with self.subTest(source=source, target=target):
+                self.assertTrue(find_route(source, target))
+
+
 if __name__ == "__main__":
     unittest.main()

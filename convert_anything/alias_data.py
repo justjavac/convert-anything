@@ -1,7 +1,7 @@
 """Extension aliases recognized by convert-anything.
 
 These aliases map real-world file extensions onto the canonical formats in
-``formats.GROUPS``. They make the skill accept 2,034 input format names while
+``formats.GROUPS``. They make the skill accept 2,089 input format names while
 keeping the routing graph small: every alias is resolved to one canonical
 format before conversion. Text-style aliases are read as UTF-8 text; media
 aliases are decoded by content sniffing in ffmpeg/Pillow.
@@ -1290,6 +1290,32 @@ for _canonical, _names in _ROUND19_ALIASES.items():
     for _name in _names:
         EXTENSION_ALIASES[_name] = _canonical
 
+_ROUND20_ALIASES = {
+    "hdf5": ("hdf5", "h5", "hdf"),
+    "mat": ("mat", "matlab", "matlabdata"),
+    "rdata": ("rdata", "rds", "rworkspace"),
+    "netcdf": ("netcdf", "nc", "cdf"),
+    "duckdb": ("duckdb", "ddb", "duckdbfile"),
+    "arrow": ("arrow", "arrowipc", "feather"),
+    "orc": ("orc", "orcfile", "apacheorc"),
+    "pyc": ("pyc", "pyo", "pythonbytecode"),
+    "rar": ("rar", "rar4", "rar5"),
+    "sz": ("sz", "snappy", "snappyframe"),
+    "vhd": ("vhd", "vhdx", "virtualharddisk"),
+    "qcow2": ("qcow2", "qcow", "qemu"),
+    "p12": ("p12", "pfx", "pkcs12"),
+    "step": ("step", "stp", "iso10303"),
+    "iges": ("iges", "igs", "igesfile"),
+    "blend": ("blend", "blender", "blenderfile"),
+    "exr": ("exr", "openexr", "exrimage"),
+    "mzml": ("mzml", "mzmlfile", "massspec"),
+    "rego": ("rego", "opa", "policyrego"),
+    "ninja": ("ninja", "ninjabuild", "buildninja"),
+}
+for _canonical, _names in _ROUND20_ALIASES.items():
+    for _name in _names:
+        EXTENSION_ALIASES[_name] = _canonical
+
 # Keep canonical names authoritative even if they appeared in a blob above.
 for _canonical in (
     "txt", "md", "html", "xml", "json", "csv", "tsv", "yaml", "ini",
@@ -1364,5 +1390,8 @@ for _canonical in (
     "mid", "hdr", "ktx2", "ase", "lz4", "chm", "avro", "parquet",
     "sas7bdat", "sav", "shp", "kmz", "las", "pcd", "bam", "ipfix",
     "sflow", "nftables", "dex", "djvu",
+    "hdf5", "mat", "rdata", "netcdf", "duckdb", "arrow", "orc", "pyc",
+    "rar", "sz", "vhd", "qcow2", "p12", "step", "iges", "blend", "exr",
+    "mzml", "rego", "ninja",
 ):
     EXTENSION_ALIASES[_canonical] = _canonical

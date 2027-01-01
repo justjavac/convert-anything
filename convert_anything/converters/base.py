@@ -173,11 +173,12 @@ def ensure_loaded() -> None:
     if _MODULES_LOADED:
         return
     from . import (  # noqa: F401
-        analytics, api, archive, binary, binmeta, bio, chemistry, citation,
-        crypto, devconfig, document, ebook, edi, ffmpeg_media, finance, font,
-        games, geoweb, idl, image, markup, media_containers, mesh3d, mlformats,
-        office, ops, playlist, scenario, serialization, software, special,
-        subtitle, sysconf, telemetry, text, vcs, webarchive, wire,
+        analytics, api, archive, binary, binmeta, binary_containers, bio,
+        chemistry, citation, crypto, devconfig, document, ebook, edi,
+        ffmpeg_media, finance, font, games, geoweb, idl, image, markup,
+        media_containers, mesh3d, mlformats, office, ops, playlist, scenario,
+        scidata, serialization, software, special, subtitle, sysconf,
+        telemetry, text, vcs, webarchive, wire,
     )
 
     _MODULES_LOADED = True
