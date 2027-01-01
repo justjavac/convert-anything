@@ -633,7 +633,9 @@ def _toml_value(value: Any) -> str:
 # Converters
 # --------------------------------------------------------------------------
 _TEXT_FORMATS = frozenset(GROUPS["text"])
-_ENCODINGS = frozenset({"base64", "hex", "url", "uu", "a85", "qp", "yenc", "xxencode"})
+_ENCODINGS = frozenset({
+    "base64", "hex", "url", "uu", "a85", "qp", "yenc", "xxencode", "base32", "base85",
+})
 _PLAIN_TEXT = frozenset({"txt", "log", "md"})
 _STRUCTURED_TEXT = frozenset({"json", "yaml", "xml", "csv", "tsv"})
 
@@ -703,7 +705,7 @@ class TextConverter(Converter):
     targets = frozenset({"@text"})
     cost = 1
     pairs = _TEXT_PAIRS
-    note = "Text, Markdown, HTML, JSON, CSV/TSV, YAML, XML, INI and base64/hex/url/uu/a85/qp/yenc/xxencode encodings"
+    note = "Text, Markdown, HTML, JSON, CSV/TSV, YAML, XML, INI and base64/hex/url/uu/a85/qp/yenc/xxencode/base32/base85 encodings"
 
     def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
         src = ctx.source_ext(source) or "txt"
@@ -718,6 +720,10 @@ class TextConverter(Converter):
         # Encoding wrappers
         if dst == "base64":
             return _write(target, base64.b64encode(text.encode("utf-8")).decode("ascii"))
+        if dst == "base32":
+            return _write(target, base64.b32encode(text.encode("utf-8")).decode("ascii"))
+        if dst == "base85":
+            return _write(target, base64.b85encode(text.encode("utf-8")).decode("ascii"))
         if dst == "hex":
             return _write(target, text.encode("utf-8").hex())
         if dst == "url":
@@ -739,6 +745,16 @@ class TextConverter(Converter):
             return
         if src == "base64":
             text = base64.b64decode(text, validate=False).decode("utf-8", errors="replace")
+        elif src == "base32":
+            try:
+                text = base64.b32decode(re.sub(r"\s+", "", text).upper()).decode("utf-8", errors="replace")
+            except (ValueError, binascii.Error) as exc:
+                raise ConversionFailed(f"invalid base32 payload: {exc}") from exc
+        elif src == "base85":
+            try:
+                text = base64.b85decode(text.strip().encode("ascii")).decode("utf-8", errors="replace")
+            except (ValueError, binascii.Error) as exc:
+                raise ConversionFailed(f"invalid base85 payload: {exc}") from exc
         elif src == "hex":
             text = bytes.fromhex(re.sub(r"\s+", "", text)).decode("utf-8", errors="replace")
         elif src == "url":

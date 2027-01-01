@@ -1084,8 +1084,73 @@ class B4sConverter(Converter):
             _report.write_report(target, entries, dst, title="Winamp B4S playlist")
 
 
+# -- Music Player Daemon (MPD) playlist -----------------------------------
+
+_MPD_KINDS = ("file", "directory", "playlist")
+
+
+def _parse_mpd(text: str) -> list[dict[str, object]]:
+    entries: list[dict[str, object]] = []
+    for raw in text.replace("\r\n", "\n").split("\n"):
+        line = raw.strip()
+        if not line or line.startswith("#") or ":" not in line:
+            continue
+        key, value = line.split(":", 1)
+        kind = key.strip().lower()
+        if kind not in _MPD_KINDS or not value.strip():
+            continue
+        entries.append({"kind": kind, "path": value.strip(), "title": "", "duration": None})
+    if not entries:
+        raise ConversionFailed("no MPD file/directory/playlist entries found")
+    return entries
+
+
+def _write_mpd(entries: list[dict[str, object]]) -> str:
+    lines = ["#MPD playlist"]
+    for entry in entries:
+        kind = str(entry.get("kind", "file") or "file").lower()
+        if kind not in _MPD_KINDS:
+            kind = "file"
+        path = str(entry.get("path", entry.get("file", entry.get("location", ""))) or "").strip()
+        if path:
+            lines.append(f"{kind}: {path}")
+    if len(lines) == 1:
+        raise ConversionFailed("no MPD entries to write")
+    return "\n".join(lines) + "\n"
+
+
+class MpdConverter(Converter):
+    name = "mpd-convert"
+    sources = frozenset({"mpd", "m3u", "json", "csv", "tsv"})
+    targets = frozenset({"mpd", "m3u", "json", "csv", "tsv", "md", "txt"})
+    cost = 3
+    note = "Convert Music Player Daemon playlists to/from M3U, JSON, CSV, TSV, Markdown and text"
+    pairs = frozenset(
+        {("mpd", target) for target in ("m3u", "json", "csv", "tsv", "md", "txt")}
+        | {(source, "mpd") for source in ("m3u", "json", "csv", "tsv")}
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src, dst = ctx.source_ext(source), ctx.target_ext(target)
+        if src == "mpd":
+            entries = _parse_mpd(_read_text(source))
+        elif src == "m3u":
+            entries = [{"kind": "file", **entry} for entry in _parse_m3u(_read_text(source))]
+        elif src == "json":
+            entries = [{"kind": "file", **entry} for entry in _entries_from_value(_report.read_json(source, "MPD JSON"))]
+        else:
+            entries = [{"kind": "file", **entry} for entry in _entries_from_value(_from_delimited(_read_text(source), "\t" if src == "tsv" else ","))]
+        if dst == "mpd":
+            _report.write_text(target, _write_mpd(entries))
+        elif dst == "m3u":
+            _report.write_text(target, _write_m3u(entries))
+        else:
+            _report.write_report(target, entries, dst, title="MPD Playlist")
+
+
 for _converter in (
     M3uConverter(), PlsConverter(), XspfConverter(), CueConverter(),
     AsxConverter(), WplConverter(), SmilConverter(), B4sConverter(),
+    MpdConverter(),
 ):
     register(_converter)

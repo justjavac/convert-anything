@@ -1,7 +1,7 @@
 """Extension aliases recognized by convert-anything.
 
 These aliases map real-world file extensions onto the canonical formats in
-``formats.GROUPS``. They make the skill accept 1,746 input format names while
+``formats.GROUPS``. They make the skill accept 1,806 input format names while
 keeping the routing graph small: every alias is resolved to one canonical
 format before conversion. Text-style aliases are read as UTF-8 text; media
 aliases are decoded by content sniffing in ffmpeg/Pillow.
@@ -1154,6 +1154,35 @@ for _canonical, _names in _EXTRA_ALIASES.items():
     for _name in _names:
         EXTENSION_ALIASES[_name] = _canonical
 
+# Round 15 aliases: Base32/Base85, IDL and Web wire formats, HOCON/Sieve,
+# WKB/GeoHash, binary glTF, pickle opcodes, PKCS#10 CSR, OpenPGP, MPD,
+# X11 PCF, WOFF2 and JATS article XML.
+_ROUND15_ALIASES = {
+    "base32": ("base32", "base32encode", "b32"),
+    "base85": ("base85", "base85encode", "b85", "rfc1924"),
+    "proto": ("proto", "protobuf", "protodef", "protoschema"),
+    "thrift": ("thrift", "thriftidl", "apachethrift"),
+    "hocon": ("hocon", "hoconconf", "typesafeconfig"),
+    "sieve": ("sieve", "sievefilter", "sievescript"),
+    "jsonrpc": ("jsonrpc", "jsonrpc2", "jsonrpcrequest"),
+    "xmlrpc": ("xmlrpc", "xmlrpcrequest", "xmlrpcmsg"),
+    "sse": ("sse", "serversentevents", "eventsource"),
+    "jsonld": ("jsonld", "jsonlinkeddata", "ldjson"),
+    "wkb": ("wkb", "wellknownbinary", "ewkb"),
+    "geohash": ("geohash", "geohashcode", "geocodehash"),
+    "glb": ("glb", "binarygltf", "gltf2binary"),
+    "pickle": ("pickle", "pypickle", "pickletools"),
+    "csr": ("csr", "pkcs10", "certsigningrequest", "csrpem"),
+    "pgp": ("pgp", "openpgp", "pgparmored", "pgpmsg"),
+    "mpd": ("mpd", "mpdplaylist", "musicplayerdaemon"),
+    "pcf": ("pcf", "x11pcf", "pcfbitmap"),
+    "woff2": ("woff2", "webopenfontformat2", "woff2font"),
+    "jats": ("jats", "jatsxml", "nlmxml", "pmcxml"),
+}
+for _canonical, _names in _ROUND15_ALIASES.items():
+    for _name in _names:
+        EXTENSION_ALIASES[_name] = _canonical
+
 # Keep canonical names authoritative even if they appeared in a blob above.
 for _canonical in (
     "txt", "md", "html", "xml", "json", "csv", "tsv", "yaml", "ini",
@@ -1212,5 +1241,8 @@ for _canonical in (
     "yenc", "xxencode", "mailmap", "codeowners", "dockerignore", "netplan",
     "jsonschema", "wsdl", "ped", "bim", "inchikey", "perft", "ecs",
     "sysmon", "sqldump", "sfd", "jwe", "sxw", "geojsonl", "caddy",
+    "base32", "base85", "proto", "thrift", "hocon", "sieve",
+    "jsonrpc", "xmlrpc", "sse", "jsonld", "wkb", "geohash",
+    "glb", "pickle", "csr", "pgp", "mpd", "pcf", "woff2", "jats",
 ):
     EXTENSION_ALIASES[_canonical] = _canonical
