@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import base64
+import gzip
+import io
 import json
 import pickle
 import struct
@@ -10,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 import zlib
 from pathlib import Path
 
@@ -9243,6 +9246,376 @@ class RoundEighteenFormatTests(unittest.TestCase):
             ("cab", "json"), ("dxf", "json"), ("pom", "json"), ("topojson", "geojson"),
             ("urlfile", "url"), ("webloc", "urlfile"), ("strings", "json"),
             ("htaccess", "json"),
+        ]
+        for source, target in pairs:
+            with self.subTest(source=source, target=target):
+                self.assertTrue(find_route(source, target))
+
+
+class RoundNineteenFormatTests(unittest.TestCase):
+    """End-to-end coverage for the 19th format expansion."""
+
+    def setUp(self) -> None:
+        self.temp = tempfile.TemporaryDirectory(prefix="ca-round19-test-")
+        self.work = Path(self.temp.name)
+
+    def tearDown(self) -> None:
+        self.temp.cleanup()
+
+    def write(self, name: str, text: str | None = None, data: bytes | None = None) -> Path:
+        path = self.work / name
+        if data is not None:
+            path.write_bytes(data)
+        else:
+            path.write_text(text or "", encoding="utf-8", newline="\n")
+        return path
+
+    def load(self, path: Path) -> object:
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    def test_midi_hdr_ktx2_and_ase(self) -> None:
+        track = (
+            b"\x00\xff\x51\x03\x07\xa1\x20\x00\xff\x03\x04Test"
+            b"\x00\x90\x3c\x64\x83\x60\x80\x3c\x00\x00\xff\x2f\x00"
+        )
+        mid = self.write(
+            "song.mid",
+            data=b"MThd" + struct.pack(">IHHH", 6, 0, 1, 480)
+            + b"MTrk" + struct.pack(">I", len(track)) + track,
+        )
+        self.assertEqual(sniff(mid), "mid")
+        doc = self.load(convert(mid, self.work / "mid.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["note_on_events"], 1)
+        self.assertEqual(doc["tempo_bpm"], [120.0])
+        self.assertEqual(doc["tracks"][0]["name"], "Test")
+
+        hdr = self.write(
+            "scene.hdr",
+            text="#?RADIANCE\nFORMAT=32-bit_rle_rgbe\nEXPOSURE=1.0\n\n-Y 480 +X 640\n",
+        )
+        self.assertEqual(sniff(hdr), "hdr")
+        doc = self.load(convert(hdr, self.work / "hdr.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["width"], 640)
+        self.assertEqual(doc["height"], 480)
+        self.assertEqual(doc["exposure"], "1.0")
+
+        kvd = b"author\x00demo\x00\x00"
+        level_offset = 80 + 24
+        ktx2 = self.write(
+            "tex.ktx2",
+            data=b"\xabKTX 20\xbb\r\n\x1a\n"
+            + struct.pack("<13I2Q", 37, 1, 64, 32, 0, 0, 1, 1, 0, 0, 0, level_offset, len(kvd), 0, 0)
+            + struct.pack("<QQQ", level_offset + len(kvd), 16, 16)
+            + kvd + b"\x00" * 16,
+        )
+        self.assertEqual(sniff(ktx2), "ktx2")
+        doc = self.load(convert(ktx2, self.work / "ktx2.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["vk_format"], 37)
+        self.assertEqual(doc["key_value_data"]["author"], "demo")
+
+        ase = bytearray(138 + 16)
+        ase[0:4] = b"ASEF"
+        struct.pack_into("<I", ase, 4, len(ase))
+        struct.pack_into("<H", ase, 8, 0xA5E0)
+        struct.pack_into("<HHHH", ase, 10, 1, 32, 24, 32)
+        struct.pack_into("<I", ase, 138, 16)
+        struct.pack_into("<H", ase, 142, 0xF1FA)
+        sprite = self.write("sprite.ase", data=bytes(ase))
+        self.assertEqual(sniff(sprite), "ase")
+        doc = self.load(convert(sprite, self.work / "ase.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["width"], 32)
+        self.assertEqual(doc["frame_count"], 1)
+
+    def test_lz4_chm_and_dex(self) -> None:
+        lz4 = self.write(
+            "frame.lz4",
+            data=b"\x04\x22\x4d\x18" + bytes([0x60, 0x40, 0])
+            + struct.pack("<I", 5) + b"hello" + struct.pack("<I", 0),
+        )
+        self.assertEqual(sniff(lz4), "lz4")
+        doc = self.load(convert(lz4, self.work / "lz4.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["block_max_size"], 65536)
+        self.assertEqual(doc["block_count"], 1)
+
+        chm = bytearray(0x60)
+        chm[0:4] = b"ITSF"
+        struct.pack_into("<III", chm, 4, 3, 0x60, 1)
+        struct.pack_into("<II", chm, 16, 1700000000, 1033)
+        helpfile = self.write("help.chm", data=bytes(chm) + b"ITSP" + b"\x00" * 12)
+        self.assertEqual(sniff(helpfile), "chm")
+        doc = self.load(convert(helpfile, self.work / "chm.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["version"], 3)
+        self.assertIn("ITSP", doc["chunk_tags"])
+
+        dex = bytearray(112)
+        dex[0:8] = b"dex\n035\x00"
+        struct.pack_into("<III", dex, 8, 0x12345678, 112, 112)
+        struct.pack_into("<I", dex, 40, 0x12345678)
+        struct.pack_into("<II", dex, 56, 3, 112)
+        classes = self.write("classes.dex", data=bytes(dex))
+        self.assertEqual(sniff(classes), "dex")
+        doc = self.load(convert(classes, self.work / "dex.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["version"], "035")
+        self.assertEqual(doc["endianness"], "little")
+        self.assertEqual(doc["string_ids"], 3)
+
+    def test_avro_and_parquet(self) -> None:
+        def avro_long(value: int) -> bytes:
+            zigzag = value << 1
+            out = bytearray()
+            while zigzag >= 0x80:
+                out.append((zigzag & 0x7F) | 0x80)
+                zigzag >>= 7
+            out.append(zigzag)
+            return bytes(out)
+
+        schema = b'{"type":"record","name":"Event","fields":[{"name":"id","type":"int"}]}'
+        meta = (
+            avro_long(2) + avro_long(len(b"avro.schema")) + b"avro.schema"
+            + avro_long(len(schema)) + schema
+            + avro_long(len(b"avro.codec")) + b"avro.codec"
+            + avro_long(4) + b"null" + avro_long(0)
+        )
+        avro = self.write(
+            "events.avro",
+            data=b"Obj\x01" + meta + b"\x11" * 16 + avro_long(1) + avro_long(4) + b"\x04\x00\x00\x00",
+        )
+        self.assertEqual(sniff(avro), "avro")
+        doc = self.load(convert(avro, self.work / "avro.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["codec"], "null")
+        self.assertEqual(doc["field_count"], 1)
+        self.assertEqual(doc["record_count"], 1)
+
+        footer = bytearray()
+        footer += bytes([0x15, 0x04])  # version = 2
+        footer += bytes([0x19, 0x1C, 0x48, 0x02]) + b"id" + b"\x00"  # schema
+        footer += bytes([0x16, 0xC8, 0x01])  # num_rows = 100
+        footer += bytes([0x19, 0x1C, 0x36, 0xC8, 0x01, 0x00])  # row groups
+        footer += bytes([0x28, 4]) + b"test" + b"\x00"  # created_by + STOP
+        parquet = self.write(
+            "table.parquet",
+            data=b"PAR1" + b"\x00" * 8 + bytes(footer)
+            + struct.pack("<I", len(footer)) + b"PAR1",
+        )
+        self.assertEqual(sniff(parquet), "parquet")
+        doc = self.load(convert(parquet, self.work / "parquet.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["version"], 2)
+        self.assertEqual(doc["num_rows"], 100)
+        self.assertEqual(doc["schema"][0]["name"], "id")
+        self.assertEqual(doc["row_group_count"], 1)
+
+    def test_sas7bdat_and_sav(self) -> None:
+        magic = bytes.fromhex("000000000000000000000000c2ea8160b31411cfbd92080009c7318c180f")
+        sas = bytearray(1024)
+        sas[0:32] = magic
+        struct.pack_into("<Q", sas, 36, 1024)
+        struct.pack_into("<I", sas, 44, 4096)
+        struct.pack_into("<I", sas, 48, 3)
+        sas[128:140] = b"9.4 SAS/STAT"
+        dataset = self.write("study.sas7bdat", data=bytes(sas))
+        self.assertEqual(sniff(dataset), "sas7bdat")
+        doc = self.load(convert(dataset, self.work / "sas.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["page_length"], 4096)
+        self.assertIn("9.4 SAS/STAT", json.dumps(doc["header_strings"]))
+
+        sav = bytearray(512)
+        sav[0:4] = b"$FL2"
+        sav[8:32] = b" @(#)SPSS DATA FILE     "
+        sav[92:101] = b"01 JAN 27"
+        sav[101:109] = b"12:00:00"
+        for offset, name in ((160, b"AGE     "), (220, b"SCORE   ")):
+            sav[offset] = 2
+            sav[offset + 5:offset + 13] = name
+            struct.pack_into("<I", sav, offset + 13, 0)
+        survey = self.write("survey.sav", data=bytes(sav))
+        self.assertEqual(sniff(survey), "sav")
+        doc = self.load(convert(survey, self.work / "sav.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["variable_count"], 2)
+        self.assertIn("AGE", doc["variables"])
+        self.assertEqual(doc["creation_date"], "01 JAN 27")
+
+    def test_shp_and_kmz(self) -> None:
+        point_body = struct.pack("<I", 1) + struct.pack("<2d", 10.0, 20.0)
+        polygon_body = (
+            struct.pack("<I", 5) + struct.pack("<4d", 0.0, 0.0, 10.0, 10.0)
+            + struct.pack("<III", 1, 5, 0)
+            + b"".join(struct.pack("<2d", *pt) for pt in
+                      [(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0), (0.0, 0.0)])
+        )
+        records = b""
+        for number, body in ((1, point_body), (2, polygon_body)):
+            records += struct.pack(">II", number, len(body) // 2) + body
+        header = bytearray(100)
+        struct.pack_into(">I", header, 0, 9994)
+        struct.pack_into(">I", header, 24, (100 + len(records)) // 2)
+        struct.pack_into("<II", header, 28, 1000, 1)
+        struct.pack_into("<4d", header, 36, 0.0, 0.0, 10.0, 20.0)
+        shp = self.write("roads.shp", data=bytes(header) + records)
+        self.assertEqual(sniff(shp), "shp")
+        geojson = (convert(shp, self.work / "roads.geojson").target).read_text(encoding="utf-8")
+        geo = json.loads(geojson)
+        self.assertEqual(len(geo["features"]), 2)
+        self.assertEqual(geo["features"][0]["geometry"]["coordinates"], [10.0, 20.0])
+        self.assertEqual(geo["features"][1]["geometry"]["type"], "Polygon")
+        doc = self.load(convert(shp, self.work / "shp.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["record_count"], 2)
+
+        kml = (
+            '<kml xmlns="http://www.opengis.net/kml/2.2"><Document>'
+            '<Placemark><name>Test</name><Point><coordinates>10,20,0</coordinates></Point>'
+            "</Placemark></Document></kml>\n"
+        ).encode("utf-8")
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as archive:
+            archive.writestr("doc.kml", kml)
+        kmz = self.write("places.kmz", data=buffer.getvalue())
+        self.assertEqual(sniff(kmz), "kmz")
+        out_kml = (convert(kmz, self.work / "places.kml").target).read_text(encoding="utf-8")
+        self.assertIn("<coordinates>10,20,0</coordinates>", out_kml)
+        out_geo = (convert(kmz, self.work / "places.geojson").target).read_text(encoding="utf-8")
+        self.assertIn("Test", out_geo)
+
+    def test_las_and_pcd(self) -> None:
+        las = bytearray(227)
+        las[0:4] = b"LASF"
+        las[24], las[25] = 1, 2
+        struct.pack_into("<HII", las, 94, 227, 227, 0)
+        struct.pack_into("<BHIB", las, 104, 1, 28, 3, 0)
+        struct.pack_into("<5I", las, 111, 3, 0, 0, 0, 0)
+        struct.pack_into("<3d", las, 131, 0.01, 0.01, 0.01)
+        cloud = self.write("cloud.las", data=bytes(las))
+        self.assertEqual(sniff(cloud), "las")
+        doc = self.load(convert(cloud, self.work / "las.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["version"], "1.2")
+        self.assertEqual(doc["point_count"], 3)
+        self.assertEqual(doc["scale"], [0.01, 0.01, 0.01])
+
+        pcd = self.write(
+            "cloud.pcd",
+            text=(
+                "# .PCD v0.7\nVERSION 0.7\nFIELDS x y z\nSIZE 4 4 4\nTYPE F F F\n"
+                "COUNT 1 1 1\nWIDTH 3\nHEIGHT 1\nPOINTS 3\nDATA ascii\n"
+                "0.0 0.0 0.0\n1.5 2.5 3.5\n-1.0 4.0 0.5\n"
+            ),
+        )
+        self.assertEqual(sniff(pcd), "pcd")
+        doc = self.load(convert(pcd, self.work / "pcd.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["point_count"], 3)
+        self.assertEqual(doc["coordinate_bounds"]["max"]["z"], 3.5)
+
+    def test_bam_ipfix_and_sflow(self) -> None:
+        sam = b"@HD\tVN:1.6\n@SQ\tSN:chr1\tLN:1000\n"
+        payload = b"BAM\x01" + struct.pack("<I", len(sam)) + sam
+        payload += struct.pack("<II", 1, 5) + b"chr1\x00" + struct.pack("<I", 1000)
+        alignment = (
+            struct.pack("<iiBBHHH", 0, 10, 1, 60, 0, 0, 0)
+            + struct.pack("<Iiii", 0, -1, -1, 0) + b"r"
+        )
+        payload += struct.pack("<I", len(alignment)) + alignment
+        bam = self.write("reads.bam", data=gzip.compress(payload))
+        self.assertEqual(sniff(bam), "bam")
+        doc = self.load(convert(bam, self.work / "bam.json").target)
+        assert isinstance(doc, dict)
+        self.assertIn("SN:chr1", doc["sam_header"])
+        self.assertEqual(doc["references"][0]["length"], 1000)
+        self.assertEqual(doc["alignment_records_scanned"], 1)
+
+        ipfix = self.write(
+            "flow.ipfix",
+            data=struct.pack(">HHIII", 10, 28, 1700000000, 1, 42)
+            + struct.pack(">HHHHHH", 2, 12, 256, 1, 8, 4),
+        )
+        self.assertEqual(sniff(ipfix), "ipfix")
+        doc = self.load(convert(ipfix, self.work / "ipfix.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["observation_domain_id"], 42)
+        self.assertEqual(doc["templates"][0]["template_id"], 256)
+
+        sflow = self.write(
+            "sample.sflow",
+            data=struct.pack(">IIIIIII", 5, 1, 0x0A000001, 1, 7, 1000, 1)
+            + struct.pack(">II", 1, 16) + b"\x00" * 8,
+        )
+        self.assertEqual(sniff(sflow), "sflow")
+        doc = self.load(convert(sflow, self.work / "sflow.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["agent_address"], "10.0.0.1")
+        self.assertEqual(doc["sample_summary"]["flow-sample"], 1)
+
+    def test_nftables_and_djvu(self) -> None:
+        nft = self.write(
+            "rules.nft",
+            text=(
+                "flush ruleset\ntable inet filter {\n  chain input {\n"
+                "    type filter hook input priority 0; policy accept;\n"
+                "    add rule ip protocol tcp dport 22 accept\n  }\n}\n"
+            ),
+        )
+        self.assertEqual(sniff(nft), "nftables")
+        doc = self.load(convert(nft, self.work / "nft.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["table_count"], 1)
+        self.assertEqual(doc["rule_count"], 1)
+        self.assertEqual(doc["tables"][0]["chains"][0]["policy"], "accept")
+
+        dirm = b"\x01" + struct.pack(">I", 2)
+        chunks = b"DIRM" + struct.pack(">I", len(dirm)) + dirm + b"DIR0" + struct.pack(">I", 0)
+        body = b"DJVM" + chunks
+        djvu = self.write("book.djvu", data=b"AT&TFORM" + struct.pack(">I", len(body)) + body)
+        self.assertEqual(sniff(djvu), "djvu")
+        doc = self.load(convert(djvu, self.work / "djvu.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["form_type"], "DJVM")
+        self.assertEqual(doc["page_count"], 2)
+
+    def test_round19_aliases_and_routes(self) -> None:
+        aliases = {
+            "mid": ("mid", "midi", "smf"),
+            "hdr": ("hdr", "rgbe", "radiance"),
+            "ktx2": ("ktx2", "ktx20", "khronostexture"),
+            "ase": ("ase", "aseprite", "asepritefile"),
+            "lz4": ("lz4", "lz4frame", "lz4f"),
+            "chm": ("chm", "htmlhelp", "compiledhtml"),
+            "avro": ("avro", "avroocf", "avrocontainer"),
+            "parquet": ("parquet", "parq", "pq"),
+            "sas7bdat": ("sas7bdat", "sasdata", "sasdataset"),
+            "sav": ("sav", "spss", "spssdata"),
+            "shp": ("shp", "shapefile", "esrishapefile"),
+            "kmz": ("kmz", "googleearth", "kmlzip"),
+            "las": ("las", "lidar", "laspointcloud"),
+            "pcd": ("pcd", "pointcloud", "pclpointcloud"),
+            "bam": ("bam", "binarysam", "bamalignment"),
+            "ipfix": ("ipfix", "netflowv10", "flowipfix"),
+            "sflow": ("sflow", "sflowv5", "sampledflow"),
+            "nftables": ("nftables", "nft", "nftablesconf"),
+            "dex": ("dex", "dalvik", "androiddex"),
+            "djvu": ("djvu", "djv", "djvumultipage"),
+        }
+        for canonical, names in aliases.items():
+            for alias in names:
+                with self.subTest(alias=alias):
+                    self.assertEqual(normalize(canonical), canonical)
+                    self.assertEqual(normalize(alias), canonical)
+        pairs = [
+            ("mid", "json"), ("hdr", "csv"), ("ktx2", "json"), ("ase", "json"),
+            ("lz4", "json"), ("chm", "json"), ("avro", "json"), ("parquet", "csv"),
+            ("sas7bdat", "json"), ("sav", "json"), ("shp", "geojson"), ("kmz", "kml"),
+            ("las", "json"), ("pcd", "json"), ("bam", "json"), ("ipfix", "json"),
+            ("sflow", "json"), ("nftables", "json"), ("dex", "json"), ("djvu", "json"),
         ]
         for source, target in pairs:
             with self.subTest(source=source, target=target):

@@ -13,6 +13,8 @@ from __future__ import annotations
 import html
 import json
 import re
+import struct
+import zipfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any
@@ -2397,3 +2399,195 @@ class TopojsonConverter(Converter):
 
 
 register(TopojsonConverter())
+
+
+# -- ESRI Shapefile and Google Earth KMZ --------------------------------------
+
+_SHP_SHAPE_TYPES = {
+    0: "Null Shape", 1: "Point", 3: "PolyLine", 5: "Polygon",
+    8: "MultiPoint", 11: "PointZ", 13: "PolyLineZ", 15: "PolygonZ",
+    18: "MultiPointZ", 21: "PointM", 23: "PolyLineM", 25: "PolygonM",
+    28: "MultiPointM", 31: "MultiPatch",
+}
+_SHP_REPORTS = frozenset({"json", "csv", "tsv", "md", "txt"})
+
+
+def _shp_points(data: bytes, offset: int, count: int) -> list[list[float]]:
+    points: list[list[float]] = []
+    for i in range(min(count, 1_000_000)):
+        pos = offset + i * 16
+        if pos + 16 > len(data):
+            break
+        points.append([struct.unpack_from("<d", data, pos)[0], struct.unpack_from("<d", data, pos + 8)[0]])
+    return points
+
+
+def _shp_ring_area(ring: list[list[float]]) -> float:
+    return sum(
+        ring[i][0] * ring[i + 1][1] - ring[i + 1][0] * ring[i][1]
+        for i in range(len(ring) - 1)
+    ) / 2.0
+
+
+def _shp_polygon(parts: list[int], points: list[list[float]]) -> dict[str, Any] | None:
+    rings: list[list[list[float]]] = []
+    starts = parts + [len(points)]
+    for i in range(len(parts)):
+        ring = points[starts[i]:starts[i + 1]]
+        if len(ring) >= 4:
+            rings.append(ring)
+    if not rings:
+        return None
+    polygons: list[list[list[list[float]]]] = []
+    for ring in rings:
+        area = _shp_ring_area(ring)
+        # Shapefile outer rings are clockwise (negative signed area).
+        if area < 0 or not polygons:
+            polygons.append([ring])
+        else:
+            polygons[-1].append(ring)
+    if len(polygons) == 1:
+        return {"type": "Polygon", "coordinates": polygons[0]}
+    return {"type": "MultiPolygon", "coordinates": polygons}
+
+
+def _shp_geometry(data: bytes, shape_type: int) -> dict[str, Any] | None:
+    """Parse a Shapefile record body (shape type at offset 0, bbox at 4..35)."""
+    if shape_type == 1:  # Point
+        if len(data) < 20:
+            return None
+        return {"type": "Point", "coordinates": [struct.unpack_from("<d", data, 4)[0], struct.unpack_from("<d", data, 12)[0]]}
+    if shape_type == 8:  # MultiPoint
+        if len(data) < 40:
+            return None
+        count = struct.unpack_from("<I", data, 36)[0]
+        return {"type": "MultiPoint", "coordinates": _shp_points(data, 40, count)}
+    base = shape_type
+    if shape_type > 20:
+        base -= 10  # PointM/PolyLineM/PolygonM/MultiPointM
+    if base in (3, 5):
+        if len(data) < 44:
+            return None
+        num_parts, num_points = struct.unpack_from("<II", data, 36)
+        if 44 + 4 * min(num_parts, 4096) > len(data):
+            return None
+        parts = list(struct.unpack_from("<%dI" % min(num_parts, 4096), data, 44))
+        points = _shp_points(data, 44 + 4 * num_parts, num_points)
+        if base == 3:
+            starts = parts + [len(points)]
+            lines = [points[starts[i]:starts[i + 1]] for i in range(len(parts))]
+            lines = [line for line in lines if len(line) >= 2]
+            if len(lines) == 1:
+                return {"type": "LineString", "coordinates": lines[0]}
+            if lines:
+                return {"type": "MultiLineString", "coordinates": lines}
+            return None
+        return _shp_polygon(parts, points)
+    return None
+
+
+def _parse_shp(data: bytes, limit: int = 10_000) -> tuple[dict[str, Any], dict[str, Any]]:
+    if len(data) < 100 or struct.unpack_from(">I", data, 0)[0] != 9994:
+        raise ConversionFailed("not an ESRI Shapefile")
+    if struct.unpack_from("<I", data, 28)[0] != 1000:
+        raise ConversionFailed("unsupported Shapefile version")
+    shape_type = struct.unpack_from("<I", data, 32)[0]
+    bbox = list(struct.unpack_from("<4d", data, 36))
+    features: list[dict[str, Any]] = []
+    counts: dict[str, int] = {}
+    pos = 100
+    record_count = 0
+    while pos + 8 <= len(data) and record_count < limit:
+        number, word_len = struct.unpack_from(">II", data, pos)
+        body_start = pos + 8
+        body_end = min(len(data), body_start + word_len * 2)
+        if word_len == 0 or body_start + 4 > body_end:
+            break
+        rec_type = struct.unpack_from("<I", data, body_start)[0]
+        geometry = _shp_geometry(data[body_start:body_end], rec_type)
+        label = _SHP_SHAPE_TYPES.get(rec_type, str(rec_type))
+        counts[label] = counts.get(label, 0) + 1
+        if geometry:
+            features.append({
+                "type": "Feature", "id": number,
+                "properties": {"record_number": number, "shape_type": label},
+                "geometry": geometry,
+            })
+        pos = body_end
+        record_count += 1
+    geojson: dict[str, Any] = {"type": "FeatureCollection", "features": features}
+    doc = {
+        "format": "shapefile",
+        "version": 1000,
+        "shape_type": _SHP_SHAPE_TYPES.get(shape_type, str(shape_type)),
+        "file_length_bytes": struct.unpack_from(">I", data, 24)[0] * 2,
+        "bbox": bbox,
+        "record_count": record_count,
+        "feature_count": len(features),
+        "shape_counts": counts,
+    }
+    return doc, geojson
+
+
+class ShpConverter(Converter):
+    name = "shp-convert"
+    sources = frozenset({"shp"})
+    targets = frozenset({"geojson"} | _SHP_REPORTS)
+    cost = 2
+    note = (
+        "Convert ESRI Shapefile geometry (Point/MultiPoint/PolyLine/Polygon) "
+        "to GeoJSON or summarize records, shape types and bounds as "
+        "JSON, CSV, TSV, Markdown or text (input only; .shx/.dbf are optional)"
+    )
+    pairs = frozenset([("shp", "geojson")] + [("shp", t) for t in _SHP_REPORTS])
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        doc, geojson = _parse_shp(source.read_bytes())
+        if ctx.target_ext(target) == "geojson":
+            _write_text(target, json.dumps(geojson, ensure_ascii=False, indent=2))
+            return
+        _report.write_report(target, doc, ctx.target_ext(target), keys=("shape_counts",), title="ESRI Shapefile")
+
+
+class KmzConverter(Converter):
+    name = "kmz-convert"
+    sources = frozenset({"kmz"})
+    targets = frozenset({"kml", "geojson", "json", "csv", "md", "txt"})
+    cost = 2
+    note = (
+        "Extract the embedded KML document from Google Earth .kmz archives "
+        "and convert it to KML, GeoJSON, JSON, CSV, Markdown or text"
+    )
+    pairs = frozenset(("kmz", target) for target in targets)
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        try:
+            with zipfile.ZipFile(source) as archive:
+                kml_names = [
+                    name for name in archive.namelist()
+                    if name.lower().endswith(".kml") and not name.endswith("/")
+                ]
+                if not kml_names:
+                    raise ConversionFailed("no .kml document found inside the KMZ archive")
+                preferred = next((name for name in kml_names if name.lower() == "doc.kml"), kml_names[0])
+                payload = archive.read(preferred)
+        except (OSError, zipfile.BadZipFile) as exc:
+            raise ConversionFailed(f"invalid KMZ archive: {exc}") from exc
+        kml_text = payload.decode("utf-8-sig", errors="replace")
+        dst = ctx.target_ext(target)
+        if dst == "kml":
+            _write_text(target, kml_text)
+            return
+        rows = _kml_rows(kml_text)
+        if dst == "geojson":
+            _write_text(target, json.dumps(_geojson_object(rows), ensure_ascii=False, indent=2))
+        elif dst == "csv":
+            _write_text(target, _delimited(rows))
+        elif dst in ("md", "txt"):
+            _report.write_report(target, {"entries": rows}, dst, keys=("entries",), title="Google Earth KMZ")
+        else:
+            _write_text(target, json.dumps(rows, ensure_ascii=False, indent=2))
+
+
+register(ShpConverter())
+register(KmzConverter())

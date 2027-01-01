@@ -142,10 +142,15 @@ def _ffmpeg_has_encoder(name: str) -> bool:
 
 
 def _drop_unavailable_audio_targets(pairs: set[tuple[str, str]]) -> set[tuple[str, str]]:
-    """Remove targets whose encoder is missing from the current ffmpeg build."""
+    """Remove targets whose encoder is missing from the current ffmpeg build.
+
+    Standard MIDI Files are parsed structurally by ``mid-meta`` but ffmpeg
+    cannot encode MIDI, so ``mid`` must never be advertised as an ffmpeg target.
+    """
+    filtered = {(source, target) for source, target in pairs if target != "mid"}
     if _ffmpeg_has_encoder("libspeex"):
-        return pairs
-    return {(source, target) for source, target in pairs if target != "spx"}
+        return filtered
+    return {(source, target) for source, target in filtered if target != "spx"}
 
 
 def _audio_args(target: str, ctx: ConvertContext) -> list[str]:
