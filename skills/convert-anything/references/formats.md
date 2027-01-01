@@ -1,8 +1,8 @@
 # Supported formats and options
 
-The routing graph uses 486 canonical output formats and 337 registered converters,
-exposing 13,227 direct conversion pairs and 227,989 routable format pairs.
-Recognition accepts 1,923 input names: real extensions, codec names, container
+The routing graph uses 506 canonical output formats and 357 registered converters,
+exposing 13,620 direct conversion pairs and 246,497 routable format pairs.
+Recognition accepts 1,977 input names: real extensions, codec names, container
 names and aliases from `alias_data.py`. Every alias is normalized to a canonical
 format before routing, and a canonical name always wins over an alias, so
 `docm`, `avif` or `mka` are never rewritten into another format.
@@ -15,19 +15,20 @@ format before routing, and a canonical name always wins over an alias, so
 | image | `png` `jpg` `webp` `avif` `heic` `bmp` `gif` `tiff` `ico` `icns` `jp2` `qoi` `pcx` `sgi` `dds` `ppm` `pgm` `pbm` `tga` `svg` `pdf` `eps` (output only) `xbm` `xpm` `psd` `cur` `fli` (input only) `im` `msp` `fits` `dcx` `blp` `gbr` |
 | audio | `mp3` `wav` `flac` `aac` `m4a` `m4b` `ogg` `opus` `wma` `aiff` `ac3` `eac3` `caf` `amr` `wv` `mka` `tta` `mp2` `au` `gsm` `voc` `alac` `g722` `spx` |
 | video | `mp4` `mkv` `webm` `avi` `mov` `flv` `wmv` `m4v` `ts` `m2ts` `ogv` `3gp` `vob` `asf` `f4v` `mpg` `m1v` `m2v` `h261` `h263` `h264` `hevc` |
-| archive | `zip` `tar` `tar.gz` `tar.bz2` `tar.xz` `7z` `gz` `bz2` `xz` `zst` `br` `ar` `cpio` `lzma` `lzip` `z` `deb` `jar` `apk` `whl` `iso` `egg` `rpm` plus directories (`dir`) |
+| archive | `zip` `tar` `tar.gz` `tar.bz2` `tar.xz` `7z` `gz` `bz2` `xz` `zst` `br` `ar` `cpio` `lzma` `lzip` `z` `deb` `jar` `apk` `whl` `iso` `egg` `rpm` `cab` `dmg` plus directories (`dir`) |
+| binary | `exe` `elf` `macho` `wasm` `class` `lnk` `dcm` `swf` `jxl` `xcf` `dta` (metadata, input only) |
 | document | `docx` `docm` `dotx` `dotm` `xlsx` `xlsm` `xltx` `xltm` `xlam` `pptx` `pptm` `potx` `potm` `ppsx` `ppsm` `odt` `ods` `odp` `fodt` `fods` `fodp` `odg` `fodg` `ott` `ots` `otp` `odc` `odm` `docbook` `ps` `wordml` `spreadsheetml` `xps` `ofd` `sylk` `dif` `dbf` `gnumeric` `vsdx` `drawio` `msg` `epub` `rtf` `ipynb` `fb2` `sqlite` `eml` `mbox` `ics` `vcf` `mobi` `azw3` `emlx` `abw` `doc` `xls` `ppt` `sxw` `jats` |
 | subtitle | `srt` `vtt` `ass` `ssa` `sbv` `lrc` `ttml` `sub` `smi` `scc` `mpl2` `usf` `microdvd` |
 | geospatial | `gpx` `kml` `geojson` `geojsonl` `wkt` `wkb` `geohash` `osm` `tcx` `nmea` `igc` `gpkg` |
-| structured | `rss` `atom` `sitemap` `opml` `har` `junit` `dot` `dotenv` `mermaid` `qif` `ofx` `patch` `mt940` `ledger` `camt` `beancount` `fix` `po` `spdx` `gedcom` `debcontrol` `tap` `sarif` `cucumber` `openapi` `graphql` `jsonschema` `wsdl` `proto` `thrift` `jsonrpc` `xmlrpc` `sse` `jsonld` `testng` `nunit` `cobertura` `trx` `xunit` `checkstyle` `pmd` `lcov` `clover` `bai2` `nacha` `cyclonedx` `x12` `edifact` `hl7` `xbrl` `taskpaper` |
+| structured | `rss` `atom` `sitemap` `opml` `har` `junit` `dot` `dotenv` `mermaid` `qif` `ofx` `patch` `mt940` `ledger` `camt` `beancount` `fix` `po` `spdx` `gedcom` `debcontrol` `tap` `sarif` `cucumber` `openapi` `graphql` `jsonschema` `wsdl` `proto` `thrift` `jsonrpc` `xmlrpc` `sse` `jsonld` `testng` `nunit` `cobertura` `trx` `xunit` `checkstyle` `pmd` `lcov` `clover` `bai2` `nacha` `cyclonedx` `x12` `edifact` `hl7` `xbrl` `taskpaper` `pom` `topojson` `urlfile` `strings` `webloc` |
 | bio | `fasta` `fastq` `bed` `gff` `gtf` `genbank` `pdb` `sam` `newick` `clustal` `stockholm` `phylip` `wig` `nexus` `mmcif` `paf` `gfa` `embl` `bedgraph` `maf` `gff3` `bedpe` `obo` `phyloxml` `ped` `bim` `agp` `psl` `ab1` `axt` `chain` |
 | markup | `rst` `org` `adoc` `mediawiki` `tex` `bbcode` `man` `textile` `creole` `pod` `rdoc` `plantuml` `djot` `gemtext` |
 | ops | `syslog` `accesslog` `hosts` `errorlog` `w3clog` `netflow` `nmap` `zeek` `snort` |
 | ml | `arff` `libsvm` `npy` `npz` `vw` |
-| mesh | `obj` `stl` `ply` `off` `gcode` `3mf` `gltf` `glb` `dae` `amf` |
+| mesh | `obj` `stl` `ply` `off` `gcode` `3mf` `gltf` `glb` `dae` `amf` `dxf` |
 | citation | `bib` `ris` `csljson` `nbib` `endnote` `mods` `cff` |
 | serialization | `cbor` `msgpack` `bson` `pbtxt` `sexp` `bencode` `edn` `gml` `ntriples` `nquads` `turtle` `json5` `hjson` `ubjson` `kdl` `ron` `phpserialize` `netstring` `sqldump` `pickle` |
-| config | `crontab` `fstab` `ldif` `desktop` `systemd` `sshconfig` `dns` `reg` `xresources` `dockerfile` `pkgconfig` `wireguard` `robots` `hcl` `nginx` `apacheconf` `gitconfig` `makefile` `netrc` `resolv` `sysctl` `logrotate` `haproxy` `dnsmasq` `sudoers` `squid` `gitignore` `npmrc` `cmake` `k8s` `editorconfig` `gitattributes` `gitmodules` `interfaces` `mailmap` `codeowners` `dockerignore` `netplan` `caddy` `hocon` `sieve` `passwd` `osrelease` `procfile` `htpasswd` `group` `sourceslist` `requirements` `exports` `iptables` |
+| config | `crontab` `fstab` `ldif` `desktop` `systemd` `sshconfig` `dns` `reg` `xresources` `dockerfile` `pkgconfig` `wireguard` `robots` `hcl` `nginx` `apacheconf` `gitconfig` `makefile` `netrc` `resolv` `sysctl` `logrotate` `haproxy` `dnsmasq` `sudoers` `squid` `gitignore` `npmrc` `cmake` `k8s` `editorconfig` `gitattributes` `gitmodules` `interfaces` `mailmap` `codeowners` `dockerignore` `netplan` `caddy` `hocon` `sieve` `passwd` `osrelease` `procfile` `htpasswd` `group` `sourceslist` `requirements` `exports` `iptables` `htaccess` |
 | telemetry | `prometheus` `pcap` `logfmt` `influx` `statsd` `graphite` `cef` `ltsv` `pcapng` `leef` `journal` `otel` `gelf` `audit` `loki` `ecs` `sysmon` `winlog` `dmesg` `strace` |
 | chemistry | `sdf` `xyz` `mol2` `cml` `smiles` `mol` `pdbqt` `gro` `pqr` `gjf` `inchi` `inchikey` `poscar` |
 | games | `pgn` `sgf` `fen` `epd` `uci` `pbn` `perft` |
@@ -151,7 +152,18 @@ Aliases: `jpeg → jpg`, `tif → tiff`, `htm → html`, `yml → yaml`, `tgz �
 `ucscaxt → axt`, `pairwisealign → axt`, `ucscchain → chain`,
 `chainfile → chain`, `type1ascii → pfa`, `postscriptfontascii → pfa`,
 `vaspposcar → poscar`, `vaspstructure → poscar`, `geopackage → gpkg`,
-`ogcgeopackage → gpkg`.
+`ogcgeopackage → gpkg`,
+`dll → exe`, `ocx → exe`, `so → elf`, `axf → elf`, `mach-o → macho`,
+`dylib → macho`, `webassembly → wasm`, `wsm → wasm`, `javaclass → class`,
+`classfile → class`, `shelllink → lnk`, `windowslink → lnk`,
+`dicom → dcm`, `dicomfile → dcm`, `shockwave → swf`, `flash → swf`,
+`jpegxl → jxl`, `jpeg-xl → jxl`, `gimpxcf → xcf`, `gimp → xcf`,
+`stata → dta`, `statadta → dta`, `udif → dmg`, `appledmg → dmg`,
+`mscab → cab`, `cabinet → cab`, `autocaddxf → dxf`, `dxfdrawing → dxf`,
+`mavenpom → pom`, `pomxml → pom`, `topology → topojson`, `topo → topojson`,
+`internetshortcut → urlfile`, `msurl → urlfile`, `appstrings → strings`,
+`osxstrings → strings`, `macoswebloc → webloc`, `urlplist → webloc`,
+`apachehtaccess → htaccess`, `dothtaccess → htaccess`.
 Office/ODF/EPUB names
 (`docx`, `xlsx`, `pptx`, `odt`, `ods`, `odp`, `epub`) are read as text/table
 containers, not rendered documents; macro-enabled, template and slideshow
@@ -502,6 +514,26 @@ magic bytes second; an explicit `--from` always wins.
 | pfa-convert | Adobe Type 1 PFA (ASCII) font headers and FontInfo → JSON/CSV/TSV/Markdown/txt (input only) | Python standard library |
 | poscar-convert | VASP POSCAR/CONTCAR crystal structures → JSON/CSV/TSV/Markdown/txt (input only) | Python standard library |
 | gpkg-convert | OGC GeoPackage contents, geometry columns and SRS → JSON/CSV/TSV/Markdown/txt (input only) | sqlite3 |
+| exe-meta | PE/COFF executables (DOS header, machine, subsystem, sections) → JSON/CSV/TSV/Markdown/txt (input only) | Python standard library |
+| elf-meta | ELF objects (ident, entry, program and section headers) → JSON/CSV/TSV/Markdown/txt (input only) | Python standard library |
+| macho-meta | Mach-O binaries and fat slices (load commands, dylibs, UUID) → JSON/CSV/TSV/Markdown/txt (input only) | Python standard library |
+| wasm-meta | WebAssembly modules (version and section layout) → JSON/CSV/TSV/Markdown/txt (input only) | Python standard library |
+| class-meta | Java class files (version, constant pool, members) → JSON/CSV/TSV/Markdown/txt (input only) | Python standard library |
+| lnk-meta | Windows ShellLink shortcuts (flags, times, target strings) → JSON/CSV/TSV/Markdown/txt (input only) | Python standard library |
+| dcm-meta | DICOM file meta group (transfer syntax, SOP class) → JSON/CSV/TSV/Markdown/txt (input only) | Python standard library |
+| swf-meta | SWF animations (version, stage rect, tags) → JSON/CSV/TSV/Markdown/txt (input only) | Python standard library |
+| jxl-meta | JPEG XL containers and codestreams (ISOBMFF boxes) → JSON/CSV/TSV/Markdown/txt (input only) | Python standard library |
+| xcf-meta | GIMP XCF images (version, dimensions, properties) → JSON/CSV/TSV/Markdown/txt (input only) | Python standard library |
+| dta-meta | Stata datasets releases 113-118 (byte order, K/N) → JSON/CSV/TSV/Markdown/txt (input only) | Python standard library |
+| dmg-meta | Apple UDIF/DMG koly trailers (forks, checksums) → JSON/CSV/TSV/Markdown/txt (input only) | Python standard library |
+| cab-meta | Microsoft CAB cabinets (folders, compression, file table) → JSON/CSV/TSV/Markdown/txt (input only) | Python standard library |
+| dxf-meta | AutoCAD DXF drawings (header vars, layers, entities) → JSON/CSV/TSV/Markdown/txt (input only) | Python standard library |
+| topojson-convert | TopoJSON topologies → GeoJSON (arc decoding) or JSON/CSV/TSV/Markdown/txt summaries | Python standard library |
+| webloc-convert | macOS .webloc bookmarks → URL / Windows .url / JSON reports | plistlib |
+| urlfile-convert | Windows .url InternetShortcuts → URL / macOS .webloc / JSON reports | Python standard library |
+| strings-convert | Apple .strings localization tables → JSON/CSV/TSV/Markdown/txt | Python standard library |
+| htaccess-convert | Apache .htaccess directives and scopes → JSON/CSV/TSV/Markdown/txt (input only) | Python standard library |
+| pom-convert | Maven POM coordinates and dependencies → JSON/CSV/TSV/Markdown/txt | xml.etree |
 
 - `cur/fli → png`, `wav → gsm/voc`, `mp4 → m1v/m2v`: cursor and animation images,
   legacy audio codecs and raw MPEG elementary streams.
@@ -544,6 +576,12 @@ magic bytes second; an explicit `--from` always wins.
   EDI and healthcare interchanges, XBRL facts, task lists, Gemini capsules,
   system and developer configs, firewall and syscall logs, ML datasets,
   alignment records, Type 1 font headers, crystal structures and GeoPackages.
+- `exe/elf/macho/wasm/class → json`, `lnk/dcm/swf/jxl/xcf/dta → json`,
+  `dmg/cab → json`, `dxf → json/csv`, `pom/htaccess/strings → json/csv`,
+  `topojson → geojson`, `webloc ↔ urlfile`, `urlfile/url → url/webloc/json`:
+  binary container inspection (headers, sections, load commands, file
+  tables), CAD drawings, Maven projects, Apache overrides, localization
+  tables, OS shortcuts and TopoJSON topology decoding.
 
 ## Common routes
 
@@ -901,6 +939,12 @@ by converters that do not use them.
   unnamed species); GeoPackage inspection reads metadata tables without
   decoding geometry blobs. Gemtext, os-release, sources.list, requirements and
   exports round-trips are structural and drop comments or formatting.
+- Binary container formats (exe, elf, macho, wasm, class, lnk, dcm, swf, jxl,
+  xcf, dta, dmg, cab, dxf) are input-only metadata readers: they never
+  repackage or execute the input. DICOM parsing covers the file meta group
+  (0002,xxxx); Stata DTA covers releases 113-118 (older releases are
+  rejected with guidance); LZMA-compressed SWF bodies are reported but not
+  decoded; Mach-O parsing handles fat binaries plus 32/64-bit headers.
 - Byte-level gzip routes are deliberately expensive so the router will not use
   them as a shortcut between media domains.
 - Application formats are structural conversions: iCalendar/vCard styling,

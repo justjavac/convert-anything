@@ -1,7 +1,7 @@
 """Extension aliases recognized by convert-anything.
 
 These aliases map real-world file extensions onto the canonical formats in
-``formats.GROUPS``. They make the skill accept 1,923 input format names while
+``formats.GROUPS``. They make the skill accept 1,977 input format names while
 keeping the routing graph small: every alias is resolved to one canonical
 format before conversion. Text-style aliases are read as UTF-8 text; media
 aliases are decoded by content sniffing in ffmpeg/Pillow.
@@ -1238,6 +1238,32 @@ for _canonical, _names in _ROUND17_ALIASES.items():
     for _name in _names:
         EXTENSION_ALIASES[_name] = _canonical
 
+_ROUND18_ALIASES = {
+    "exe": ("exe", "dll", "ocx"),
+    "elf": ("elf", "so", "axf"),
+    "macho": ("macho", "mach-o", "dylib"),
+    "wasm": ("wasm", "webassembly", "wsm"),
+    "class": ("class", "javaclass", "classfile"),
+    "lnk": ("lnk", "shelllink", "windowslink"),
+    "dcm": ("dcm", "dicom", "dicomfile"),
+    "swf": ("swf", "shockwave", "flash"),
+    "jxl": ("jxl", "jpegxl", "jpeg-xl"),
+    "xcf": ("xcf", "gimpxcf", "gimp"),
+    "dta": ("dta", "stata", "statadta"),
+    "dmg": ("dmg", "udif", "appledmg"),
+    "cab": ("cab", "mscab", "cabinet"),
+    "dxf": ("dxf", "autocaddxf", "dxfdrawing"),
+    "pom": ("pom", "mavenpom", "pomxml"),
+    "topojson": ("topojson", "topology", "topo"),
+    "urlfile": ("urlfile", "internetshortcut", "msurl"),
+    "strings": ("strings", "appstrings", "osxstrings"),
+    "webloc": ("webloc", "macoswebloc", "urlplist"),
+    "htaccess": ("htaccess", "apachehtaccess", "dothtaccess"),
+}
+for _canonical, _names in _ROUND18_ALIASES.items():
+    for _name in _names:
+        EXTENSION_ALIASES[_name] = _canonical
+
 # Keep canonical names authoritative even if they appeared in a blob above.
 for _canonical in (
     "txt", "md", "html", "xml", "json", "csv", "tsv", "yaml", "ini",
@@ -1306,5 +1332,8 @@ for _canonical in (
     "htpasswd", "group", "sourceslist", "requirements", "exports",
     "iptables", "dmesg", "strace", "vw", "axt", "chain", "pfa",
     "poscar", "gpkg",
+    "exe", "elf", "macho", "wasm", "class", "lnk", "dcm", "swf",
+    "jxl", "xcf", "dta", "dmg", "cab", "dxf", "pom", "topojson",
+    "urlfile", "strings", "webloc", "htaccess",
 ):
     EXTENSION_ALIASES[_canonical] = _canonical

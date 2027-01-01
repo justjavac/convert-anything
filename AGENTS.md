@@ -9,9 +9,9 @@
 - 用户以自然语言提出转换请求；Agent 加载 `skills/convert-anything/SKILL.md`
   后完成探测、规划、执行与验证。CLI 与 Python API 只是 skill 调用的执行层。
 - 目标：文本 / 数据、图片、音频、视频、归档格式之间尽可能互相转换。
-- 口径：**1923 种可识别输入格式名**（去重后的扩展名、编码器名、ffmpeg 容器名与别名），
-  归一化为 **486 种规范输出格式**、由 **337 个转换器**执行；直接转换 **13227 对**，
-  经多步路由可达 **227,989 / 235,710 对（96.7%）**。不要混为一谈。
+- 口径：**1977 种可识别输入格式名**（去重后的扩展名、编码器名、ffmpeg 容器名与别名），
+  归一化为 **506 种规范输出格式**、由 **357 个转换器**执行；直接转换 **13620 对**，
+  经多步路由可达 **246,497 / 255,530 对（96.5%）**。不要混为一谈。
 - 方法：小转换器 + 代价图路由。没有单一"万能编码器"，而是把每个可实现的
   单向能力注册为 `Converter`，由路由器串联多步链条。
 - 边界：不联网、不上传文件、不嵌入模型；能力来自本机 Python、Pillow 与 ffmpeg。
@@ -32,7 +32,7 @@ convert_anything/
   cli.py               # argparse CLI（UTF-8 stdio）
   core.py              # 路由、转换、probe、doctor、batch
   formats.py           # 格式别名合并、分组、魔数嗅探
-  alias_data.py        # 1917 个输入别名 token（共 1923 个可识别输入名）
+  alias_data.py        # 1971 个输入别名 token（共 1977 个可识别输入名）
   deps.py              # 可选依赖发现（跨平台二进制解析）与安装提示
   fonts.py             # 跨平台字体发现与 CJK 判定
   pdfwrite.py          # 最小 PDF 写入器（可选文本页 + Flate 图像页）
@@ -41,24 +41,25 @@ convert_anything/
     text.py            # 标准库文本/结构化数据转换与 uu/ASCII85/quoted-printable/yEnc/XXencode/Base32/Base85 编码
     image.py           # Pillow 光栅图像转换（含 CUR/FLI/FITS/DCX/GBR 输入与 BLP 输出；能力按 Pillow 构建动态探测）
     ffmpeg_media.py    # 音频（含 GSM/Voc）、视频（含 m1v/m2v 原生码流）、抽帧、波形
-    archive.py         # zip/tar 系列、ar/cpio、7z、gz、bz2、xz、lzma、lzip、Unix compress (.Z)、Debian .deb、JAR/APK/Wheel 包信息
+    archive.py         # zip/tar 系列、ar/cpio、7z、gz、bz2、xz、lzma、lzip、Unix compress (.Z)、Debian .deb、JAR/APK/Wheel、CAB 与 DMG 元数据
     document.py        # PDF/DOCX/XLSX/PPTX（含宏模板与放映变体）/ODF（含模板与图形）/EPUB/RTF/ipynb/FB2/StarWriter SXW/JATS 文章 XML 文本抽取、表格导出、PDF 渲染
     edi.py             # EDI X12、UN/EDIFACT、HL7 v2 与 XBRL/iXBRL 结构化报文
+    binmeta.py         # PE/COFF、ELF、Mach-O、Java class、WASM、Windows ShellLink、DICOM、SWF、JPEG XL、GIMP XCF、Stata DTA、DMG 与 CAB 二进制容器元数据
     subtitle.py        # SRT/VTT/ASS/SSA/SBV/LRC/USF/MPL2/MicroDVD/SCC(CEA-608) 互转
     special.py         # 文本→图片/PDF、图片→ASCII、SVG、OCR
-    scenario.py        # plist/properties/sqlite/eml/mbox/ics/vcf、CycloneDX SBOM、TaskPaper 等应用数据
-    geoweb.py          # KML/GeoJSON/GeoJSONL/WKT/OSM、RSS/Atom/sitemap/OPML、HAR/JUnit/DOT/dotenv、TCX/NMEA/IGC、OGC GeoPackage
+    scenario.py        # plist/properties/sqlite/eml/mbox/ics/vcf、CycloneDX SBOM、TaskPaper、.webloc 与 .url 快捷方式等应用数据
+    geoweb.py          # KML/GeoJSON/GeoJSONL/WKT/OSM、RSS/Atom/sitemap/OPML、HAR/JUnit/DOT/dotenv、TCX/NMEA/IGC、OGC GeoPackage、TopoJSON
     bio.py             # FASTA/FASTQ/BED/GFF/GTF/GenBank、PDB、SAM、Newick、Clustal、Stockholm、PAF/GFA/EMBL、OBO、phyloXML、PLINK PED/BIM、NCBI AGP、BLAT PSL、ABIF 色谱、UCSC AXT/chain
     finance.py         # QIF/OFX/MT940/Ledger/CAMT/Beancount 交易与账单、FIX 协议消息、BAI2 银行对账、NACHA ACH 文件
     markup.py          # RST/Org/AsciiDoc/MediaWiki/LaTeX/BBCode/Textile/Creole、Djot、Gemtext、Mermaid↔DOT、roff man、POD
     ops.py             # syslog、访问日志、hosts
     mlformats.py       # ARFF、LIBSVM、Vowpal Wabbit、NPZ 归档
-    mesh3d.py          # OBJ/STL/PLY/OFF、3MF、glTF 2.0、COLLADA、AMF 网格与 G-code 刀路（二进制 glTF 见 binary.py）
+    mesh3d.py          # OBJ/STL/PLY/OFF、3MF、glTF 2.0、COLLADA、AMF 网格、G-code 刀路与 AutoCAD DXF（二进制 glTF 见 binary.py）
     vcs.py             # unified diff 补丁
     citation.py        # BibTeX、RIS、CSL JSON、MEDLINE/NBIB、EndNote、MODS、CITATION.cff 文献格式
-    serialization.py   # CBOR、MessagePack、BSON、JSONC、JSON5、Hjson、UBJSON、KDL、RON、PHP serialize、netstring、SQL dump、pbtxt、N-Quads、Turtle 编解码（pickle opcode 反汇编见 binary.py）
+    serialization.py   # CBOR、MessagePack、BSON、JSONC、JSON5、Hjson、UBJSON、KDL、RON、PHP serialize、netstring、SQL dump、pbtxt、N-Quads、Turtle、Apple .strings 编解码（pickle opcode 反汇编见 binary.py）
     sysconf.py         # crontab、fstab、LDIF、.desktop、systemd、SSH 配置、DNS 区域、Windows 注册表、Unix passwd/group、os-release、Procfile、NFS exports、iptables-save
-    devconfig.py       # HCL、nginx、Apache httpd、Caddy、HAProxy、dnsmasq、gitconfig、Makefile、Debian control、netrc、resolv.conf、sysctl、logrotate、EditorConfig、gitattributes、gitmodules、Debian interfaces、git mailmap、CODEOWNERS、dockerignore、Netplan、htpasswd、apt sources.list、pip requirements（HOCON/Sieve 见 idl.py）
+    devconfig.py       # HCL、nginx、Apache httpd、Caddy、HAProxy、dnsmasq、gitconfig、Makefile、Debian control、netrc、resolv.conf、sysctl、logrotate、EditorConfig、gitattributes、gitmodules、Debian interfaces、git mailmap、CODEOWNERS、dockerignore、Netplan、htpasswd、apt sources.list、pip requirements、.htaccess、Maven POM（HOCON/Sieve 见 idl.py）
     api.py             # OpenAPI/Swagger、GraphQL SDL、JSON Schema 与 WSDL 接口规范
     idl.py             # Protocol Buffers .proto、Apache Thrift IDL、HOCON 与 Sieve 邮件过滤脚本
     wire.py            # JSON-RPC 2.0、XML-RPC、Server-Sent Events 与 JSON-LD

@@ -4581,3 +4581,71 @@ for _converter in (
     PhpserializeConverter(), NetstringConverter(), SqldumpConverter(),
 ):
     register(_converter)
+
+
+# -- Apple .strings localization tables --------------------------------------
+
+_STRINGS_REPORTS = frozenset({"json", "csv", "tsv", "md", "txt"})
+
+_STRINGS_ESCAPES = {
+    "\\n": "\n", "\\t": "\t", "\\r": "\r", '\\"': '"',
+    "\\\\": "\\", "\\'": "'",
+}
+
+
+def _strings_unescape(value: str) -> str:
+    output: list[str] = []
+    index = 0
+    while index < len(value):
+        if value[index] == "\\" and index + 1 < len(value):
+            pair = value[index:index + 2]
+            if pair in _STRINGS_ESCAPES:
+                output.append(_STRINGS_ESCAPES[pair])
+                index += 2
+                continue
+            if value[index + 1] in "01234567":
+                octal = value[index + 1:index + 4]
+                try:
+                    output.append(chr(int(octal, 8)))
+                    index += 4
+                    continue
+                except ValueError:
+                    pass
+        output.append(value[index])
+        index += 1
+    return "".join(output)
+
+
+def _parse_strings(text: str) -> dict[str, Any]:
+    entries: list[dict[str, str]] = []
+    for match in re.finditer(
+        r'"((?:[^"\\]|\\.)*)"\s*=\s*"((?:[^"\\]|\\.)*)"\s*;', text
+    ):
+        entries.append({
+            "key": _strings_unescape(match.group(1)),
+            "value": _strings_unescape(match.group(2)),
+        })
+    return {"format": "strings", "count": len(entries), "entries": entries}
+
+
+class StringsConverter(Converter):
+    name = "strings-convert"
+    sources = frozenset({"strings"})
+    targets = _STRINGS_REPORTS
+    cost = 2
+    note = (
+        "Convert Apple .strings localization tables to JSON, CSV, TSV, "
+        "Markdown or text, decoding quoted keys and escape sequences"
+    )
+    pairs = frozenset(("strings", target) for target in _STRINGS_REPORTS)
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        document = _parse_strings(_report.read_text(source))
+        if not document["entries"]:
+            raise ConversionFailed("no \"key\" = \"value\" entries found")
+        _report.write_report(
+            target, document, ctx.target_ext(target), keys=("entries",), title="Apple .strings"
+        )
+
+
+register(StringsConverter())
