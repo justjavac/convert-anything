@@ -1137,3 +1137,97 @@ class TaskpaperConverter(Converter):
 
 
 register(TaskpaperConverter())
+
+
+# -- macOS .webloc and Windows .url Internet shortcuts ------------------------
+
+_SHORTCUT_REPORTS = frozenset({"json", "csv", "tsv", "md", "txt"})
+
+
+def _write_shortcut(target: Path, url: str, label: str, ctx: ConvertContext, doc: dict[str, Any]) -> None:
+    kind = ctx.target_ext(target)
+    if kind == "url":
+        _report.write_text(target, url + "\n")
+        return
+    if kind == "urlfile":
+        _report.write_text(target, f"[InternetShortcut]\nURL={url}\n")
+        return
+    if kind == "webloc":
+        _report.write_text(
+            target,
+            '<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" '
+            '"http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n'
+            '<plist version="1.0">\n<dict>\n\t<key>URL</key>\n'
+            f"\t<string>{url}</string>\n</dict>\n</plist>\n",
+        )
+        return
+    _report.write_report(target, doc, kind, title=label)
+
+
+class WeblocConverter(Converter):
+    name = "webloc-convert"
+    sources = frozenset({"webloc"})
+    targets = frozenset({"url", "urlfile"} | _SHORTCUT_REPORTS)
+    cost = 2
+    note = (
+        "Extract the URL from macOS .webloc property-list bookmarks and write "
+        "it as a plain URL, a Windows .url InternetShortcut, or a JSON, CSV, "
+        "TSV, Markdown or text summary"
+    )
+    pairs = frozenset(
+        ("webloc", target) for target in {"url", "urlfile"} | _SHORTCUT_REPORTS
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        try:
+            plist = plistlib.loads(source.read_bytes())
+        except (ValueError, plistlib.InvalidFileException) as exc:
+            raise ConversionFailed(f"invalid .webloc property list: {exc}") from exc
+        url = ""
+        if isinstance(plist, dict):
+            value = plist.get("URL", "")
+            if isinstance(value, str):
+                url = value
+        if not url:
+            raise ConversionFailed("no URL key found in the .webloc property list")
+        document = {"format": "webloc", "url": url}
+        _write_shortcut(target, url, "macOS .webloc bookmark", ctx, document)
+
+
+class UrlfileConverter(Converter):
+    name = "urlfile-convert"
+    sources = frozenset({"urlfile"})
+    targets = frozenset({"url", "webloc"} | _SHORTCUT_REPORTS)
+    cost = 2
+    note = (
+        "Convert Windows .url InternetShortcut files: extract the target URL "
+        "as a plain URL, a macOS .webloc property list, or a JSON, CSV, TSV, "
+        "Markdown or text summary of every field"
+    )
+    pairs = frozenset(
+        ("urlfile", target) for target in {"url", "webloc"} | _SHORTCUT_REPORTS
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        fields: dict[str, str] = {}
+        section = ""
+        for line in _read_text(source).splitlines():
+            stripped = line.strip()
+            if not stripped or stripped.startswith((";", "#")):
+                continue
+            if stripped.startswith("[") and stripped.endswith("]"):
+                section = stripped[1:-1]
+                continue
+            if "=" in stripped:
+                key, _, value = stripped.partition("=")
+                fields[f"{section}.{key.strip()}" if section else key.strip()] = value.strip()
+        url = fields.get("InternetShortcut.URL", "")
+        if not url:
+            raise ConversionFailed("no InternetShortcut URL= entry found")
+        document = {"format": "urlfile", "url": url, "fields": fields}
+        _write_shortcut(target, url, "Windows InternetShortcut", ctx, document)
+
+
+register(WeblocConverter())
+register(UrlfileConverter())

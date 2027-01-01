@@ -20,6 +20,9 @@ from typing import Any
 from xml.etree import ElementTree as ET
 
 from ..errors import ConversionFailed
+from . import report as _report
+
+_REPORT_TARGETS = ("json", "csv", "tsv", "md", "txt")
 from .base import Converter, ConvertContext, register
 
 _MAX_ELEMENTS = 2_000_000
@@ -1391,3 +1394,84 @@ register(ThreeMfConverter())
 register(GltfConverter())
 register(DaeConverter())
 register(AmfConverter())
+
+
+# -- AutoCAD DXF (Drawing Exchange Format, text) -----------------------------
+
+def _dxf_pairs(text: str):
+    lines = text.splitlines()
+    for index in range(0, len(lines) - 1, 2):
+        code_token = lines[index].strip()
+        try:
+            yield int(code_token), lines[index + 1]
+        except ValueError:
+            continue
+
+
+def _parse_dxf(text: str) -> dict[str, Any]:
+    header: dict[str, Any] = {}
+    layers: list[dict[str, Any]] = []
+    blocks: list[str] = []
+    entities: dict[str, int] = {}
+    section = ""
+    header_var = ""
+    pending_block = False
+    for code, value in _dxf_pairs(text):
+        stripped = value.strip()
+        if code == 0:
+            if stripped == "SECTION":
+                pending_block = False
+                continue
+            if stripped == "ENDSEC":
+                section = ""
+                continue
+            if section == "ENTITIES":
+                entities[stripped] = entities.get(stripped, 0) + 1
+            elif section == "BLOCKS" and stripped == "BLOCK":
+                blocks.append("")
+                pending_block = True
+                continue
+        if code == 2 and not section:
+            section = stripped
+        elif code == 2 and section == "BLOCKS" and pending_block and stripped:
+            blocks[-1] = stripped
+            pending_block = False
+        elif code == 9 and stripped.startswith("$"):
+            header_var = stripped
+        elif code == 9:
+            header_var = ""
+        elif header_var and stripped:
+            header[header_var] = stripped
+            header_var = ""
+        if section == "TABLES" and code == 2 and stripped and stripped != "TABLE":
+            layers.append({"name": stripped})
+    return {
+        "header_variables": header,
+        "layer_count": len(layers),
+        "layers": layers[:256],
+        "block_names": [name for name in blocks if name][:256],
+        "entity_count": sum(entities.values()),
+        "entities": [{"type": name, "count": count} for name, count in entities.items()],
+    }
+
+
+class DxfConverter(Converter):
+    name = "dxf-meta"
+    sources = frozenset({"dxf"})
+    targets = frozenset(_REPORT_TARGETS)
+    cost = 3
+    note = (
+        "Inspect AutoCAD DXF drawings: header variables, layers, blocks and "
+        "entity type counts as JSON, CSV, TSV, Markdown or text (input only)"
+    )
+    pairs = frozenset(("dxf", target) for target in _REPORT_TARGETS)
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        document = _parse_dxf(_report.read_text(source))
+        _report.write_report(
+            target, document, ctx.target_ext(target),
+            keys=("entities", "layers"), title="AutoCAD DXF",
+        )
+
+
+register(DxfConverter())

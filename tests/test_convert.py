@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zlib
 from pathlib import Path
 
 from convert_anything import batch_convert, convert, doctor, find_route, probe
@@ -4145,7 +4146,7 @@ class DeveloperOpsScienceTests(unittest.TestCase):
         for alias, canonical in (
             ("tf", "hcl"), ("terraform", "hcl"), ("hcl2", "hcl"),
             ("nginx.conf", "nginx"), ("nginxconf", "nginx"),
-            ("httpd", "apacheconf"), ("apache2", "apacheconf"), ("htaccess", "apacheconf"),
+            ("httpd", "apacheconf"), ("apache2", "apacheconf"), ("apacheconf", "apacheconf"),
             ("gitconfigfile", "gitconfig"),
             ("mk", "makefile"), ("gnumake", "makefile"),
             ("control", "debcontrol"), ("deb822", "debcontrol"),
@@ -8796,6 +8797,433 @@ class RoundSeventeenFormatTests(unittest.TestCase):
             ("iptables", "json"), ("dmesg", "csv"), ("strace", "json"),
             ("vw", "csv"), ("axt", "json"), ("chain", "csv"), ("pfa", "json"),
             ("poscar", "json"), ("gpkg", "json"),
+        ]
+        for source, target in pairs:
+            with self.subTest(source=source, target=target):
+                self.assertTrue(find_route(source, target))
+
+
+class RoundEighteenFormatTests(unittest.TestCase):
+    """End-to-end coverage for the 18th format expansion."""
+
+    def setUp(self) -> None:
+        self.temp = tempfile.TemporaryDirectory(prefix="ca-round18-test-")
+        self.work = Path(self.temp.name)
+
+    def tearDown(self) -> None:
+        self.temp.cleanup()
+
+    def write(self, name: str, text: str | None = None, data: bytes | None = None) -> Path:
+        path = self.work / name
+        if data is not None:
+            path.write_bytes(data)
+        else:
+            path.write_text(text or "", encoding="utf-8", newline="\n")
+        return path
+
+    def load(self, path: Path) -> object:
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    def test_exe_and_elf(self) -> None:
+        data = bytearray(64 + 24 + 240 + 80)
+        data[0:2] = b"MZ"
+        struct.pack_into("<I", data, 0x3C, 64)
+        data[64:68] = b"PE\x00\x00"
+        struct.pack_into("<HHIIIHH", data, 68, 0x8664, 2, 0, 0, 0, 240, 0x0022)
+        opt = 64 + 24
+        struct.pack_into("<H", data, opt, 0x20B)
+        struct.pack_into("<I", data, opt + 16, 0x1000)
+        struct.pack_into("<Q", data, opt + 24, 0x140000000)
+        struct.pack_into("<H", data, opt + 68, 3)
+        for i, name in enumerate((b".text\x00\x00\x00", b".rdata\x00\x00")):
+            off = opt + 240 + i * 40
+            data[off:off + 8] = name
+            struct.pack_into("<I", data, off + 36, 0x60000020)
+        exe = self.write("demo.exe", data=bytes(data))
+        self.assertEqual(sniff(exe), "exe")
+        doc = self.load(convert(exe, self.work / "exe.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["machine"], "x86-64")
+        self.assertEqual(doc["optional_header"]["format"], "pe32+")
+        self.assertEqual(doc["optional_header"]["subsystem"], "windows-console")
+        self.assertEqual(doc["sections_count"], 2)
+        csv = (convert(exe, self.work / "exe.csv").target).read_text(encoding="utf-8")
+        self.assertIn(".text", csv)
+
+        elf_data = bytearray(128 + 128 + 8)
+        elf_data[:4] = b"\x7fELF"
+        elf_data[4] = 2
+        elf_data[5] = 1
+        struct.pack_into("<HHI", elf_data, 16, 3, 62, 1)
+        struct.pack_into("<QQQ", elf_data, 24, 0x1000, 64, 128)
+        struct.pack_into("<IHHHHHH", elf_data, 48, 0, 64, 56, 1, 64, 2, 1)
+        struct.pack_into("<IIQQQQQQ", elf_data, 64, 1, 5, 0, 0, 0, 256, 256, 4096)
+        stroff = 256
+        elf_data[stroff:stroff + 8] = b"\x00.text\x00"
+        struct.pack_into("<IIQQQQIIQQ", elf_data, 128 + 64, 1, 3, 0, 0, stroff, 7, 0, 0, 0, 0)
+        elf = self.write("demo.elf", data=bytes(elf_data))
+        self.assertEqual(sniff(elf), "elf")
+        doc = self.load(convert(elf, self.work / "elf.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["type"], "shared")
+        self.assertEqual(doc["machine"], "x86-64")
+        self.assertEqual(doc["sections"][1]["name"], ".text")
+        self.assertEqual(doc["program_headers"][0]["type"], "load")
+
+    def test_macho_wasm_and_class(self) -> None:
+        fat = bytearray(8 + 20 + 12)
+        fat[:4] = b"\xca\xfe\xba\xbe"
+        struct.pack_into(">I", fat, 4, 1)
+        struct.pack_into(">IIIII", fat, 8, 0x01000007, 3, 28, 12, 12)
+        fat[28:32] = b"\xcf\xfa\xed\xfe"
+        fatmac = self.write("demo.fat", data=bytes(fat))
+        self.assertEqual(sniff(fatmac), "macho")
+        doc = self.load(convert(fatmac, self.work / "fat.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["format"], "mach-o-fat")
+        self.assertEqual(doc["slices"][0]["cpu"], "x86-64")
+
+        le = bytearray(56 + 24)
+        le[:4] = b"\xcf\xfa\xed\xfe"
+        struct.pack_into("<IIIII", le, 4, 0x01000007, 3, 2, 1, 24)
+        struct.pack_into("<II", le, 32, 0x1B, 24)
+        le[40:56] = bytes(range(16))
+        macho = self.write("demo.dylib", data=bytes(le))
+        self.assertEqual(sniff(macho), "macho")
+        doc = self.load(convert(macho, self.work / "macho.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["bits"], 64)
+        self.assertEqual(doc["load_command_list"][0]["uuid"], bytes(range(16)).hex())
+
+        body = bytes([4]) + b"test"
+        wasm = self.write(
+            "demo.wasm",
+            data=b"\x00asm" + struct.pack("<I", 1) + bytes([0, len(body)]) + body,
+        )
+        self.assertEqual(sniff(wasm), "wasm")
+        doc = self.load(convert(wasm, self.work / "wasm.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["version"], 1)
+        self.assertEqual(doc["sections"][0]["name"], "test")
+
+        utf8 = bytes([1]) + struct.pack(">H", 7) + b"Example"
+        cls = bytes([7]) + struct.pack(">H", 1)
+        class_data = (
+            b"\xca\xfe\xba\xbe" + struct.pack(">HH", 0, 52)
+            + struct.pack(">H", 3) + utf8 + cls
+            + struct.pack(">HHHHHH", 0x0021, 2, 0, 0, 2, 3)
+            + struct.pack(">H", 1)
+        )
+        klass = self.write("Example.class", data=class_data)
+        self.assertEqual(sniff(klass), "class")
+        doc = self.load(convert(klass, self.work / "class.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["class_file_version"], "52.0")
+        self.assertEqual(doc["this_class"], "Example")
+        self.assertEqual(doc["methods_count"], 3)
+
+    def test_lnk_dcm_and_swf(self) -> None:
+        lnk_data = bytearray(76 + 2 + 20)
+        lnk_data[0:4] = b"\x4c\x00\x00\x00"
+        lnk_data[4:20] = bytes.fromhex("0114020000000000c000000000000046")
+        struct.pack_into("<I", lnk_data, 20, 0x0088)
+        struct.pack_into("<I", lnk_data, 24, 0x20)
+        struct.pack_into("<Q", lnk_data, 52, 1024)
+        struct.pack_into("<H", lnk_data, 76, 10)
+        lnk_data[78:98] = "target.lnk".encode("utf-16-le")
+        lnk = self.write("shortcut.lnk", data=bytes(lnk_data))
+        self.assertEqual(sniff(lnk), "lnk")
+        doc = self.load(convert(lnk, self.work / "lnk.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["strings"]["relative_path"], "target.lnk")
+        self.assertEqual(doc["file_size"], 1024)
+
+        element = (
+            struct.pack("<HH", 0x0002, 0x0010) + b"UI" + struct.pack("<H", 20)
+            + b"1.2.840.10008.1.2.1\x00"
+        )
+        dcm = self.write("scan.dcm", data=b"\x00" * 128 + b"DICM" + element)
+        self.assertEqual(sniff(dcm), "dcm")
+        doc = self.load(convert(dcm, self.work / "dcm.json").target)
+        assert isinstance(doc, dict)
+        self.assertIn("explicit VR little endian", doc["transfer_syntax"])
+        self.assertEqual(doc["meta_elements"][0]["tag"], "TransferSyntaxUID")
+
+        nbits = 15
+        total_bits = 5 + 4 * nbits
+        size = (total_bits + 7) // 8
+        accumulator = nbits << (total_bits - 5)
+        shift = total_bits - 5 - nbits
+        for value in (0, 5500, 0, 4000):
+            accumulator |= value << shift
+            shift -= nbits
+        accumulator <<= 8 * size - total_bits
+        body = accumulator.to_bytes(size, "big") + struct.pack("<HH", 24 << 8, 1)
+        body += struct.pack("<H", 0)
+        swf = self.write(
+            "anim.swf",
+            data=b"CWS" + bytes([6]) + struct.pack("<I", 8 + len(body))
+            + zlib.compress(body),
+        )
+        self.assertEqual(sniff(swf), "swf")
+        doc = self.load(convert(swf, self.work / "swf.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["version"], 6)
+        self.assertEqual(doc["compression"], "zlib")
+        self.assertEqual(doc["frame_count"], 1)
+        self.assertEqual(doc["stage_rect_twips"]["xmax"], 5500)
+
+    def test_jxl_xcf_and_dta(self) -> None:
+        container = b"\x00\x00\x00\x0cJXL \r\n\x87\n"
+        ftyp = struct.pack(">I", 16) + b"ftyp" + b"jxl " + struct.pack(">I", 0)
+        jxl = self.write("cover.jxl", data=container + ftyp)
+        self.assertEqual(sniff(jxl), "jxl")
+        doc = self.load(convert(jxl, self.work / "jxl.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["boxes"][0]["brand"], "jxl ")
+        raw = self.write("raw.jxl", data=b"\xff\x0a" + b"\x08" * 32)
+        self.assertEqual(sniff(raw), "jxl")
+        doc = self.load(convert(raw, self.work / "raw.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["container"], "naked codestream")
+
+        xcf = self.write(
+            "paint.xcf",
+            data=b"gimp xcf file" + struct.pack(">III", 640, 480, 0)
+            + struct.pack(">II", 0, 0) + struct.pack(">I", 0) * 2,
+        )
+        self.assertEqual(sniff(xcf), "xcf")
+        doc = self.load(convert(xcf, self.work / "xcf.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["width"], 640)
+        self.assertEqual(doc["base_type"], "RGB")
+
+        dta = self.write(
+            "data.dta",
+            text=(
+                "<stata_dta><header><release>118</release><byteorder>LSF</byteorder>"
+                "<K>3</K><N>100</N><label>demo</label><timestamp>01 Jan 2026</timestamp>"
+                "</header><map>0100000000000000</map>"
+            ),
+        )
+        self.assertEqual(sniff(dta), "dta")
+        doc = self.load(convert(dta, self.work / "dta.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["release"], "118")
+        self.assertEqual(doc["observations"], 100)
+
+    def test_dmg_and_cab(self) -> None:
+        trailer = bytearray(512)
+        trailer[0:4] = b"koly"
+        struct.pack_into(">I", trailer, 4, 4)
+        struct.pack_into(">Q", trailer, 8, 512)
+        struct.pack_into(">I", trailer, 16, 0)
+        struct.pack_into(">Q", trailer, 32, 1024)
+        struct.pack_into(">I", trailer, 60, 1)
+        trailer[64:80] = bytes(range(16))
+        struct.pack_into(">I", trailer, 80, 2)
+        struct.pack_into(">I", trailer, 84, 128)
+        trailer[88:216] = b"\x01" * 128
+        plist = (
+            b"<?xml version=\"1.0\"?><plist version=\"1.0\"><dict>"
+            b"<key>blkx</key><string>blkx-data</string></dict></plist>"
+        )
+        trailer[216:216 + len(plist)] = plist
+        dmg = self.write("disk.dmg", data=b"\x00" * 512 + bytes(trailer))
+        self.assertEqual(sniff(dmg), "dmg")
+        doc = self.load(convert(dmg, self.work / "dmg.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["data_fork_length"], 1024)
+        self.assertEqual(doc["segment_id"], bytes(range(16)).hex())
+        self.assertIn("blkx", json.dumps(doc.get("resource_fork_properties", {})))
+
+        cab_data = bytearray(36 + 8 + 16 + 10 + 1)
+        cab_data[0:4] = b"MSCF"
+        struct.pack_into("<I", cab_data, 8, len(cab_data))
+        struct.pack_into("<I", cab_data, 16, 44)
+        cab_data[24] = 3
+        cab_data[25] = 1
+        struct.pack_into("<H", cab_data, 26, 1)
+        struct.pack_into("<H", cab_data, 28, 1)
+        struct.pack_into("<H", cab_data, 32, 0xABCD)
+        struct.pack_into("<I", cab_data, 36, 44)
+        struct.pack_into("<H", cab_data, 40, 1)
+        struct.pack_into("<H", cab_data, 42, 1)  # MSZIP
+        struct.pack_into("<I", cab_data, 44, 10)
+        struct.pack_into("<H", cab_data, 58, 0x20)
+        cab_data[60:70] = b"readme.txt"
+        cab_data[70] = 0
+        cab = self.write("pack.cab", data=bytes(cab_data))
+        self.assertEqual(sniff(cab), "cab")
+        doc = self.load(convert(cab, self.work / "cab.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["version"], "1.3")
+        self.assertEqual(doc["folders"][0]["compression"], "MSZIP")
+        self.assertEqual(doc["files"][0]["name"], "readme.txt")
+
+    def test_dxf_pom_and_topojson(self) -> None:
+        dxf = self.write(
+            "draw.dxf",
+            text=(
+                "999\nAutoCAD DXF\n0\nSECTION\n2\nHEADER\n"
+                "9\n$ACADVER\n1\nAC1032\n0\nENDSEC\n"
+                "0\nSECTION\n2\nTABLES\n0\nTABLE\n2\nLAYER\n"
+                "0\nLAYER\n2\nWalls\n0\nENDTAB\n0\nENDSEC\n"
+                "0\nSECTION\n2\nENTITIES\n0\nLINE\n8\nWalls\n"
+                "0\nLINE\n8\nWalls\n0\nCIRCLE\n8\nFixtures\n0\nENDSEC\n0\nEOF\n"
+            ),
+        )
+        self.assertEqual(sniff(dxf), "dxf")
+        doc = self.load(convert(dxf, self.work / "dxf.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["entity_count"], 3)
+        self.assertEqual(doc["header_variables"]["$ACADVER"], "AC1032")
+        self.assertIn("Walls", [layer["name"] for layer in doc["layers"]])
+        csv = (convert(dxf, self.work / "dxf.csv").target).read_text(encoding="utf-8")
+        self.assertIn("LINE", csv)
+
+        pom = self.write(
+            "pom.pom",
+            text=(
+                '<?xml version="1.0"?>\n<project xmlns="http://maven.apache.org/POM/4.0.0">\n'
+                "  <modelVersion>4.0.0</modelVersion>\n  <groupId>com.example</groupId>\n"
+                "  <artifactId>demo</artifactId>\n  <version>1.0.0</version>\n"
+                "  <dependencies>\n    <dependency>\n      <groupId>junit</groupId>\n"
+                "      <artifactId>junit</artifactId>\n      <version>4.13</version>\n"
+                "      <scope>test</scope>\n    </dependency>\n  </dependencies>\n</project>\n"
+            ),
+        )
+        self.assertEqual(sniff(pom), "pom")
+        doc = self.load(convert(pom, self.work / "pom.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["artifact_id"], "demo")
+        self.assertEqual(doc["dependency_count"], 1)
+        self.assertEqual(doc["dependencies"][0]["scope"], "test")
+
+        topo = self.write(
+            "map.topojson",
+            text=json.dumps({
+                "type": "Topology",
+                "transform": {"scale": [0.5, 0.5], "translate": [0.0, 0.0]},
+                "arcs": [[[10, 20], [2, 0], [0, 2]], [[1, 1], [-1, -1]]],
+                "objects": {
+                    "area": {
+                        "type": "Polygon", "arcs": [[0, -2]],
+                        "id": "z1", "properties": {"name": "Zone"},
+                    },
+                },
+            }),
+        )
+        self.assertEqual(sniff(topo), "topojson")
+        geojson = (convert(topo, self.work / "map.geojson").target).read_text(encoding="utf-8")
+        geo = json.loads(geojson)
+        self.assertEqual(geo["type"], "FeatureCollection")
+        ring = geo["features"][0]["geometry"]["coordinates"][0]
+        self.assertEqual(ring[0], [5.0, 10.0])
+        self.assertEqual(len(ring), 5)
+        self.assertEqual(ring[3], [0.0, 0.0])  # negative arc index -> reversed
+        doc = self.load(convert(topo, self.work / "topo.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["arc_count"], 2)
+        self.assertTrue(doc["quantized"])
+
+    def test_urlfile_strings_webloc_and_htaccess(self) -> None:
+        urlfile = self.write(
+            "link.url", text="[InternetShortcut]\nURL=https://example.com/docs\nIconIndex=0\n",
+        )
+        self.assertEqual(sniff(urlfile), "urlfile")
+        doc = self.load(convert(
+            urlfile, self.work / "url.json",
+            source_format="urlfile", target_format="json", overwrite=True,
+        ).target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["url"], "https://example.com/docs")
+        webloc_out = (convert(
+            urlfile, self.work / "link.back.webloc",
+            source_format="urlfile", target_format="webloc", overwrite=True,
+        ).target).read_text(encoding="utf-8")
+        self.assertIn("https://example.com/docs", webloc_out)
+        url_out = (convert(
+            self.work / "link.back.webloc", self.work / "link.back2.url",
+            source_format="webloc", target_format="url", overwrite=True,
+        ).target).read_text(encoding="utf-8")
+        self.assertEqual(url_out.strip(), "https://example.com/docs")
+
+        webloc = self.write(
+            "page.webloc",
+            text=(
+                '<?xml version="1.0" encoding="UTF-8"?>\n'
+                '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" '
+                '"http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n'
+                '<plist version="1.0">\n<dict>\n\t<key>URL</key>\n'
+                "\t<string>https://example.org</string>\n</dict>\n</plist>\n"
+            ),
+        )
+        self.assertEqual(sniff(webloc), "webloc")
+        doc = self.load(convert(webloc, self.work / "webloc.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["url"], "https://example.org")
+
+        strings = self.write(
+            "Localizable.strings",
+            text='/* demo */\n"app.name" = "My App";\n"welcome" = "Hello, \\"world\\"!";\n',
+        )
+        self.assertEqual(sniff(strings), "strings")
+        doc = self.load(convert(strings, self.work / "strings.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["count"], 2)
+        self.assertEqual(doc["entries"][1]["value"], 'Hello, "world"!')
+
+        htaccess = self.write(
+            ".htaccess",
+            text=(
+                "# demo\nRewriteEngine On\nRewriteRule ^old/(.*)$ new/$1 [R=301,L]\n"
+                "DirectoryIndex index.html\nAuthType Basic\n"
+            ),
+        )
+        self.assertEqual(sniff(htaccess), "htaccess")
+        doc = self.load(convert(htaccess, self.work / "ht.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["directive_count"], 4)
+        self.assertEqual(doc["counts"]["rewriterule"], 1)
+        md = (convert(htaccess, self.work / "ht.md").target).read_text(encoding="utf-8")
+        self.assertIn("rewriteengine", md.lower())
+
+    def test_round18_aliases_and_routes(self) -> None:
+        aliases = {
+            "exe": ("exe", "dll", "ocx"),
+            "elf": ("elf", "so", "axf"),
+            "macho": ("macho", "mach-o", "dylib"),
+            "wasm": ("wasm", "webassembly", "wsm"),
+            "class": ("class", "javaclass", "classfile"),
+            "lnk": ("lnk", "shelllink", "windowslink"),
+            "dcm": ("dcm", "dicom", "dicomfile"),
+            "swf": ("swf", "shockwave", "flash"),
+            "jxl": ("jxl", "jpegxl", "jpeg-xl"),
+            "xcf": ("xcf", "gimpxcf", "gimp"),
+            "dta": ("dta", "stata", "statadta"),
+            "dmg": ("dmg", "udif", "appledmg"),
+            "cab": ("cab", "mscab", "cabinet"),
+            "dxf": ("dxf", "autocaddxf", "dxfdrawing"),
+            "pom": ("pom", "mavenpom", "pomxml"),
+            "topojson": ("topojson", "topology", "topo"),
+            "urlfile": ("urlfile", "internetshortcut", "msurl"),
+            "strings": ("strings", "appstrings", "osxstrings"),
+            "webloc": ("webloc", "macoswebloc", "urlplist"),
+            "htaccess": ("htaccess", "apachehtaccess", "dothtaccess"),
+        }
+        for canonical, names in aliases.items():
+            for alias in names:
+                with self.subTest(alias=alias):
+                    self.assertEqual(normalize(canonical), canonical)
+                    self.assertEqual(normalize(alias), canonical)
+        pairs = [
+            ("exe", "json"), ("elf", "csv"), ("macho", "json"), ("wasm", "md"),
+            ("class", "json"), ("lnk", "json"), ("dcm", "json"), ("swf", "json"),
+            ("jxl", "json"), ("xcf", "json"), ("dta", "json"), ("dmg", "json"),
+            ("cab", "json"), ("dxf", "json"), ("pom", "json"), ("topojson", "geojson"),
+            ("urlfile", "url"), ("webloc", "urlfile"), ("strings", "json"),
+            ("htaccess", "json"),
         ]
         for source, target in pairs:
             with self.subTest(source=source, target=target):

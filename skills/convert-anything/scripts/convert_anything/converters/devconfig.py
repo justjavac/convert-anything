@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
+from xml.etree import ElementTree as ET
 
 from ..errors import ConversionFailed
 from . import report as _report
@@ -3516,3 +3517,163 @@ class RequirementsConverter(Converter):
 register(HtpasswdConverter())
 register(SourceslistConverter())
 register(RequirementsConverter())
+
+
+# -- Apache .htaccess -----------------------------------------------------------
+
+_HTACCESS_REPORTS = frozenset({"json", "csv", "tsv", "md", "txt"})
+_HTACCESS_SECTIONS = {"ifmodule", "ifdefine", "ifversion", "iffile", "files", "filesmatch", "directory", "location", "limit"}
+
+
+def _parse_htaccess(text: str) -> dict[str, Any]:
+    directives: list[dict[str, Any]] = []
+    scope: list[str] = []
+    lines = text.splitlines()
+    for number, line in enumerate(lines, start=1):
+        stripped = line.strip()
+        if not stripped:
+            continue
+        if stripped.startswith("#"):
+            continue
+        if stripped.startswith("<") and stripped.endswith(">"):
+            inner = stripped[1:-1].strip()
+            name, _, args = inner.partition(" ")
+            if name.lower().startswith("/"):
+                if scope:
+                    scope.pop()
+            elif name.lower() in _HTACCESS_SECTIONS or name.lower().startswith("if"):
+                scope.append(f"{name.lower()}:{args.strip()}")
+            continue
+        tokens = stripped.split()
+        directives.append({
+            "line": number,
+            "name": tokens[0].lower(),
+            "args": tokens[1:],
+            "scope": scope[-1] if scope else "",
+        })
+    counts: dict[str, int] = {}
+    for item in directives:
+        counts[item["name"]] = counts.get(item["name"], 0) + 1
+    return {
+        "format": "htaccess",
+        "directive_count": len(directives),
+        "directives": directives,
+        "counts": counts,
+    }
+
+
+class HtaccessConverter(Converter):
+    name = "htaccess-convert"
+    sources = frozenset({"htaccess"})
+    targets = _HTACCESS_REPORTS
+    cost = 2
+    note = (
+        "Convert Apache .htaccess files: directive names, arguments and "
+        "<IfModule>/<Files> scopes as JSON, CSV, TSV, Markdown or text"
+    )
+    pairs = frozenset(("htaccess", target) for target in _HTACCESS_REPORTS)
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        document = _parse_htaccess(_report.read_text(source))
+        if not document["directives"]:
+            raise ConversionFailed("no Apache directives found")
+        _report.write_report(
+            target, document, ctx.target_ext(target), keys=("directives",), title="Apache .htaccess"
+        )
+
+
+# -- Maven POM -------------------------------------------------------------------
+
+_POM_REPORTS = frozenset({"json", "csv", "tsv", "md", "txt"})
+
+
+def _pom_text(element: ET.Element | None) -> str:
+    if element is None:
+        return ""
+    return (element.text or "").strip()
+
+
+def _pom_child(element: ET.Element, name: str) -> ET.Element | None:
+    return element.find(name) if element is not None else None
+
+
+def _parse_pom(root: ET.Element) -> dict[str, Any]:
+    tag = root.tag
+    if "}" in tag:
+        namespace = tag.split("}", 1)[0] + "}"
+    else:
+        namespace = ""
+
+    def find(parent: ET.Element | None, name: str) -> ET.Element | None:
+        return parent.find(f"{namespace}{name}") if parent is not None else None
+
+    parent = find(root, "parent")
+    dependencies: list[dict[str, str]] = []
+    for dependency in (find(root, "dependencies") or ET.Element("x")).findall(
+        f"{namespace}dependency"
+    ):
+        dependencies.append({
+            "group_id": _pom_text(find(dependency, "groupId")),
+            "artifact_id": _pom_text(find(dependency, "artifactId")),
+            "version": _pom_text(find(dependency, "version")),
+            "scope": _pom_text(find(dependency, "scope")),
+            "optional": _pom_text(find(dependency, "optional")),
+            "type": _pom_text(find(dependency, "type")) or "jar",
+        })
+    properties = {}
+    properties_element = find(root, "properties")
+    if properties_element is not None:
+        for child in properties_element:
+            properties[child.tag.split("}")[-1]] = (child.text or "").strip()
+    doc: dict[str, Any] = {
+        "format": "pom",
+        "model_version": _pom_text(find(root, "modelVersion")),
+        "group_id": _pom_text(find(root, "groupId")) or _pom_text(find(parent, "groupId")),
+        "artifact_id": _pom_text(find(root, "artifactId")),
+        "version": _pom_text(find(root, "version")) or _pom_text(find(parent, "version")),
+        "packaging": _pom_text(find(root, "packaging")) or "jar",
+        "name": _pom_text(find(root, "name")),
+        "description": _pom_text(find(root, "description")),
+        "parent": {
+            "group_id": _pom_text(find(parent, "groupId")),
+            "artifact_id": _pom_text(find(parent, "artifactId")),
+            "version": _pom_text(find(parent, "version")),
+        } if parent is not None else {},
+        "modules": [
+            _pom_text(module) for module in (find(root, "modules") or ET.Element("x")).findall(
+                f"{namespace}module"
+            )
+        ],
+        "properties": properties,
+        "dependency_count": len(dependencies),
+        "dependencies": dependencies,
+    }
+    return doc
+
+
+class PomConverter(Converter):
+    name = "pom-convert"
+    sources = frozenset({"pom"})
+    targets = _POM_REPORTS
+    cost = 2
+    note = (
+        "Convert Maven POM files: project coordinates, parent, modules, "
+        "properties and the dependency list as JSON, CSV, TSV, Markdown or text"
+    )
+    pairs = frozenset(("pom", target) for target in _POM_REPORTS)
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        try:
+            root = ET.parse(source).getroot()
+        except ET.ParseError as exc:
+            raise ConversionFailed(f"invalid POM XML: {exc}") from exc
+        if not root.tag.split("}")[-1] == "project":
+            raise ConversionFailed("not a Maven POM file (missing <project> root)")
+        document = _parse_pom(root)
+        _report.write_report(
+            target, document, ctx.target_ext(target), keys=("dependencies",), title="Maven POM"
+        )
+
+
+register(HtaccessConverter())
+register(PomConverter())

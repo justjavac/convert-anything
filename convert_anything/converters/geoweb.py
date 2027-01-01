@@ -2227,3 +2227,173 @@ class GpkgConverter(Converter):
 
 
 register(GpkgConverter())
+
+
+# -- TopoJSON topology --------------------------------------------------------
+
+_TOPOJSON_REPORTS = frozenset({"json", "csv", "tsv", "md", "txt"})
+
+
+def _topojson_decode_arcs(topology: dict[str, Any]) -> list[list[list[float]]]:
+    transform = topology.get("transform") or {}
+    scale = transform.get("scale") or [1.0, 1.0]
+    translate = transform.get("translate") or [0.0, 0.0]
+    decoded: list[list[list[float]]] = []
+    for arc in topology.get("arcs") or []:
+        if not isinstance(arc, list):
+            continue
+        points: list[list[float]] = []
+        current = [0.0, 0.0]
+        for delta in arc:
+            if not isinstance(delta, (list, tuple)) or len(delta) < 2:
+                continue
+            current[0] += delta[0]
+            current[1] += delta[1]
+            points.append([
+                current[0] * scale[0] + translate[0],
+                current[1] * scale[1] + translate[1],
+            ])
+        decoded.append(points)
+    return decoded
+
+
+def _topojson_ring(arc_indexes: list[Any], arcs: list[list[list[float]]]) -> list[list[float]]:
+    ring: list[list[float]] = []
+    for raw_index in arc_indexes:
+        if not isinstance(raw_index, int):
+            ring.extend(_topojson_ring(raw_index, arcs))
+            continue
+        index = raw_index if raw_index >= 0 else -raw_index - 1
+        if index >= len(arcs):
+            continue
+        points = list(arcs[index])
+        if raw_index < 0:
+            points = points[::-1]
+        if ring and points and ring[-1] == points[0]:
+            ring.extend(points[1:])
+        else:
+            ring.extend(points)
+    return ring
+
+
+def _topojson_position(value: Any, transform: dict[str, Any] | None) -> Any:
+    if transform and isinstance(value, (list, tuple)) and len(value) >= 2 and all(
+        isinstance(item, (int, float)) for item in value[:2]
+    ):
+        scale = transform.get("scale") or [1.0, 1.0]
+        translate = transform.get("translate") or [0.0, 0.0]
+        return [
+            value[0] * scale[0] + translate[0],
+            value[1] * scale[1] + translate[1],
+        ]
+    return value
+
+
+def _topojson_geometry(
+    geometry: dict[str, Any],
+    arcs: list[list[list[float]]],
+    transform: dict[str, Any] | None,
+) -> dict[str, Any] | None:
+    if not isinstance(geometry, dict):
+        return None
+    geo_type = geometry.get("type")
+    if geo_type == "GeometryCollection":
+        children = [
+            child for child in (
+                _topojson_geometry(item, arcs, transform)
+                for item in geometry.get("geometries") or []
+            ) if child
+        ]
+        return {"type": "GeometryCollection", "geometries": children}
+    out: dict[str, Any] = {"type": geo_type}
+    if geometry.get("id") is not None:
+        out["id"] = geometry["id"]
+    if geometry.get("properties") is not None:
+        out["properties"] = geometry["properties"]
+    if geo_type in ("Point", "MultiPoint"):
+        out["coordinates"] = _topojson_position(geometry.get("coordinates"), transform)
+    elif geo_type == "LineString":
+        out["coordinates"] = _topojson_ring(geometry.get("arcs") or [], arcs)
+    elif geo_type == "MultiLineString":
+        out["coordinates"] = [
+            _topojson_ring(part, arcs) for part in geometry.get("arcs") or []
+        ]
+    elif geo_type == "Polygon":
+        out["coordinates"] = [
+            _topojson_ring(part, arcs) for part in geometry.get("arcs") or []
+        ]
+    elif geo_type == "MultiPolygon":
+        out["coordinates"] = [
+            [_topojson_ring(part, arcs) for part in polygon]
+            for polygon in geometry.get("arcs") or []
+        ]
+    else:
+        return None
+    return out
+
+
+def _parse_topojson(topology: dict[str, Any]) -> dict[str, Any]:
+    arcs = _topojson_decode_arcs(topology)
+    transform = topology.get("transform")
+    features: list[dict[str, Any]] = []
+    for name, geometry in (topology.get("objects") or {}).items():
+        converted = _topojson_geometry(geometry, arcs, transform)
+        if not converted:
+            continue
+        feature = {"type": "Feature"}
+        if converted.get("id") is not None:
+            feature["id"] = converted["id"]
+            feature["properties"] = {"id": converted["id"], **(geometry.get("properties") or {})}
+        else:
+            feature["properties"] = geometry.get("properties") or {"name": name}
+        feature["geometry"] = {key: value for key, value in converted.items() if key != "id"}
+        features.append(feature)
+    doc: dict[str, Any] = {
+        "type": "FeatureCollection",
+        "features": features,
+    }
+    if topology.get("bbox"):
+        doc["bbox"] = topology["bbox"]
+    return doc
+
+
+class TopojsonConverter(Converter):
+    name = "topojson-convert"
+    sources = frozenset({"topojson"})
+    targets = frozenset({"geojson"} | _TOPOJSON_REPORTS)
+    cost = 2
+    note = (
+        "Convert TopoJSON topologies to GeoJSON by delta-decoding arcs and "
+        "applying the quantization transform, or summarize objects, arcs and "
+        "properties as JSON, CSV, TSV, Markdown or text"
+    )
+    pairs = frozenset(
+        [("topojson", "geojson")] + [("topojson", target) for target in _TOPOJSON_REPORTS]
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        topology = _report.read_json(source, "TopoJSON")
+        if not isinstance(topology, dict) or "arcs" not in topology and "objects" not in topology:
+            raise ConversionFailed("not a TopoJSON topology (no objects/arcs found)")
+        if ctx.target_ext(target) == "geojson":
+            _report.write_text(target, _report.dump_json(_parse_topojson(topology)))
+            return
+        arcs = _topojson_decode_arcs(topology)
+        document = {
+            "type": "Topology",
+            "object_count": len(topology.get("objects") or {}),
+            "objects": [
+                {"name": name, "type": (geometry or {}).get("type", "")}
+                for name, geometry in (topology.get("objects") or {}).items()
+            ],
+            "arc_count": len(arcs),
+            "arc_points": sum(len(arc) for arc in arcs),
+            "quantized": bool(topology.get("transform")),
+            "bbox": topology.get("bbox"),
+        }
+        _report.write_report(
+            target, document, ctx.target_ext(target), keys=("objects",), title="TopoJSON"
+        )
+
+
+register(TopojsonConverter())
