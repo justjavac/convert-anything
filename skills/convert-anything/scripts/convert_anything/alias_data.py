@@ -1,7 +1,7 @@
 """Extension aliases recognized by convert-anything.
 
 These aliases map real-world file extensions onto the canonical formats in
-``formats.GROUPS``. They make the skill accept 1,806 input format names while
+``formats.GROUPS``. They make the skill accept 1,923 input format names while
 keeping the routing graph small: every alias is resolved to one canonical
 format before conversion. Text-style aliases are read as UTF-8 text; media
 aliases are decoded by content sniffing in ffmpeg/Pillow.
@@ -1212,6 +1212,32 @@ for _canonical, _names in _ROUND16_ALIASES.items():
     for _name in _names:
         EXTENSION_ALIASES[_name] = _canonical
 
+_ROUND17_ALIASES = {
+    "x12": ("x12", "ansix12", "edix12"),
+    "edifact": ("edifact", "unedifact", "edi"),
+    "hl7": ("hl7", "hl7v2", "hl7message"),
+    "xbrl": ("xbrl", "ixbrl", "xbrlreport"),
+    "taskpaper": ("taskpaper", "tasklist", "taskpaperfile"),
+    "gemtext": ("gemtext", "gmi", "gemini"),
+    "htpasswd": ("htpasswd", "apachehtpasswd", "htpasswdfile"),
+    "group": ("group", "etcgroup", "unixgroup"),
+    "sourceslist": ("sourceslist", "aptsources", "sources"),
+    "requirements": ("requirements", "piprequirements", "requirementstxt"),
+    "exports": ("exports", "nfsexports", "etcexports"),
+    "iptables": ("iptables", "iptablessave", "netfilter"),
+    "dmesg": ("dmesg", "kernellog", "dmesglog"),
+    "strace": ("strace", "stracelog", "syscalltrace"),
+    "vw": ("vw", "vowpalwabbit", "vowpal"),
+    "axt": ("axt", "ucscaxt", "pairwisealign"),
+    "chain": ("chain", "ucscchain", "chainfile"),
+    "pfa": ("pfa", "type1ascii", "postscriptfontascii"),
+    "poscar": ("poscar", "vaspposcar", "vaspstructure"),
+    "gpkg": ("gpkg", "geopackage", "ogcgeopackage"),
+}
+for _canonical, _names in _ROUND17_ALIASES.items():
+    for _name in _names:
+        EXTENSION_ALIASES[_name] = _canonical
+
 # Keep canonical names authoritative even if they appeared in a blob above.
 for _canonical in (
     "txt", "md", "html", "xml", "json", "csv", "tsv", "yaml", "ini",
@@ -1276,5 +1302,9 @@ for _canonical in (
     "agp", "psl", "ab1", "bai2", "nacha", "pkcs7", "crl", "jspf",
     "psf", "pfb", "fits", "dcx", "blp", "gbr", "passwd", "osrelease",
     "procfile", "cyclonedx", "djot", "winlog",
+    "x12", "edifact", "hl7", "xbrl", "taskpaper", "gemtext",
+    "htpasswd", "group", "sourceslist", "requirements", "exports",
+    "iptables", "dmesg", "strace", "vw", "axt", "chain", "pfa",
+    "poscar", "gpkg",
 ):
     EXTENSION_ALIASES[_canonical] = _canonical

@@ -13,12 +13,12 @@
 
 <p align="center"><b>N'importe quel format → n'importe quel format. Un Skill de conversion de formats pour les Agents IA.</b></p>
 
-<p align="center">Reconnaît <b>1 865 formats, extensions et noms de conteneurs</b> pour le texte, les images, l'audio, la vidéo et les archives, et les route vers 466 formats de sortie canoniques via 317 convertisseurs. Fonctionne en local ; aucun fichier n'est envoyé en ligne.</p>
+<p align="center">Reconnaît <b>1 923 formats, extensions et noms de conteneurs</b> pour le texte, les images, l'audio, la vidéo et les archives, et les route vers 486 formats de sortie canoniques via 337 convertisseurs. Fonctionne en local ; aucun fichier n'est envoyé en ligne.</p>
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/format-conversion-cover.fr.dark.svg">
-    <img src="assets/format-conversion-cover.fr.light.svg" alt="De toute entrée vers toute sortie : 1 865 formats reconnus convergent vers un Skill local convert-anything et ressortent en 466 formats vérifiés ; installez avec npx skills add justjavac/convert-anything">
+    <img src="assets/format-conversion-cover.fr.light.svg" alt="De toute entrée vers toute sortie : 1 923 formats reconnus convergent vers un Skill local convert-anything et ressortent en 486 formats vérifiés ; installez avec npx skills add justjavac/convert-anything">
   </picture>
 </p>
 
@@ -41,18 +41,18 @@ Aucune syntaxe de commande, aucun paramètre ni alias de format à mémoriser. L
 ## Ce qu'il fait
 
 - **Conversion tout-format** : texte/données, images, audio, vidéo et archives, avec enchaînement automatique des formats intermédiaires si nécessaire.
-- **Portée de reconnaissance** : 1 865 noms de formats d'entrée reconnaissables (extensions réelles, noms de codecs, conteneurs et alias, y compris les demuxers ffmpeg) ; le routeur conserve 466 formats de sortie canoniques exécutés par 317 convertisseurs, avec 12 758 paires de conversion directe. Sur 216 690 paires ordonnées de formats, 209 289 (96,6 %) sont accessibles par un routage multi-étapes.
+- **Portée de reconnaissance** : 1 923 noms de formats d'entrée reconnaissables (extensions réelles, noms de codecs, conteneurs et alias, y compris les demuxers ffmpeg) ; le routeur conserve 486 formats de sortie canoniques exécutés par 337 convertisseurs, avec 13 227 paires de conversion directe. Sur 235 710 paires ordonnées de formats, 227 989 (96,7 %) sont accessibles par un routage multi-étapes.
 - **Ponts entre domaines** : texte → image / SVG / PDF (texte latin sélectionnable) ; PDF → image ; image → ASCII / OCR optionnel ; vidéo → audio / image / GIF ; audio → forme d'onde ; répertoire ↔ archive.
 
 | Domaine | Capacités représentatives |
 | --- | --- |
 | Médias & images | Formats raster Pillow (dont AVIF, HEIC, JPEG 2000 et QOI), rastérisation SVG, rendu de pages PDF, transcodage audio/vidéo ffmpeg, extraction d'image, formes d'onde, GIF, ASCII et OCR optionnel |
 | Documents & bureautique | Extraction du texte réel de PDF, DOCX/XLSX/PPTX, ODF, EPUB, RTF, notebooks, FB2 et fichiers binaires Office hérités ; variantes macro et modèles ; feuilles → CSV/TSV ; allers-retours de sous-titres |
-| Données & échanges | JSON/CSV/YAML/TOML/XML, SQLite/plist/properties, CBOR/MessagePack/BSON/pickle, IDL et charges utiles réseau (proto, Thrift, HOCON, Sieve, JSON-RPC, XML-RPC, SSE, JSON-LD) |
-| Domaines spécialisés | SIG (KML/GeoJSON/WKT/WKB/GeoHash), bio (FASTA/GenBank/PDB), finance (QIF/OFX/MT940/Ledger), configuration et télémétrie, chimie, maillages 3D, citations, playlists, polices, jeux et archives web |
+| Données & échanges | JSON/CSV/YAML/TOML/XML, SQLite/plist/properties, CBOR/MessagePack/BSON/pickle, IDL et charges utiles réseau (proto, Thrift, HOCON, Sieve, JSON-RPC, XML-RPC, SSE, JSON-LD, ainsi que EDI X12/EDIFACT, HL7 v2, XBRL et TaskPaper) |
+| Domaines spécialisés | SIG (KML/GeoJSON/WKT/WKB/GeoHash), bio (FASTA/GenBank/PDB), finance (QIF/OFX/MT940/Ledger), configuration et télémétrie, chimie, maillages 3D, citations, playlists, polices, jeux, archives web, Gemtext, Vowpal Wabbit, VASP POSCAR et GeoPackage |
 | Fiabilité | Multiplateforme (Windows/macOS/Linux), détection par octets magiques, E/S UTF-8, distinction claire entre formats non pris en charge, dépendances manquantes et échecs d'encodage |
 
-La liste complète des 466 formats de sortie canoniques figure ci-dessous ; tous les convertisseurs et options sont documentés dans la [référence des formats](../skills/convert-anything/references/formats.md).
+La liste complète des 486 formats de sortie canoniques figure ci-dessous ; tous les convertisseurs et options sont documentés dans la [référence des formats](../skills/convert-anything/references/formats.md).
 
 ---
 
@@ -130,26 +130,26 @@ Le Skill fonctionne sur Windows, macOS et Linux avec Python 3.10+ ; chemins, pol
 | Archive | `zip` `tar` `tar.gz` `tar.bz2` `tar.xz` `7z` `gz` `bz2` `xz` `zst` `br` `ar` `cpio` `lzma` `lzip` `z` `deb` `jar` `apk` `whl` `iso` `egg` `rpm`, répertoires |
 | Document | `docx` `docm` `dotx` `dotm` `xlsx` `xlsm` `xltx` `xltm` `xlam` `pptx` `pptm` `potx` `potm` `ppsx` `ppsm` `odt` `ods` `odp` `fodt` `fods` `fodp` `odg` `fodg` `ott` `ots` `otp` `docbook` `ps` `wordml` `spreadsheetml` `xps` `ofd` `sylk` `dif` `dbf` `gnumeric` `vsdx` `drawio` `msg` `epub` `rtf` `ipynb` `fb2` `sqlite` `eml` `mbox` `ics` `vcf` `mobi` `azw3` `emlx` `abw` `doc` `xls` `ppt` `odc` `odm` `sxw` `jats` |
 | Sous-titre | `srt` `vtt` `ass` `ssa` `sbv` `lrc` `ttml` `sub` `smi` `scc` `mpl2` `usf` `microdvd` |
-| Géospatial | `gpx` `kml` `geojson` `wkt` `osm` `tcx` `nmea` `igc` `geojsonl` `wkb` `geohash` |
-| Données structurées | `rss` `atom` `sitemap` `opml` `har` `junit` `dot` `dotenv` `mermaid` `qif` `ofx` `patch` `mt940` `po` `spdx` `gedcom` `debcontrol` `tap` `sarif` `cucumber` `testng` `nunit` `cobertura` `trx` `xunit` `checkstyle` `pmd` `lcov` `clover` `openapi` `graphql` `jsonschema` `wsdl` `proto` `thrift` `jsonrpc` `xmlrpc` `sse` `jsonld` `bai2` `nacha` `cyclonedx` |
-| Bio / séquences | `fasta` `fastq` `bed` `gff` `gtf` `genbank` `pdb` `sam` `newick` `clustal` `stockholm` `phylip` `wig` `nexus` `mmcif` `paf` `gfa` `embl` `bedgraph` `maf` `gff3` `bedpe` `obo` `phyloxml` `ped` `bim` `agp` `psl` `ab1` |
+| Géospatial | `gpx` `kml` `geojson` `wkt` `osm` `tcx` `nmea` `igc` `geojsonl` `wkb` `geohash` `gpkg` |
+| Données structurées | `rss` `atom` `sitemap` `opml` `har` `junit` `dot` `dotenv` `mermaid` `qif` `ofx` `patch` `mt940` `po` `spdx` `gedcom` `debcontrol` `tap` `sarif` `cucumber` `testng` `nunit` `cobertura` `trx` `xunit` `checkstyle` `pmd` `lcov` `clover` `openapi` `graphql` `jsonschema` `wsdl` `proto` `thrift` `jsonrpc` `xmlrpc` `sse` `jsonld` `bai2` `nacha` `cyclonedx` `x12` `edifact` `hl7` `xbrl` `taskpaper` |
+| Bio / séquences | `fasta` `fastq` `bed` `gff` `gtf` `genbank` `pdb` `sam` `newick` `clustal` `stockholm` `phylip` `wig` `nexus` `mmcif` `paf` `gfa` `embl` `bedgraph` `maf` `gff3` `bedpe` `obo` `phyloxml` `ped` `bim` `agp` `psl` `ab1` `axt` `chain` |
 | Finance | `qif` `ofx` `mt940` `ledger` `camt` `beancount` `fix` |
-| Balisage / schémas | `rst` `org` `adoc` `mediawiki` `tex` `bbcode` `man` `textile` `creole` `pod` `rdoc` `plantuml` `djot` |
+| Balisage / schémas | `rst` `org` `adoc` `mediawiki` `tex` `bbcode` `man` `textile` `creole` `pod` `rdoc` `plantuml` `djot` `gemtext` |
 | Exploitation | `syslog` `accesslog` `hosts` `errorlog` `w3clog` `netflow` `nmap` `zeek` `snort` |
-| Apprentissage | `arff` `libsvm` `npy` `npz` |
+| Apprentissage | `arff` `libsvm` `npy` `npz` `vw` |
 | Maillage 3D | `obj` `stl` `ply` `off` `gcode` `3mf` `gltf` `dae` `amf` `glb` |
 | Citations | `bib` `ris` `csljson` `nbib` `endnote` `mods` `cff` |
 | Sérialisation | `cbor` `msgpack` `bson` `pbtxt` `sexp` `bencode` `edn` `gml` `ntriples` `nquads` `turtle` `json5` `hjson` `ubjson` `kdl` `ron` `phpserialize` `netstring` `sqldump` `pickle` |
-| Configuration | `crontab` `fstab` `ldif` `desktop` `systemd` `sshconfig` `dns` `reg` `xresources` `dockerfile` `pkgconfig` `wireguard` `robots` `hcl` `nginx` `apacheconf` `gitconfig` `makefile` `netrc` `resolv` `sysctl` `logrotate` `haproxy` `dnsmasq` `sudoers` `squid` `gitignore` `npmrc` `cmake` `k8s` `editorconfig` `gitattributes` `gitmodules` `interfaces` `mailmap` `codeowners` `dockerignore` `netplan` `caddy` `hocon` `sieve` `passwd` `osrelease` `procfile` |
-| Télémétrie | `prometheus` `pcap` `logfmt` `influx` `statsd` `graphite` `cef` `ltsv` `pcapng` `leef` `journal` `otel` `gelf` `audit` `loki` `ecs` `sysmon` `winlog` |
-| Chimie | `sdf` `xyz` `mol2` `cml` `smiles` `mol` `pdbqt` `gro` `pqr` `gjf` `inchi` `inchikey` |
+| Configuration | `crontab` `fstab` `ldif` `desktop` `systemd` `sshconfig` `dns` `reg` `xresources` `dockerfile` `pkgconfig` `wireguard` `robots` `hcl` `nginx` `apacheconf` `gitconfig` `makefile` `netrc` `resolv` `sysctl` `logrotate` `haproxy` `dnsmasq` `sudoers` `squid` `gitignore` `npmrc` `cmake` `k8s` `editorconfig` `gitattributes` `gitmodules` `interfaces` `mailmap` `codeowners` `dockerignore` `netplan` `caddy` `hocon` `sieve` `passwd` `osrelease` `procfile` `htpasswd` `group` `sourceslist` `requirements` `exports` `iptables` |
+| Télémétrie | `prometheus` `pcap` `logfmt` `influx` `statsd` `graphite` `cef` `ltsv` `pcapng` `leef` `journal` `otel` `gelf` `audit` `loki` `ecs` `sysmon` `winlog` `dmesg` `strace` |
+| Chimie | `sdf` `xyz` `mol2` `cml` `smiles` `mol` `pdbqt` `gro` `pqr` `gjf` `inchi` `inchikey` `poscar` |
 | Jeux | `pgn` `sgf` `fen` `epd` `uci` `pbn` `perft` |
 | Archives web | `mhtml` `warc` `arc` `http` |
 | Chiffrement | `pem` `der` `jwt` `sshpubkey` `knownhosts` `jwk` `jwe` `csr` `pgp` `pkcs7` `crl` |
 | Playlists | `m3u` `pls` `xspf` `cue` `asx` `wpl` `smil` `b4s` `mpd` `jspf` |
-| Police | `ttf` `otf` `woff` `ttc` `bdf` `afm` `sfd` `pcf` `woff2` `psf` `pfb` |
+| Police | `ttf` `otf` `woff` `ttc` `bdf` `afm` `sfd` `pcf` `woff2` `psf` `pfb` `pfa` |
 
-1 865 noms d'entrée (formats canoniques et alias comme `jpeg`, `tif`, `mk3d`, `apng`, `flac`,
+1 923 noms d'entrée (formats canoniques et alias comme `jpeg`, `tif`, `mk3d`, `apng`, `flac`,
 `docx`, `bashrc`, `h265`, `matroska`) sont normalisés vers ces formats canoniques
 avant le routage. Cela accepte de nombreux noms de formats réels sans faire
 exploser le graphe de routage. Un nom canonique prime toujours sur un alias :
@@ -223,7 +223,7 @@ modification du runtime, synchronisez la copie embarquée. Voir [AGENTS.md](../A
 python -m unittest discover -s tests -v
 ```
 
-282 tests de bout en bout couvrent la conversion texte/données, Markdown/HTML,
+295 tests de bout en bout couvrent la conversion texte/données, Markdown/HTML,
 le rendu de texte, l'image et l'ASCII, les formats d'image modernes (AVIF, JPEG 2000, QOI,
 PCX, SGI, DDS, ICNS, HEIC), l'audio/vidéo (si ffmpeg est présent), l'extraction de texte de
 documents et PDF, l'export de feuilles en CSV, le rendu de pages PDF, texte → PDF (latin
@@ -232,7 +232,7 @@ de compression mono-fichier (y compris 7z, bz2, xz), la rasterisation SVG, les g
 routage, les convertisseurs personnalisés, la découverte de polices et la CLI.
 
 - Les conversions inter-domaines passent par des formats intermédiaires et peuvent être avec perte (ex. `video → ASCII` ne garde que la structure de luminance).
-- 1 865 est le nombre de noms de formats d'entrée reconnaissables uniques (formats canoniques, extensions, noms de codecs, conteneurs et alias) ; le décodage dépend de Pillow / ffmpeg / dépendances optionnelles.
+- 1 923 est le nombre de noms de formats d'entrée reconnaissables uniques (formats canoniques, extensions, noms de codecs, conteneurs et alias) ; le décodage dépend de Pillow / ffmpeg / dépendances optionnelles.
 - La rasterisation SVG requiert resvg-py ou CairoSVG, l'OCR Tesseract ; le rendu de pages PDF utilise pypdfium2 et le texte PDF pypdf.
 - Texte → PDF écrit du texte sélectionnable avec Helvetica intégré ; les caractères hors Latin-1 (CJK, emoji) sont rendus en images de page sans perte et signalés dans le résultat.
 - Le 7z utilise py7zr, le HEIC/HEIF pillow-heif ; Office/ODF/EPUB/RTF/Notebook/FB2 sont lus avec la bibliothèque standard, sans mise en page.

@@ -18,6 +18,7 @@ import zipfile
 from pathlib import Path
 
 from ..errors import ConversionFailed
+from . import report as _report
 from .base import Converter, ConvertContext, register
 
 _MAX_ROWS = 500_000
@@ -696,3 +697,107 @@ class NpzConverter(Converter):
 
 for _converter in (ArffConverter(), LibsvmConverter(), NpyConverter(), NpzConverter()):
     register(_converter)
+
+
+# ---------------------------------------------------------------------------
+# Round 17: Vowpal Wabbit input format
+# ---------------------------------------------------------------------------
+
+def _parse_vw(text: str) -> list[dict[str, object]]:
+    rows: list[dict[str, object]] = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        head = ""
+        if line.startswith("|"):
+            remainder = line[1:]
+        else:
+            parts = line.split("|", 1)
+            if len(parts) != 2:
+                continue
+            head = parts[0].strip()
+            remainder = parts[1]
+        namespaces: list[dict[str, object]] = []
+        for part in remainder.split("|"):
+            tokens = part.strip().split()
+            if not tokens:
+                continue
+            name = ""
+            feature_tokens = tokens
+            if (
+                len(tokens) >= 2
+                and ":" not in tokens[0]
+                and re.fullmatch(r"[\w.\-]+", tokens[0])
+                and any(":" in token for token in tokens[1:])
+            ):
+                name = tokens[0]
+                feature_tokens = tokens[1:]
+            features: dict[str, object] = {}
+            for token in feature_tokens:
+                key, sep, value = token.partition(":")
+                if sep and re.fullmatch(r"[-+0-9.eE]+", value):
+                    features[key] = float(value)
+                elif sep:
+                    features[key] = value
+                else:
+                    features[token] = 1.0
+            namespaces.append({"name": name, "features": features})
+        row: dict[str, object] = {"namespaces": namespaces}
+        head_tokens = head.split()
+        if head_tokens:
+            try:
+                row["label"] = float(head_tokens[0])
+                if len(head_tokens) >= 2:
+                    try:
+                        row["weight"] = float(head_tokens[1])
+                        if len(head_tokens) >= 3:
+                            row["tag"] = head_tokens[2]
+                    except ValueError:
+                        row["tag"] = head_tokens[1]
+            except ValueError:
+                row["tag"] = head_tokens[0]
+        rows.append(row)
+    if not rows:
+        raise ConversionFailed("no Vowpal Wabbit examples found")
+    return rows
+
+
+def _vw_rows(rows: list[dict[str, object]]) -> list[dict[str, object]]:
+    flat: list[dict[str, object]] = []
+    for index, row in enumerate(rows, 1):
+        namespaces = row.get("namespaces", [])
+        feature_count = 0
+        for namespace in namespaces if isinstance(namespaces, list) else []:
+            if isinstance(namespace, dict):
+                features = namespace.get("features", {})
+                feature_count += len(features) if isinstance(features, dict) else 0
+        flat.append({
+            "index": index,
+            "label": row.get("label", ""),
+            "weight": row.get("weight", ""),
+            "tag": row.get("tag", ""),
+            "namespaces": len(namespaces) if isinstance(namespaces, list) else 0,
+            "features": feature_count,
+        })
+    return flat
+
+
+class VwConverter(Converter):
+    name = "vw-convert"
+    sources = frozenset({"vw"})
+    targets = frozenset({"json", "csv", "tsv", "md", "txt"})
+    cost = 3
+    note = "Inspect Vowpal Wabbit examples and namespace features as JSON, CSV, TSV, Markdown or text (input only)"
+    pairs = frozenset(("vw", target) for target in ("json", "csv", "tsv", "md", "txt"))
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        rows = _parse_vw(_read_text(source))
+        dst = ctx.target_ext(target)
+        if dst == "json":
+            _write_text(target, json.dumps(rows, ensure_ascii=False, indent=2) + "\n")
+        else:
+            _report.write_report(target, _vw_rows(rows), dst, title="Vowpal Wabbit Examples")
+
+
+register(VwConverter())

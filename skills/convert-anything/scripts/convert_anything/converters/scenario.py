@@ -1047,3 +1047,93 @@ class CyclonedxConverter(Converter):
 
 
 register(CyclonedxConverter())
+
+
+# ---------------------------------------------------------------------------
+# Round 17: TaskPaper task lists
+# ---------------------------------------------------------------------------
+
+_TASKPAPER_REPORTS = frozenset({"json", "csv", "tsv", "md", "txt"})
+
+_TASKPAPER_TAG = re.compile(r"@([\w.-]+)(?:\(([^)]*)\))?")
+
+
+def _parse_taskpaper(text: str) -> dict[str, object]:
+    projects: list[dict[str, object]] = []
+    current: dict[str, object] | None = None
+    last_task: dict[str, object] | None = None
+    seen_item = False
+    for raw in text.splitlines():
+        line = raw.rstrip()
+        if not line.strip():
+            last_task = None
+            continue
+        if not line.startswith((" ", "\t")) and line.rstrip().endswith(":") and not line.lstrip().startswith("-"):
+            current = {"project": line.strip().rstrip(":"), "tasks": []}
+            projects.append(current)
+            last_task = None
+            continue
+        stripped = line.strip()
+        if stripped.startswith("- "):
+            task: dict[str, object] = {"text": stripped[2:].strip()}
+            tags = [
+                {"name": tag_match.group(1), "value": tag_match.group(2) or ""}
+                for tag_match in _TASKPAPER_TAG.finditer(task["text"])  # type: ignore[arg-type]
+            ]
+            if tags:
+                task["tags"] = tags
+            if current is None:
+                current = {"project": "", "tasks": []}
+                projects.append(current)
+            current["tasks"].append(task)  # type: ignore[union-attr]
+            last_task = task
+            seen_item = True
+        elif stripped.startswith("@") and last_task is not None:
+            pass
+        else:
+            # Note lines are attached to the preceding task or project.
+            if last_task is not None:
+                notes = last_task.setdefault("notes", [])
+                notes.append(stripped)  # type: ignore[union-attr]
+            elif current is not None:
+                notes = current.setdefault("notes", [])
+                notes.append(stripped)  # type: ignore[union-attr]
+    if not seen_item:
+        raise ConversionFailed("no TaskPaper tasks found")
+    return {"projects": projects}
+
+
+def _taskpaper_rows(document: dict[str, object]) -> list[dict[str, object]]:
+    rows: list[dict[str, object]] = []
+    for project in document.get("projects", []) or []:
+        if not isinstance(project, dict):
+            continue
+        for task in project.get("tasks", []) or []:
+            if not isinstance(task, dict):
+                continue
+            tags = task.get("tags", [])
+            rows.append({
+                "project": project.get("project", ""),
+                "text": task.get("text", ""),
+                "tags": ", ".join(
+                    tag.get("name", "") if isinstance(tag, dict) else str(tag)
+                    for tag in tags
+                ),
+            })
+    return rows
+
+
+class TaskpaperConverter(Converter):
+    name = "taskpaper-convert"
+    sources = frozenset({"taskpaper"})
+    targets = _TASKPAPER_REPORTS
+    cost = 3
+    note = "Inspect TaskPaper project and task lists with tags as JSON, CSV, TSV, Markdown or text (input only)"
+    pairs = frozenset(("taskpaper", target) for target in _TASKPAPER_REPORTS)
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        document = _parse_taskpaper(_read_text(source))
+        _report.write_report(target, document, ctx.target_ext(target), keys=("projects", "tasks"), title="TaskPaper")
+
+
+register(TaskpaperConverter())

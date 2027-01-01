@@ -174,7 +174,7 @@ def ensure_loaded() -> None:
         return
     from . import (  # noqa: F401
         api, archive, bio, binary, chemistry, citation, crypto, devconfig,
-        document, ebook, ffmpeg_media, finance, font, games, geoweb, idl,
+        document, ebook, edi, ffmpeg_media, finance, font, games, geoweb, idl,
         image, markup, mesh3d, mlformats, office, ops, playlist, scenario,
         serialization, software, special, subtitle, sysconf, telemetry, text,
         vcs, webarchive, wire,

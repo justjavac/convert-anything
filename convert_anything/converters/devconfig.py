@@ -3295,3 +3295,224 @@ for _converter in (
     CaddyConverter(),
 ):
     register(_converter)
+
+
+# ---------------------------------------------------------------------------
+# Round 17: htpasswd, apt sources.list, pip requirements.txt
+# ---------------------------------------------------------------------------
+
+_DEV17_REPORTS = frozenset({"json", "csv", "tsv", "md", "txt"})
+
+
+def _parse_htpasswd(text: str) -> list[dict[str, object]]:
+    rows: list[dict[str, object]] = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or ":" not in line:
+            continue
+        user, _, hash_value = line.partition(":")
+        algorithm = "unknown"
+        if hash_value.startswith("$apr1$"):
+            algorithm = "apr1"
+        elif hash_value.startswith("{SHA}"):
+            algorithm = "sha1"
+        elif hash_value.startswith(("$2a$", "$2b$", "$2y$")):
+            algorithm = "bcrypt"
+        elif hash_value.startswith(("$1$", "$5$", "$6$")):
+            algorithm = {"$1$": "md5crypt", "$5$": "sha256crypt", "$6$": "sha512crypt"}.get(hash_value[:3], "crypt")
+        rows.append({"user": user, "algorithm": algorithm, "hash": hash_value})
+    if not rows:
+        raise ConversionFailed("no htpasswd entries found")
+    return rows
+
+
+class HtpasswdConverter(Converter):
+    name = "htpasswd-convert"
+    sources = frozenset({"htpasswd"})
+    targets = _DEV17_REPORTS
+    cost = 3
+    note = "Inspect Apache htpasswd entries and hash algorithms as JSON, CSV, TSV, Markdown or text (input only)"
+    pairs = frozenset(("htpasswd", target) for target in _DEV17_REPORTS)
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        rows = _parse_htpasswd(_read_text(source))
+        _report.write_report(target, rows, ctx.target_ext(target), title="htpasswd Entries")
+
+
+def _parse_sourceslist(text: str) -> list[dict[str, object]]:
+    rows: list[dict[str, object]] = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            # Keep one-line comments as inline notes for deb822-style blocks.
+            continue
+        tokens = line.split()
+        if not tokens or tokens[0] not in {"deb", "deb-src"}:
+            continue
+        options: dict[str, str] = {}
+        index = 1
+        if index < len(tokens) and tokens[index].startswith("[") :
+            body = tokens[index].strip("[]")
+            for pair in body.split():
+                key, _, value = pair.partition("=")
+                options[key] = value
+            index += 1
+        if index >= len(tokens):
+            continue
+        rows.append({
+            "type": tokens[0],
+            "options": options,
+            "uri": tokens[index],
+            "suite": tokens[index + 1] if len(tokens) > index + 1 else "",
+            "components": " ".join(tokens[index + 2:]),
+        })
+    if not rows:
+        raise ConversionFailed("no apt source entries found")
+    return rows
+
+
+def _write_sourceslist(value: object) -> str:
+    if isinstance(value, dict):
+        value = [value]
+    if not isinstance(value, list):
+        raise ConversionFailed("cannot render apt sources from this structure")
+    lines: list[str] = []
+    for row in value:
+        if not isinstance(row, dict):
+            continue
+        kind = str(row.get("type") or "deb").strip()
+        uri = str(row.get("uri") or "").strip()
+        if not uri:
+            continue
+        options = row.get("options")
+        tokens = [kind]
+        if isinstance(options, dict) and options:
+            tokens.append("[" + " ".join(f"{key}={val}" for key, val in options.items()) + "]")
+        tokens.append(uri)
+        suite = str(row.get("suite") or "").strip()
+        if suite:
+            tokens.append(suite)
+        components = str(row.get("components") or "").strip()
+        if components:
+            tokens.append(components)
+        lines.append(" ".join(tokens))
+    if not lines:
+        raise ConversionFailed("no usable entries to write as sources.list")
+    return "\n".join(lines) + "\n"
+
+
+_SOURCES_SOURCES = frozenset({"sourceslist", "json", "csv", "tsv"})
+
+
+class SourceslistConverter(Converter):
+    name = "sourceslist-convert"
+    sources = _SOURCES_SOURCES
+    targets = _DEV17_REPORTS | {"sourceslist"}
+    cost = 3
+    note = "Convert Debian apt sources.list entries to/from JSON, CSV, TSV, Markdown and text"
+    pairs = frozenset(
+        (source, target)
+        for source in _SOURCES_SOURCES
+        for target in (_DEV17_REPORTS | {"sourceslist"})
+        if target != source
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src = ctx.source_ext(source)
+        dst = ctx.target_ext(target)
+        if src == "sourceslist":
+            document = _parse_sourceslist(_read_text(source))
+        elif src == "json":
+            document = _report.read_json(source, "JSON")
+        else:
+            document = _report.from_delimited(_read_text(source), "\t" if src == "tsv" else ",")
+        if dst == "sourceslist":
+            _write_text(target, _write_sourceslist(document))
+        else:
+            _report.write_report(target, document, dst, title="APT Sources")
+
+
+_REQ_SPEC = re.compile(
+    r"^(?P<name>[A-Za-z0-9][A-Za-z0-9._-]*)(?P<extras>\[[^\]]+\])?"
+    r"(?P<spec>[=<>!~][^;\s]*)?(?:\s*;\s*(?P<marker>.+))?$"
+)
+
+
+def _parse_requirements(text: str) -> list[dict[str, object]]:
+    rows: list[dict[str, object]] = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or line.startswith("-"):
+            continue
+        match = _REQ_SPEC.match(line)
+        if not match:
+            continue
+        rows.append({
+            "name": match.group("name"),
+            "extras": match.group("extras") or "",
+            "version": match.group("spec") or "",
+            "marker": match.group("marker") or "",
+        })
+    if not rows:
+        raise ConversionFailed("no pip requirements found")
+    return rows
+
+
+def _write_requirements(value: object) -> str:
+    if isinstance(value, dict):
+        value = [value]
+    if not isinstance(value, list):
+        raise ConversionFailed("cannot render pip requirements from this structure")
+    lines: list[str] = []
+    for row in value:
+        if not isinstance(row, dict):
+            continue
+        name = str(row.get("name") or row.get("package") or "").strip()
+        if not name:
+            continue
+        extras = str(row.get("extras") or "").strip()
+        version = str(row.get("version") or row.get("specifier") or "").strip()
+        marker = str(row.get("marker") or "").strip()
+        line = name + extras + (version if version.startswith(("==", ">=", "<=", "~=", "!=", ">", "<")) else f"=={version}" if version else "")
+        if marker:
+            line += f" ; {marker}"
+        lines.append(line)
+    if not lines:
+        raise ConversionFailed("no usable entries to write as requirements.txt")
+    return "\n".join(lines) + "\n"
+
+
+_REQ_SOURCES = frozenset({"requirements", "json", "csv", "tsv"})
+
+
+class RequirementsConverter(Converter):
+    name = "requirements-convert"
+    sources = _REQ_SOURCES
+    targets = _DEV17_REPORTS | {"requirements"}
+    cost = 3
+    note = "Convert pip requirements.txt entries to/from JSON, CSV, TSV, Markdown and text"
+    pairs = frozenset(
+        (source, target)
+        for source in _REQ_SOURCES
+        for target in (_DEV17_REPORTS | {"requirements"})
+        if target != source
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src = ctx.source_ext(source)
+        dst = ctx.target_ext(target)
+        if src == "requirements":
+            document = _parse_requirements(_read_text(source))
+        elif src == "json":
+            document = _report.read_json(source, "JSON")
+        else:
+            document = _report.from_delimited(_read_text(source), "\t" if src == "tsv" else ",")
+        if dst == "requirements":
+            _write_text(target, _write_requirements(document))
+        else:
+            _report.write_report(target, document, dst, title="pip Requirements")
+
+
+register(HtpasswdConverter())
+register(SourceslistConverter())
+register(RequirementsConverter())

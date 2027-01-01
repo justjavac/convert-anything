@@ -3669,3 +3669,136 @@ class Ab1Converter(Converter):
 register(AgpConverter())
 register(PslConverter())
 register(Ab1Converter())
+
+
+# ---------------------------------------------------------------------------
+# Round 17: UCSC AXT pairwise alignments and chain files
+# ---------------------------------------------------------------------------
+
+def _parse_axt(text: str) -> dict[str, object]:
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    rows: list[dict[str, object]] = []
+    index = 0
+    while index < len(lines):
+        fields = lines[index].split()
+        if len(fields) != 9 or not fields[1].isdigit() or not fields[2].isdigit():
+            index += 1
+            continue
+        t_start = int(fields[1])
+        t_end = int(fields[2])
+        q_start = int(fields[4])
+        q_end = int(fields[5])
+        chain_id = fields[7]
+        score = fields[8]
+        index += 1
+        t_seq_parts: list[str] = []
+        q_seq_parts: list[str] = []
+        while index < len(lines) and re.fullmatch(r"[ACGTNacgtn\-]+", lines[index]):
+            t_seq_parts.append(lines[index])
+            index += 1
+            if index < len(lines):
+                q_seq_parts.append(lines[index])
+                index += 1
+        t_seq = "".join(t_seq_parts)
+        q_seq = "".join(q_seq_parts)
+        rows.append({
+            "tName": fields[0],
+            "tStart": t_start,
+            "tEnd": t_end,
+            "qName": fields[3],
+            "qStart": q_start,
+            "qEnd": q_end,
+            "strand": fields[6],
+            "chain": chain_id,
+            "score": score,
+            "tSeq": t_seq,
+            "qSeq": q_seq,
+        })
+    if not rows:
+        raise ConversionFailed("no UCSC AXT alignment blocks found")
+    return {"rows": rows}
+
+
+class AxtConverter(Converter):
+    name = "axt-convert"
+    sources = frozenset({"axt"})
+    targets = _REPORT_TARGETS
+    cost = 3
+    note = "Inspect UCSC AXT pairwise alignment blocks as JSON, CSV, TSV, Markdown or text (input only)"
+    pairs = frozenset(("axt", target) for target in _REPORT_TARGETS)
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        document = _parse_axt(_read_text(source))
+        _report.write_report(target, document, ctx.target_ext(target), keys=("rows",), title="UCSC AXT")
+
+
+def _parse_chain(text: str) -> dict[str, object]:
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    rows: list[dict[str, object]] = []
+    index = 0
+    while index < len(lines):
+        fields = lines[index].split()
+        if fields[0] != "chain" or len(fields) < 13:
+            index += 1
+            continue
+        try:
+            score = float(fields[1])
+            t_size = int(fields[3])
+            t_start = int(fields[5])
+            t_end = int(fields[6])
+            q_size = int(fields[8])
+            q_start = int(fields[10])
+            q_end = int(fields[11])
+        except ValueError:
+            index += 1
+            continue
+        index += 1
+        gap_data: list[list[int]] = []
+        size_total = 0
+        while index < len(lines):
+            tokens = lines[index].split()
+            if len(tokens) == 1:
+                size_total += int(tokens[0])
+                index += 1
+                continue
+            if len(tokens) == 3:
+                gap_data.append([int(tokens[0]), int(tokens[1]), int(tokens[2])])
+                size_total += int(tokens[0])
+                index += 1
+                continue
+            break
+        rows.append({
+            "score": score,
+            "tName": fields[2],
+            "tSize": t_size,
+            "tStart": t_start,
+            "tEnd": t_end,
+            "qName": fields[7],
+            "qSize": q_size,
+            "qStart": q_start,
+            "qEnd": q_end,
+            "qStrand": fields[9],
+            "chainId": fields[12],
+            "ungapped_size": size_total,
+            "gap_lines": len(gap_data),
+        })
+    if not rows:
+        raise ConversionFailed("no UCSC chain blocks found")
+    return {"rows": rows}
+
+
+class ChainConverter(Converter):
+    name = "chain-convert"
+    sources = frozenset({"chain"})
+    targets = _REPORT_TARGETS
+    cost = 3
+    note = "Inspect UCSC chain (liftOver) blocks and gap statistics as JSON, CSV, TSV, Markdown or text (input only)"
+    pairs = frozenset(("chain", target) for target in _REPORT_TARGETS)
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        document = _parse_chain(_read_text(source))
+        _report.write_report(target, document, ctx.target_ext(target), keys=("rows",), title="UCSC Chain")
+
+
+register(AxtConverter())
+register(ChainConverter())
