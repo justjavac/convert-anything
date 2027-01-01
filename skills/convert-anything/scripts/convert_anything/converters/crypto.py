@@ -1106,3 +1106,83 @@ class CrlConverter(Converter):
 
 register(Pkcs7Converter())
 register(CrlConverter())
+
+
+# -- PKCS#12 personal information exchange ------------------------------------
+
+_P12_OIDS = {
+    "1.2.840.113549.1.12.10.1": "pkcs12-pfxData",
+    "1.2.840.113549.1.7.1": "data",
+    "1.2.840.113549.1.7.6": "encryptedData",
+    "1.2.840.113549.1.5.3": "pbeWithSHAAnd3-KeyTripleDES-CBC",
+    "1.2.840.113549.1.5.13": "pbES2",
+    "1.2.840.113549.1.12.1.1": "pbeWithSHAAnd128BitRC4",
+    "1.2.840.113549.1.12.1.2": "pbeWithSHAAnd40BitRC4",
+    "1.2.840.113549.1.12.1.3": "pbeWithSHAAnd3-KeyTripleDES-CBC",
+    "1.2.840.113549.1.12.1.4": "pbeWithSHAAnd40BitRC2-CBC",
+    "1.2.840.113549.1.12.1.5": "pbeWithSHAAnd128BitRC2-CBC",
+    "1.2.840.113549.1.9.20": "friendlyName",
+    "1.2.840.113549.1.9.21": "localKeyId",
+    "2.16.840.1.101.3.4.1.2": "aes-256-CBC",
+    "2.16.840.1.101.3.4.1.42": "pbkdf2",
+}
+
+
+def _p12_decode_oid(raw: bytes) -> str:
+    if not raw:
+        return ""
+    first = raw[0]
+    arcs = [first // 40, first % 40]
+    value = 0
+    for byte in raw[1:]:
+        value = (value << 7) | (byte & 0x7F)
+        if not byte & 0x80:
+            arcs.append(value)
+            value = 0
+    return ".".join(str(arc) for arc in arcs)
+
+
+def _parse_p12(data: bytes) -> dict[str, Any]:
+    if not data.startswith(b"\x30"):
+        raise ConversionFailed("not a DER-encoded PKCS#12 archive")
+    oids: list[dict[str, str]] = []
+    limit = min(len(data), 65_536)
+    pos = 0
+    while pos + 2 <= limit:
+        if data[pos] == 0x06:
+            length = data[pos + 1]
+            if length and pos + 2 + length <= limit:
+                oid = _p12_decode_oid(data[pos + 2:pos + 2 + length])
+                if oid:
+                    oids.append({"oid": oid, "name": _P12_OIDS.get(oid, "")})
+                pos += 2 + length
+                continue
+        pos += 1
+    if not any(item["oid"] == "1.2.840.113549.1.12.10.1" for item in oids):
+        raise ConversionFailed("missing PKCS#12 pfxData OID (1.2.840.113549.1.12.10.1)")
+    return {
+        "format": "pkcs12",
+        "der_size": len(data),
+        "oid_count": len(oids),
+        "oids": oids[:128],
+        "note": "ASN.1 OID inspection only; certificates and keys are not decrypted.",
+    }
+
+
+class P12Converter(Converter):
+    name = "p12-meta"
+    sources = frozenset({"p12"})
+    targets = frozenset({"json", "csv", "tsv", "md", "txt"})
+    cost = 3
+    note = (
+        "Inspect PKCS#12 (.p12/.pfx) DER OIDs and encryption algorithms as "
+        "JSON, CSV, TSV, Markdown or text (input only; no passphrase needed)"
+    )
+    pairs = frozenset(("p12", target) for target in targets)
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        document = _parse_p12(source.read_bytes())
+        _report.write_report(target, document, ctx.target_ext(target), title="PKCS#12")
+
+
+register(P12Converter())

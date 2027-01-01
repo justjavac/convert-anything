@@ -12,8 +12,8 @@ from pathlib import Path
 from .alias_data import EXTENSION_ALIASES
 
 # Canonical names are lowercase, without a leading dot.
-# EXTENSION_ALIASES holds 2,028 alias tokens; together with canonical names the
-# engine recognizes 2,034 input format names (real-world extensions, codec names,
+# EXTENSION_ALIASES holds 2,083 alias tokens; together with canonical names the
+# engine recognizes 2,089 input format names (real-world extensions, codec names,
 # MIME-ish tokens and ffmpeg container names). The small core map overrides any
 # collision so the canonical routing vocabulary stays authoritative.
 _CORE_ALIASES: dict[str, str] = {
@@ -38,7 +38,7 @@ GROUPS: dict[str, set[str]] = {
         "png", "jpg", "webp", "bmp", "gif", "tiff", "ico", "svg", "pdf",
         "ppm", "pgm", "pbm", "tga", "jp2", "qoi", "pcx", "sgi", "dds",
         "icns", "avif", "heic", "eps", "xbm", "xpm", "psd", "cur", "fli", "im", "msp",
-        "fits", "dcx", "blp", "gbr", "hdr", "ktx2", "ase",
+        "fits", "dcx", "blp", "gbr", "hdr", "ktx2", "ase", "exr",
     },
     "audio": {
         "mp3", "wav", "flac", "aac", "m4a", "ogg", "opus", "wma", "aiff",
@@ -52,10 +52,10 @@ GROUPS: dict[str, set[str]] = {
     "archive": {
         "zip", "tar", "tar.gz", "tar.bz2", "tar.xz", "7z", "gz", "bz2",
         "xz", "zst", "br", "ar", "cpio", "lzma", "lzip", "z", "deb", "jar", "apk", "whl", "iso", "egg", "rpm",
-        "cab", "dmg", "lz4", "chm",
+        "cab", "dmg", "lz4", "chm", "rar", "sz", "vhd", "qcow2",
     },
     "binary": {
-        "exe", "elf", "macho", "wasm", "class", "lnk", "dcm", "swf", "jxl", "xcf", "dta", "dex",
+        "exe", "elf", "macho", "wasm", "class", "lnk", "dcm", "swf", "jxl", "xcf", "dta", "dex", "pyc",
     },
     "document": {
         "docx", "docm", "dotx", "dotm", "xlsx", "xlsm", "xltx", "xltm", "xlam",
@@ -75,21 +75,22 @@ GROUPS: dict[str, set[str]] = {
         "bai2", "nacha", "x12", "edifact", "hl7", "xbrl", "taskpaper",
         "pom", "topojson", "urlfile", "strings", "webloc",
         "avro", "parquet", "sas7bdat", "sav",
+        "hdf5", "mat", "rdata", "netcdf", "duckdb", "arrow", "orc", "mzml",
     },
     "bio": {"fasta", "fastq", "bed", "gff", "gtf", "genbank", "pdb", "sam", "newick", "clustal", "stockholm", "phylip", "wig", "nexus", "mmcif", "paf", "gfa", "embl", "bedgraph", "maf", "gff3", "bedpe", "obo", "phyloxml", "ped", "bim", "agp", "psl", "ab1", "axt", "chain", "bam"},
     "markup": {"rst", "org", "adoc", "mediawiki", "tex", "bbcode", "man", "textile", "creole", "pod", "rdoc", "plantuml", "djot", "gemtext"},
     "ops": {"syslog", "accesslog", "hosts", "errorlog", "w3clog", "netflow", "nmap", "zeek", "snort"},
     "ml": {"arff", "libsvm", "npy", "npz", "vw"},
-    "mesh": {"obj", "stl", "ply", "off", "gcode", "3mf", "gltf", "dae", "amf", "glb", "dxf", "las", "pcd"},
+    "mesh": {"obj", "stl", "ply", "off", "gcode", "3mf", "gltf", "dae", "amf", "glb", "dxf", "las", "pcd", "step", "iges", "blend"},
     "geospatial": {"gpx", "kml", "geojson", "wkt", "osm", "tcx", "nmea", "igc", "geojsonl", "wkb", "geohash", "gpkg", "shp", "kmz"},
     "citation": {"bib", "ris", "csljson", "nbib", "endnote", "mods", "cff"},
     "serialization": {"cbor", "msgpack", "bson", "pbtxt", "sexp", "bencode", "edn", "gml", "ntriples", "nquads", "turtle", "json5", "hjson", "ubjson", "kdl", "ron", "phpserialize", "netstring", "sqldump", "pickle"},
-    "config": {"crontab", "fstab", "ldif", "desktop", "systemd", "sshconfig", "dns", "reg", "xresources", "dockerfile", "pkgconfig", "wireguard", "robots", "hcl", "nginx", "apacheconf", "gitconfig", "makefile", "netrc", "resolv", "sysctl", "logrotate", "haproxy", "dnsmasq", "sudoers", "squid", "gitignore", "npmrc", "cmake", "k8s", "editorconfig", "gitattributes", "gitmodules", "interfaces", "mailmap", "codeowners", "dockerignore", "netplan", "caddy", "hocon", "sieve", "passwd", "osrelease", "procfile", "htpasswd", "group", "sourceslist", "requirements", "exports", "iptables", "htaccess", "nftables"},
+    "config": {"crontab", "fstab", "ldif", "desktop", "systemd", "sshconfig", "dns", "reg", "xresources", "dockerfile", "pkgconfig", "wireguard", "robots", "hcl", "nginx", "apacheconf", "gitconfig", "makefile", "netrc", "resolv", "sysctl", "logrotate", "haproxy", "dnsmasq", "sudoers", "squid", "gitignore", "npmrc", "cmake", "k8s", "editorconfig", "gitattributes", "gitmodules", "interfaces", "mailmap", "codeowners", "dockerignore", "netplan", "caddy", "hocon", "sieve", "passwd", "osrelease", "procfile", "htpasswd", "group", "sourceslist", "requirements", "exports", "iptables", "htaccess", "nftables", "rego", "ninja"},
     "telemetry": {"prometheus", "pcap", "logfmt", "influx", "statsd", "graphite", "cef", "ltsv", "pcapng", "leef", "journal", "otel", "gelf", "audit", "loki", "ecs", "sysmon", "winlog", "dmesg", "strace", "ipfix", "sflow"},
     "chemistry": {"sdf", "xyz", "mol2", "cml", "smiles", "mol", "pdbqt", "gro", "pqr", "gjf", "inchi", "inchikey", "poscar"},
     "games": {"pgn", "sgf", "fen", "epd", "uci", "pbn", "perft"},
     "webarchive": {"mhtml", "warc", "arc", "http"},
-    "crypto": {"pem", "der", "jwt", "sshpubkey", "knownhosts", "jwk", "jwe", "csr", "pgp", "pkcs7", "crl"},
+    "crypto": {"pem", "der", "jwt", "sshpubkey", "knownhosts", "jwk", "jwe", "csr", "pgp", "pkcs7", "crl", "p12"},
     "playlist": {"m3u", "pls", "xspf", "cue", "asx", "wpl", "smil", "b4s", "mpd", "jspf"},
     "font": {"ttf", "otf", "woff", "ttc", "bdf", "afm", "sfd", "pcf", "woff2", "psf", "pfb", "pfa"},
 }
@@ -105,11 +106,11 @@ GROUP_OF["dir"] = "archive"
 
 ENGINE_BY_GROUP: dict[str, str] = {
     "text": "Python standard library (tomllib/tomli for TOML reads; uu, XXencode, yEnc, ASCII85, Base32, Base85 and quoted-printable codecs)",
-    "image": "Pillow (CUR/FLI/FITS/DCX/GBR input-only; IM/MSP/BLP raster codecs) / pypdfium2 / ffmpeg; Radiance HDR, KTX2 and Aseprite header readers",
+    "image": "Pillow (CUR/FLI/FITS/DCX/GBR input-only; IM/MSP/BLP raster codecs) / pypdfium2 / ffmpeg; Radiance HDR, KTX2, Aseprite and OpenEXR header readers",
     "audio": "ffmpeg (ALAC, G.722 and Speex codecs) / Standard MIDI File parser",
     "video": "ffmpeg (H.261/H.263/H.264/HEVC elementary streams)",
-    "archive": "Python standard library (ar/cpio/LZMA/lzip/LZW compress/deb, JAR/APK/Wheel/Egg packages, ISO 9660 and RPM metadata, CAB, DMG/UDIF, LZ4 and CHM metadata) / zstandard / brotli / py7zr",
-    "binary": "Python standard library (PE/COFF, ELF, Mach-O, Java class, WebAssembly, Windows ShellLink, DICOM, SWF, JPEG XL, XCF, Stata DTA and Android DEX header parsers)",
+    "archive": "Python standard library (ar/cpio/LZMA/lzip/LZW compress/deb, JAR/APK/Wheel/Egg packages, ISO 9660 and RPM metadata, CAB, DMG/UDIF, LZ4, CHM, RAR, Snappy framed, VHD/VHDX and QCOW2 metadata) / zstandard / brotli / py7zr",
+    "binary": "Python standard library (PE/COFF, ELF, Mach-O, Java class, WebAssembly, Windows ShellLink, DICOM, SWF, JPEG XL, XCF, Stata DTA, Android DEX and Python .pyc header parsers)",
     "document": (
         "Python standard library (OOXML / ODF / flat ODF / ODF templates and graphics / WordprocessingML / "
         "SpreadsheetML / XPS / OFD / SYLK / DIF / DBF / Gnumeric / Visio / "
@@ -118,20 +119,20 @@ ENGINE_BY_GROUP: dict[str, str] = {
     ),
     "subtitle": "Python standard library (subtitle, MicroDVD, MPL2, USF and SCC/CEA-608 codecs)",
     "geospatial": "Python standard library (xml.etree / json / IGC / newline-delimited GeoJSON / WKB / GeoHash / ESRI Shapefile parsers / zipfile for KMZ / sqlite3 for GeoPackage inspection)",
-    "structured": "Python standard library (xml.etree / json / TAP / SARIF / Gherkin / OpenAPI / GraphQL / JSON Schema / WSDL / TestNG / NUnit / Cobertura / TRX / xUnit / Checkstyle / PMD / LCOV / Clover / protobuf / Thrift / JSON-RPC / XML-RPC / SSE / JSON-LD / CycloneDX SBOM / BAI2 / NACHA / EDI X12 / EDIFACT / HL7 v2 / XBRL / TaskPaper / TopoJSON / Maven POM / Windows InternetShortcut / Apple .strings / .webloc property list / Avro / Parquet / SAS7BDAT / SPSS .sav / config, control-file and localization parsers)",
+    "structured": "Python standard library (xml.etree / json / TAP / SARIF / Gherkin / OpenAPI / GraphQL / JSON Schema / WSDL / TestNG / NUnit / Cobertura / TRX / xUnit / Checkstyle / PMD / LCOV / Clover / protobuf / Thrift / JSON-RPC / XML-RPC / SSE / JSON-LD / CycloneDX SBOM / BAI2 / NACHA / EDI X12 / EDIFACT / HL7 v2 / XBRL / TaskPaper / TopoJSON / Maven POM / Windows InternetShortcut / Apple .strings / .webloc property list / Avro / Parquet / SAS7BDAT / SPSS .sav / HDF5 / MAT / RData / NetCDF / DuckDB / Arrow / ORC / mzML / config, control-file and localization parsers)",
     "bio": "Python standard library (sequence, feature, alignment, PAF, GFA, EMBL, PHYLIP, WIG, bedGraph, GFF3, BEDPE, MAF, mmCIF, OBO, phyloXML, PLINK PED/BIM, NCBI AGP, BLAT PSL, ABI/ABIF chromatogram, UCSC AXT/chain and BAM header parsers)",
     "markup": "Python standard library (lightweight markup, Djot, Gemtext, roff, RDoc, POD and PlantUML parsers)",
     "ops": "Python standard library (log, host, W3C, NetFlow, Nmap, Zeek and Snort parsers)",
     "ml": "Python standard library (ARFF, LIBSVM, Vowpal Wabbit, NumPy array and NPZ archive parsers)",
-    "mesh": "Python standard library (OBJ/STL/PLY/OFF, 3MF, glTF, binary glTF, COLLADA, AMF, G-code, AutoCAD DXF, LAS and PCD point-cloud parsers)",
+    "mesh": "Python standard library (OBJ/STL/PLY/OFF, 3MF, glTF, binary glTF, COLLADA, AMF, G-code, AutoCAD DXF, LAS, PCD, STEP, IGES and Blender parsers)",
     "citation": "Python standard library (BibTeX, RIS, CSL JSON, MEDLINE, EndNote, MODS and CITATION.cff parsers)",
     "serialization": "Python standard library (CBOR, MessagePack, BSON, pbtxt, S-expression, bencode, EDN, GML, N-Triples, N-Quads, Turtle, JSON5, Hjson, UBJSON, KDL, RON, PHP serialize, netstring, SQL dump and pickle opcode disassembler)",
-    "config": "Python standard library (configuration, registry, Xresources, Dockerfile, pkg-config, WireGuard, robots, HCL, nginx, Apache, .htaccess, nftables, Caddy, HAProxy, dnsmasq, sudoers, squid, gitignore, npmrc, CMake, Kubernetes manifests, EditorConfig, gitattributes, gitmodules, Debian interfaces, apt sources, pip requirements, htpasswd, git mailmap, CODEOWNERS, dockerignore, Netplan, HOCON, Sieve, gitconfig, Makefile, logrotate, netrc, resolv.conf, sysctl, passwd, group, os-release, Procfile, NFS exports, iptables-save and DNS zone parsers)",
+    "config": "Python standard library (configuration, registry, Xresources, Dockerfile, pkg-config, WireGuard, robots, HCL, nginx, Apache, .htaccess, nftables, Caddy, HAProxy, dnsmasq, sudoers, squid, gitignore, npmrc, CMake, Kubernetes manifests, EditorConfig, gitattributes, gitmodules, Debian interfaces, apt sources, pip requirements, htpasswd, git mailmap, CODEOWNERS, dockerignore, Netplan, HOCON, Sieve, gitconfig, Makefile, logrotate, netrc, resolv.conf, sysctl, passwd, group, os-release, Procfile, NFS exports, iptables-save, nftables, Rego and Ninja build parsers)",
     "telemetry": "Python standard library (Prometheus, StatsD, Graphite, logfmt, LTSV, CEF, LEEF, InfluxDB, systemd journal, OpenTelemetry, GELF, Linux audit, Loki, ECS, Sysmon, Windows Event Log, dmesg, strace, IPFIX and sFlow parsers)",
     "chemistry": "Python standard library (MDL V2000 MOL/SDF, XYZ, MOL2, CML, SMILES, InChI, InChIKey, PDBQT, GROMACS, PQR, Gaussian input and VASP POSCAR parsers)",
     "games": "Python standard library (chess PGN, FEN/EPD, UCI move lists, perft counts, Go SGF and bridge PBN parsers)",
     "webarchive": "Python standard library (MIME, ARC, WARC and raw HTTP message parsers)",
-    "crypto": "Python standard library (PEM, DER, JWT, JWE, JWK, PKCS#10 CSR, PKCS#7/CMS, PEM CRL, OpenPGP armor, OpenSSH public key and known_hosts codecs)",
+    "crypto": "Python standard library (PEM, DER, JWT, JWE, JWK, PKCS#10 CSR, PKCS#7/CMS, PKCS#12, PEM CRL, OpenPGP armor, OpenSSH public key and known_hosts codecs)",
     "playlist": "Python standard library (playlist, ASX, WPL, SMIL, B4S, MPD, JSPF and cue-sheet parsers)",
     "font": "Python standard library (SFNT/TrueType, OpenType, WOFF, WOFF2, TTC, BDF, PCF, PSF, Type 1 PFB/PFA, AFM and FontForge SFD readers/writers)",
 }
@@ -234,6 +235,19 @@ _MAGIC: list[tuple[bytes, str]] = [
     (b"dex\n", "dex"),  # refined below (version digits + NUL)
     (b"\x00\x00\x00\x05", "sflow"),  # refined below (agent address + sample count)
     (b"\x00\x0a", "ipfix"),  # refined below (length + set ids)
+    # Round 20 scientific, bytecode, archive, CAD and image containers.
+    (b"\x89HDF\r\n\x1a\n", "hdf5"),
+    (b"MATLAB 5.0 MAT-file", "mat"),
+    (b"CDF\x01", "netcdf"),
+    (b"CDF\x02", "netcdf"),
+    (b"CDF\x05", "netcdf"),
+    (b"ARROW1", "arrow"),  # refined below (trailing ARROW1)
+    (b"QFI\xfb", "qcow2"),
+    (b"Rar!\x1a\x07\x00", "rar"),
+    (b"Rar!\x1a\x07\x01\x00", "rar"),
+    (b"\xff\x06\x00\x00sNaPpY", "sz"),
+    (b"BLENDER", "blend"),  # refined below (version digits)
+    (b"\x76\x2f\x31\x01", "exr"),
 ]
 
 # ISO base media brands (bytes 8..12 of the ftyp box) mapped to a container.
@@ -437,6 +451,48 @@ def _looks_like_dmg(path: str | Path) -> bool:
     if len(trailer) < 20 or trailer[:4] != b"koly":
         return False
     return int.from_bytes(trailer[8:16], "big") == 512  # HeaderSize
+
+
+def _looks_like_vhd(path: str | Path) -> bool:
+    """VHD ends with a 512-byte "conectix" footer; VHDX has "vhdxfile" at 64 KiB."""
+    try:
+        with open(path, "rb") as handle:
+            handle.seek(-512, 2)
+            if handle.read(8) == b"conectix":
+                return True
+            handle.seek(65536)
+            return handle.read(8) == b"vhdxfile"
+    except OSError:
+        return False
+
+
+def _looks_like_orc(path: str | Path) -> bool:
+    """Apache ORC files end with 'ORC' preceded by a 1-byte PostScript length."""
+    try:
+        with open(path, "rb") as handle:
+            handle.seek(-8, 2)
+            tail = handle.read(8)
+    except OSError:
+        return False
+    return len(tail) >= 4 and tail[-3:] == b"ORC" and 1 <= tail[-4] <= 255
+
+
+_PYC_MAGICS = {3379, 3394, 3413, 3425, 3439, 3450, 3485, 3495, 3531, 3571}
+
+
+def _looks_like_pyc(head: bytes) -> bool:
+    """CPython 3.3+ magic numbers are 0x0A0Dxxxx + a 4-byte header flags word."""
+    if len(head) < 16:
+        return False
+    magic = int.from_bytes(head[:4], "little")
+    if (magic >> 16) != 0x0A0D or (magic & 0xFFFF) not in _PYC_MAGICS:
+        return False
+    flags = int.from_bytes(head[4:8], "little")
+    if flags not in (0, 1, 2, 3):
+        return False
+    if flags & 1:  # hash-based pyc
+        return True
+    return int.from_bytes(head[12:16], "little") < (1 << 30)  # source size
 
 
 def normalize(fmt: str) -> str:
@@ -652,6 +708,16 @@ def sniff(path: str | Path) -> str | None:
     # DICOM files carry a 128-byte preamble, then the magic "DICM".
     if len(head) >= 132 and head[128:132] == b"DICM":
         return "dcm"
+    if len(head) >= 1 and _looks_like_vhd(path):
+        return "vhd"
+    if _looks_like_pyc(head):
+        return "pyc"
+    if len(head) >= 16 and head[4:8] == b"DUCK":
+        return "duckdb"
+    if re.match(rb"RD[AX][2-4]\n", head):
+        return "rdata"
+    if head.startswith(b"\x30") and b"\x06\x0a\x2a\x86\x48\x86\xf7\x0d\x01\x0c\x0a\x01" in head[:1024]:
+        return "p12"
     for magic, candidate in _MAGIC:
         if not head.startswith(magic):
             continue
@@ -726,6 +792,15 @@ def sniff(path: str | Path) -> str | None:
             if not 16 <= length <= 65535 or not 946_684_800 <= export_time <= 4_102_444_800:
                 return None
             return "ipfix" if (set_id in (2, 3) or set_id >= 256) else None
+        if candidate == "arrow":
+            return "arrow" if len(head) >= 16 and head[-6:] == b"ARROW1" else None
+        if candidate == "blend":
+            return "blend" if (
+                len(head) >= 12 and head[7:8] in (b"-", b"_")
+                and head[8:9] in (b"v", b"V") and head[9:12].isdigit()
+            ) else None
+        if candidate == "mat":
+            return "mat" if head[126:128] in (b"IM", b"MI") else None
         if candidate == "fits":
             return "fits" if head[:8] == b"SIMPLE  " and head[8:9] == b"=" else None
         return candidate
@@ -968,6 +1043,25 @@ def sniff(path: str | Path) -> str | None:
         rb"(?m)^FIELDS\s+\S+", head
     ) and re.search(rb"(?m)^DATA\s+(?:ascii|binary|binary_compressed)", head):
         return "pcd"
+    # Round 20 CAD, mass-spectrometry and build/config text formats.
+    if text_head.startswith(b"ISO-10303-21;"):
+        return "step"
+    if len(head) >= 80 and re.match(rb"S\s+1\s*$", head[72:80]):
+        return "iges"
+    if head[:3] == b"ORC" and _looks_like_orc(path):
+        return "orc"
+    if xml_head.startswith((b"<?xml", b"<")) and b"mzML" in head[:1024] and (
+        b"<mzML" in head[:1024] or b"psi.hupo.org/ms/mzml" in head[:1024]
+    ):
+        return "mzml"
+    if re.search(rb"(?m)^package\s+[\w.]+", head) and (
+        re.search(rb"(?m)^\s*import\s+(?:data|input)\b", head)
+        or re.search(rb"(?m)^default\s+[A-Za-z_]\w*\s*=", head)
+        or re.search(rb"(?m)^[A-Za-z_]\w*(?:\[[^\]]+\])?\s*(?::=|\{)\s*$", head)
+    ):
+        return "rego"
+    if re.search(rb"(?m)^rule\s+\S+", head) and re.search(rb"(?m)^build\s+", head):
+        return "ninja"
     if re.search(rb"""(?m)^\s*syntax\s*=\s*["']proto[23]["']""", head):
         return "proto"
     if re.search(rb"(?m)^\s*namespace\s+[\w.*-]+\s+\w+", head) and re.search(

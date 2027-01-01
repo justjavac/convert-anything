@@ -1605,3 +1605,95 @@ class PcdConverter(Converter):
 
 register(LasConverter())
 register(PcdConverter())
+
+
+# -- STEP / IGES CAD exchange text --------------------------------------------
+
+def _parse_step(text: str) -> dict[str, Any]:
+    if not text.startswith("ISO-10303-21;"):
+        raise ConversionFailed("not an ISO 10303-21 STEP file")
+    header: dict[str, str] = {}
+    for key in ("FILE_DESCRIPTION", "FILE_NAME", "FILE_SCHEMA"):
+        match = re.search(rf"\b{key}\s*\((.*?)\)\s*;", text[:65_536], re.S)
+        if match:
+            header[key] = match.group(1).strip()[:512]
+    entities: dict[str, int] = {}
+    for match in re.finditer(r"(?m)^#\d+\s*=\s*([A-Z0-9_]+)\s*\(", text[:2 * 1024 * 1024]):
+        name = match.group(1)
+        entities[name] = entities.get(name, 0) + 1
+    return {
+        "format": "step",
+        "header": header,
+        "entity_count": sum(entities.values()),
+        "entities": [{"type": name, "count": count} for name, count in entities.items()],
+        "note": "Header fields and entity type counts only; geometry is not reconstructed.",
+    }
+
+
+def _parse_iges(text: str) -> dict[str, Any]:
+    records = [text[i:i + 80] for i in range(0, min(len(text), 4 * 1024 * 1024), 80)]
+    if not records or len(records[0]) < 73 or records[0][72:73] != "S":
+        raise ConversionFailed("not an IGES exchange file (missing Start record)")
+    sections: dict[str, int] = {}
+    entities: dict[str, int] = {}
+    product = ""
+    for record in records:
+        letter = record[72:73] if len(record) >= 73 else ""
+        sections[letter] = sections.get(letter, 0) + 1
+        if letter == "G" and not product:
+            parts = re.split(r"[,;]", record[:72])
+            if len(parts) >= 3:
+                product = parts[2].strip()
+        elif letter == "D":
+            etype = record[:8].strip()
+            if etype.isdigit():
+                entities[etype] = entities.get(etype, 0) + 1
+    return {
+        "format": "iges",
+        "record_count": len(records),
+        "section_counts": sections,
+        "product_name": product,
+        "entity_count": sum(entities.values()),
+        "entities": [{"type": name, "count": count} for name, count in entities.items()],
+        "note": "Section and directory-entry counts only; geometry is not reconstructed.",
+    }
+
+
+class StepConverter(Converter):
+    name = "step-meta"
+    sources = frozenset({"step"})
+    targets = frozenset(_REPORT_TARGETS)
+    pairs = frozenset(("step", target) for target in _REPORT_TARGETS)
+    cost = 3
+    note = (
+        "Inspect ISO 10303-21 STEP headers, schema and entity counts as "
+        "JSON, CSV, TSV, Markdown or text (input only)"
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        document = _parse_step(_report.read_text(source))
+        _report.write_report(
+            target, document, ctx.target_ext(target), keys=("entities",), title="STEP CAD"
+        )
+
+
+class IgesConverter(Converter):
+    name = "iges-meta"
+    sources = frozenset({"iges"})
+    targets = frozenset(_REPORT_TARGETS)
+    pairs = frozenset(("iges", target) for target in _REPORT_TARGETS)
+    cost = 3
+    note = (
+        "Inspect IGES section records, product name and entity type counts as "
+        "JSON, CSV, TSV, Markdown or text (input only)"
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        document = _parse_iges(_report.read_text(source))
+        _report.write_report(
+            target, document, ctx.target_ext(target), keys=("entities",), title="IGES CAD"
+        )
+
+
+register(StepConverter())
+register(IgesConverter())

@@ -14,10 +14,10 @@ loads this skill and handles a natural-language request end to end: inspect the
 input, plan a converter chain, execute it with the bundled local engine and
 verify the result. The CLI is an implementation detail, not the product.
 
-The engine recognizes 2,034 input format names (extensions, codec names,
-container names and aliases) and routes them through 526 canonical output
-formats using 377 registered converters, exposing 14,036 direct conversion pairs
-and 265,725 routable format pairs. It composes them cheapest-first, so `docx → PDF`
+The engine recognizes 2,089 input format names (extensions, codec names,
+container names and aliases) and routes them through 546 canonical output
+formats using 397 registered converters, exposing 14,392 direct conversion pairs
+and 284,601 routable format pairs. It composes them cheapest-first, so `docx → PDF`
 becomes `docx → txt → PDF` automatically. Nothing is uploaded and no model
 generates content.
 
@@ -144,7 +144,10 @@ skill is already loaded, skip installation and start with `probe`.
   and .webloc/.url shortcuts, inspect MIDI files, Radiance HDR/KTX2/Aseprite
   assets, LZ4/CHM/DjVu containers, Avro/Parquet/SAS/SPSS datasets, ESRI
   Shapefiles and KMZ archives, LAS/PCD point clouds, BAM alignments, IPFIX/sFlow
-  exports, nftables rulesets and Android DEX headers, or use 7z / tar.bz2 /
+  exports, nftables rulesets and Android DEX headers, inspect HDF5/MAT/RData/
+  NetCDF/DuckDB/Arrow/ORC/mzML datasets, Python bytecode, RAR/Snappy/VHD/QCOW2
+  containers, PKCS#12 key stores, STEP/IGES/Blender CAD, OpenEXR images, OPA
+  Rego policies and Ninja build files, or use 7z / tar.bz2 /
   tar.xz / ar / cpio / bz2 / xz / lzma / lzip / zst / br archives.
 - A user asks which conversions are possible, or whether the machine is ready.
 
@@ -245,6 +248,7 @@ Treat all of the following as triggers for this skill:
 - "把 `playlist.jspf` 转成 M3U 或 CSV，把 `font.psf` 转成 PNG/JSON、读取 `font.pfb` 的字体信息，把 `passwd`、`os-release` 或 `Procfile` 转成 JSON，把 `sbom.xml` 的 CycloneDX 组件导成 CSV，把 `note.djot` 转成 Markdown/HTML，并读取 `sky.fits`、`faces.dcx`、`icon.blp` 或 `brush.gbr` 图像。"
 - "把 `app.exe`、`lib.so`、`firmware.dylib`、`module.wasm` 或 `Main.class` 的二进制头导成 JSON，读取 `shortcut.lnk`、`scan.dcm`、`anim.swf`、`pack.cab`、`disk.dmg`、`paint.xcf` 或 `data.dta` 的元数据，把 `map.topojson` 转成 GeoJSON。"
 - "把 `song.mid`、`tex.ktx2`、`sprite.ase` 或 `classes.dex` 的头信息导成 JSON，读取 `events.avro`、`table.parquet`、`survey.sav`、`study.sas7bdat`、`reads.bam`、`flow.ipfix`、`sample.sflow` 与 `cloud.las` 的元数据，把 `roads.shp` 转成 GeoJSON、`places.kmz` 提取成 KML，把 `rules.nft` 导成表格。"
+- "把 `data.hdf5`、`values.mat`、`climate.nc`、`db.duckdb`、`batch.arrow`、`dataset.orc`、`spec.mzml` 或 `module.pyc` 的元数据导成 JSON/CSV，读取 `pack.rar`、`frame.sz`、`disk.vhd`、`image.qcow2`、`store.p12`、`sample.exr`、`scene.blend`、`model.step` 与 `drawing.iges`，把 `auth.rego` 或 `build.ninja` 导成表格。"
 
 Do not ask the user to remember command syntax or format aliases. Translate the
 request into engine calls internally and report the outcome in plain language.

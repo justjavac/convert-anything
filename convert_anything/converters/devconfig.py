@@ -3677,3 +3677,132 @@ class PomConverter(Converter):
 
 register(HtaccessConverter())
 register(PomConverter())
+
+
+# -- OPA Rego policies and Ninja build files -----------------------------------
+
+_REGO_REPORTS = frozenset({"json", "csv", "tsv", "md", "txt"})
+
+
+def _parse_rego(text: str) -> dict[str, Any]:
+    package = ""
+    imports: list[str] = []
+    rules: list[dict[str, str]] = []
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        match = re.match(r"^package\s+([\w.\[\]\"'-]+)", stripped)
+        if match:
+            package = match.group(1)
+            continue
+        if stripped.startswith("import "):
+            imports.append(stripped[7:].strip())
+            continue
+        if stripped.startswith("default "):
+            name = re.match(r"^default\s+([A-Za-z_]\w*)", stripped)
+            if name:
+                rules.append({"name": name.group(1), "kind": "default"})
+            continue
+        match = re.match(r"^([A-Za-z_]\w*(?:\[[^\]]+\])?)\s*(:=|\{|=)", stripped)
+        if match:
+            rules.append({
+                "name": match.group(1),
+                "kind": "partial" if match.group(2) == "{" else "complete",
+            })
+    return {
+        "format": "rego",
+        "package": package,
+        "imports": imports,
+        "rule_count": len(rules),
+        "rules": rules,
+    }
+
+
+class RegoConverter(Converter):
+    name = "rego-convert"
+    sources = frozenset({"rego"})
+    targets = _REGO_REPORTS
+    cost = 2
+    note = (
+        "Convert OPA Rego policies: package, imports and rule declarations "
+        "as JSON, CSV, TSV, Markdown or text (input only)"
+    )
+    pairs = frozenset(("rego", target) for target in _REGO_REPORTS)
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        document = _parse_rego(_report.read_text(source))
+        if not document["package"] and not document["rules"]:
+            raise ConversionFailed("no Rego package or rules found")
+        _report.write_report(
+            target, document, ctx.target_ext(target), keys=("rules", "imports"),
+            title="OPA Rego policy",
+        )
+
+
+_NINJA_REPORTS = frozenset({"json", "csv", "tsv", "md", "txt"})
+
+
+def _parse_ninja(text: str) -> dict[str, Any]:
+    variables: dict[str, str] = {}
+    rules: list[str] = []
+    builds: list[dict[str, Any]] = []
+    defaults: list[str] = []
+    includes: list[str] = []
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        if stripped.startswith("rule "):
+            rules.append(stripped[5:].strip())
+            continue
+        if stripped.startswith("build "):
+            match = re.match(r"^build\s+(.+?):\s*(\S+)", stripped)
+            if match:
+                builds.append({"outputs": match.group(1).split(), "rule": match.group(2)})
+            continue
+        if stripped.startswith("default "):
+            defaults.extend(stripped[8:].split())
+            continue
+        if stripped.startswith(("include ", "subninja ")):
+            includes.append(stripped.split(None, 1)[1].strip())
+            continue
+        if "=" in stripped:
+            key, _, value = stripped.partition("=")
+            variables[key.strip()] = value.strip()
+    return {
+        "format": "ninja",
+        "required_version": variables.get("ninja_required_version", ""),
+        "rule_count": len(rules),
+        "rules": rules,
+        "build_count": len(builds),
+        "builds": builds,
+        "defaults": defaults,
+        "includes": includes,
+        "variables": variables,
+    }
+
+
+class NinjaConverter(Converter):
+    name = "ninja-convert"
+    sources = frozenset({"ninja"})
+    targets = _NINJA_REPORTS
+    cost = 2
+    note = (
+        "Convert Ninja build files: rules, build edges, variables and "
+        "default targets as JSON, CSV, TSV, Markdown or text (input only)"
+    )
+    pairs = frozenset(("ninja", target) for target in _NINJA_REPORTS)
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        document = _parse_ninja(_report.read_text(source))
+        if not document["rules"] and not document["builds"]:
+            raise ConversionFailed("no Ninja rules or build edges found")
+        _report.write_report(
+            target, document, ctx.target_ext(target), keys=("builds", "rules"),
+            title="Ninja build",
+        )
+
+
+register(RegoConverter())
+register(NinjaConverter())
