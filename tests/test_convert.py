@@ -8069,5 +8069,335 @@ class RoundFifteenFormatTests(unittest.TestCase):
                 self.assertTrue(find_route(source, target))
 
 
+class RoundSixteenFormatTests(unittest.TestCase):
+    """End-to-end coverage for the 16th format expansion."""
+
+    def setUp(self) -> None:
+        self.temp = tempfile.TemporaryDirectory(prefix="ca-round16-test-")
+        self.work = Path(self.temp.name)
+
+    def tearDown(self) -> None:
+        self.temp.cleanup()
+
+    def write(self, name: str, text: str | None = None, data: bytes | None = None) -> Path:
+        path = self.work / name
+        if data is not None:
+            path.write_bytes(data)
+        else:
+            path.write_text(text or "", encoding="utf-8", newline="\n")
+        return path
+
+    def load(self, path: Path) -> object:
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    def test_agp_and_psl(self) -> None:
+        agp = self.write(
+            "asm.agp",
+            "AGP VERSION 2.0\nchr1\t1\t10000\t1\tW\tcontig1\t1\t10000\t+\n"
+            "chr1\t10001\t10100\t2\tN\t100\tclone\tyes\n",
+        )
+        self.assertEqual(sniff(agp), "agp")
+        doc = self.load(convert(agp, self.work / "agp.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(len(doc["rows"]), 2)
+        self.assertEqual(doc["rows"][0]["component"], "contig1")
+
+        psl = self.write(
+            "aln.psl",
+            "psLayout version 3\n"
+            "match  misMatch  repMatch  N-count  qNumInsert  qBaseInsert  tNumInsert  tBaseInsert  strand  "
+            "qName  qSize  qStart  qEnd  tName  tSize  tStart  tEnd  blockCount  blockSizes  qStarts  tStarts\n"
+            "10\t0\t0\t0\t0\t0\t0\t0\t+\tq1\t10\t0\t10\tt1\t100\t20\t30\t1\t10,\t0,\t20,\n",
+        )
+        self.assertEqual(sniff(psl), "psl")
+        pdoc = self.load(convert(psl, self.work / "psl.json").target)
+        assert isinstance(pdoc, dict)
+        self.assertEqual(pdoc["rows"][0]["qName"], "q1")
+        self.assertEqual(pdoc["rows"][0]["tStart"], 20)
+
+    def test_ab1_chromatogram(self) -> None:
+        tags = [
+            (b"PBAS", 2, 2, 1, 8, b"ACGTACGT"),
+            (b"PCON", 2, 1, 1, 8, bytes([20, 30, 40, 50, 20, 30, 40, 50])),
+            (b"FWO_", 1, 2, 4, 4, b"ACGT"),
+        ]
+        data = bytearray()
+        entries = []
+        for name, number, elem_type, elem_size, count, payload in tags:
+            offset = (
+                int.from_bytes(payload.ljust(4, b"\x00"), "big")
+                if len(payload) <= 4 else 128 + len(data)
+            )
+            if len(payload) > 4:
+                data.extend(payload)
+            entries.append(
+                struct.pack(">4sihhiiiI", name, number, elem_type, elem_size,
+                            count, len(payload), offset, 0)
+            )
+        header = bytearray(128)
+        header[0:4] = b"ABIF"
+        header[4:6] = (101).to_bytes(2, "big")
+        header[6:34] = struct.pack(
+            ">4sihhiiiI", b"tdir", 1, 1023, 28, len(entries), len(entries) * 28,
+            128 + len(data), 0,
+        )
+        ab1 = self.write("seq.ab1", data=bytes(header) + bytes(data) + b"".join(entries))
+        self.assertEqual(sniff(ab1), "ab1")
+        fasta = convert(ab1, self.work / "ab1.fasta").target
+        self.assertIn(">seq", fasta.read_text(encoding="utf-8"))
+        self.assertIn("ACGTACGT", fasta.read_text(encoding="utf-8"))
+        fastq = convert(ab1, self.work / "ab1.fastq").target.read_text(encoding="utf-8")
+        self.assertIn("@seq", fastq)
+        doc = self.load(convert(ab1, self.work / "ab1.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["sequence"], "ACGTACGT")
+
+    def test_bai2_and_nacha(self) -> None:
+        bai2 = self.write(
+            "stmt.bai2",
+            "01,COAC,12345,1,80,2,1,\n02,GROUP1,COAC,12345,1,80,2,\n"
+            "03,123456789,USD,ACCT1,BALANCE,\n16,100,2500,,D,150,\n"
+            "49,123456789,1,2500,0,\n98,GROUP1,1,4,\n99,1,5,1,\n",
+        )
+        self.assertEqual(sniff(bai2), "bai2")
+        doc = self.load(convert(bai2, self.work / "bai2.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["records"][0]["type"], "file_header")
+
+        fh = "101" + "1234567890" + "1234567890" + "260101" + "1200" + "A094101" + "DEST".ljust(20) + "ORIGIN".ljust(20) + " " * 64
+        bh = "5" + "200" + "MY COMPANY".ljust(16) + "1234567890" + "PPD" + "PAYROLL".ljust(30) + "  " + "260101" + " " * 19
+        ed = "6" + "27" + "123456780" + "12345678901234567" + "0000001000" + "JOHN DOE".ljust(15) + " " * 6 + "0" + "1234567"
+        bc = "8" + "200" + "000001" + "0000001000" + "0000000000" + "123456789012" + " " * 39
+        fc = "9" + "000001" + "000001" + "000001" + "0000001000" + "0000000000" + " " * 39
+        nacha = self.write(
+            "pay.ach",
+            "\n".join(item[:94].ljust(94) for item in (fh, bh, ed, bc, fc)) + "\n",
+        )
+        self.assertEqual(sniff(nacha), "nacha")
+        ndoc = self.load(convert(nacha, self.work / "nacha.json").target)
+        assert isinstance(ndoc, dict)
+        self.assertEqual(ndoc["records"][2]["amount"], "00000010.00")
+
+    def test_pkcs7_and_crl(self) -> None:
+        pkcs7 = self.write(
+            "signed.pkcs7",
+            "-----BEGIN PKCS7-----\n"
+            + base64.b64encode(bytes.fromhex("301206092a864886f70d010702a0043002020101")).decode()
+            + "\n-----END PKCS7-----\n",
+        )
+        self.assertEqual(sniff(pkcs7), "pkcs7")
+        doc = self.load(convert(pkcs7, self.work / "pkcs7.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["content_type"], "signedData")
+
+        crl = self.write(
+            "revoke.crl",
+            "-----BEGIN X509 CRL-----\n"
+            + base64.b64encode(bytes.fromhex("300b06092a864886f70d010701")).decode()
+            + "\n-----END X509 CRL-----\n",
+        )
+        self.assertEqual(sniff(crl), "crl")
+        cdoc = self.load(convert(crl, self.work / "crl.json").target)
+        assert isinstance(cdoc, dict)
+        self.assertEqual(cdoc["der_bytes"], 13)
+
+    def test_jspf_playlist(self) -> None:
+        payload = {
+            "playlist": {
+                "title": "Mix",
+                "track": [{"location": "file:///a.mp3", "title": "A", "duration": 120}],
+            }
+        }
+        jspf = self.write("list.jspf", json.dumps(payload))
+        self.assertEqual(sniff(jspf), "jspf")
+        self.assertIn("#EXTM3U", convert(jspf, self.work / "list.m3u").target.read_text(encoding="utf-8"))
+        self.assertEqual(self.load(convert(jspf, self.work / "list.json").target), payload)
+        m3u = self.write("old.m3u", "#EXTM3U\n#EXTINF:120,A\nfile:///a.mp3\n")
+        back = self.load(convert(m3u, self.work / "back.jspf").target)
+        assert isinstance(back, dict)
+        self.assertEqual(back["playlist"]["track"][0]["location"], "file:///a.mp3")
+
+    def test_psf_and_pfb_fonts(self) -> None:
+        psf = self.write("font.psf", data=b"\x36\x04\x01\x10" + bytes(8 * 16 * 96))
+        self.assertEqual(sniff(psf), "psf")
+        doc = self.load(convert(psf, self.work / "psf.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["glyph_count"], 96)
+        png = convert(psf, self.work / "psf.png").target
+        self.assertEqual(sniff(png), "png")
+
+        ascii_part = b"/FontName /TestFont def\n/FontBBox [0 0 1000 1000] def\n"[:40].ljust(40, b" ")
+        pfb = self.write(
+            "type1.pfb",
+            data=(
+                b"\x80\x01" + struct.pack("<I", 40) + struct.pack("<H", 1) + ascii_part
+                + b"\x80\x01" + struct.pack("<I", 0) + struct.pack("<H", 3)
+            ),
+        )
+        self.assertEqual(sniff(pfb), "pfb")
+        fdoc = self.load(convert(pfb, self.work / "pfb.json").target)
+        assert isinstance(fdoc, dict)
+        self.assertEqual(fdoc["fields"]["FontName"], "/TestFont")
+
+    def test_fits_dcx_blp_gbr_images(self) -> None:
+        from PIL import Image
+
+        rgb = Image.new("RGB", (8, 8), "red")
+        fits_header = (
+            b"SIMPLE  =                    T".ljust(80)
+            + b"BITPIX  =                    8".ljust(80)
+            + b"NAXIS   =                    3".ljust(80)
+            + b"NAXIS1  =                    3".ljust(80)
+            + b"NAXIS2  =                    8".ljust(80)
+            + b"NAXIS3  =                    8".ljust(80)
+            + b"END".ljust(80)
+        )
+        fits = self.write(
+            "astro.fits",
+            data=fits_header.ljust(2880, b" ") + bytes([255, 0, 0] * 64).ljust(2880, b"\x00"),
+        )
+        self.assertEqual(sniff(fits), "fits")
+        self.assertEqual(sniff(convert(fits, self.work / "fits.png").target), "png")
+
+        pcx = self.work / "page.pcx"
+        rgb.save(pcx, format="PCX")
+        dcx = self.write(
+            "multi.dcx",
+            data=(
+                struct.pack("<I", 0x3ADE68B1)
+                + struct.pack("<I", 4 + 1024 * 4)
+                + b"\x00" * (1023 * 4)
+                + pcx.read_bytes()
+            ),
+        )
+        self.assertEqual(sniff(dcx), "dcx")
+        self.assertEqual(sniff(convert(dcx, self.work / "dcx.png").target), "png")
+
+        blp = self.work / "raw.blp"
+        rgb.convert("P").save(blp, format="BLP")
+        self.assertEqual(sniff(blp), "blp")
+        self.assertEqual(sniff(convert(blp, self.work / "blp.png").target), "png")
+        self.assertEqual(sniff(convert(self.work / "blp.png", self.work / "back.blp").target), "blp")
+
+        gbr = self.write(
+            "brush.gbr",
+            data=struct.pack(">IIIII", 28, 2, 4, 4, 1) + b"GIMP" + b"    "
+            + b"Brush\x00" + bytes([255, 0, 0] * 16),
+        )
+        self.assertEqual(sniff(gbr), "gbr")
+        self.assertEqual(sniff(convert(gbr, self.work / "gbr.png").target), "png")
+
+    def test_passwd_osrelease_procfile(self) -> None:
+        passwd = self.write(
+            "etc.passwd",
+            "root:x:0:0:root:/root:/bin/bash\ndaemon:x:1:1:daemon:/usr/sbin:/usr/sbin/nologin\n",
+        )
+        self.assertEqual(sniff(passwd), "passwd")
+        rows = self.load(convert(passwd, self.work / "passwd.json").target)
+        assert isinstance(rows, list)
+        self.assertEqual(rows[0]["uid"], "0")
+
+        osrelease = self.write(
+            "os-release",
+            'NAME="Ubuntu"\nID=ubuntu\nVERSION_ID="24.04"\nPRETTY_NAME="Ubuntu 24.04 LTS"\n',
+        )
+        self.assertEqual(sniff(osrelease), "osrelease")
+        odoc = self.load(convert(osrelease, self.work / "osrelease.json").target)
+        assert isinstance(odoc, dict)
+        self.assertEqual(odoc["ID"], "ubuntu")
+        back = convert(self.work / "osrelease.json", self.work / "back.osrelease").target
+        self.assertIn('ID="ubuntu"', back.read_text(encoding="utf-8"))
+
+        procfile = self.write("Procfile", "web: python app.py\nworker: celery -A app worker\n")
+        self.assertEqual(sniff(procfile), "procfile")
+        prows = self.load(convert(procfile, self.work / "procfile.json").target)
+        assert isinstance(prows, list)
+        self.assertEqual(prows[0]["process"], "web")
+        pback = convert(self.work / "procfile.json", self.work / "back.Procfile").target
+        self.assertIn("web: python app.py", pback.read_text(encoding="utf-8"))
+
+    def test_cyclonedx_sbom(self) -> None:
+        cdx = self.write(
+            "sbom.cdx.json",
+            json.dumps({
+                "bomFormat": "CycloneDX",
+                "specVersion": "1.5",
+                "version": 1,
+                "components": [{"type": "library", "name": "requests", "version": "2.31.0"}],
+            }),
+        )
+        self.assertEqual(sniff(cdx), "cyclonedx")
+        doc = self.load(convert(cdx, self.work / "cdx.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["components"][0]["name"], "requests")
+        self.assertIn("requests", convert(cdx, self.work / "cdx.csv").target.read_text(encoding="utf-8"))
+
+        xml = self.write(
+            "sbom.xml",
+            '<bom xmlns="http://cyclonedx.org/schema/bom/1.5" version="1">'
+            '<components><component type="library"><name>flask</name><version>3.0</version>'
+            '</component></components></bom>',
+        )
+        self.assertEqual(sniff(xml), "cyclonedx")
+        xdoc = self.load(convert(xml, self.work / "cdx-xml.json").target)
+        assert isinstance(xdoc, dict)
+        self.assertEqual(xdoc["components"][0]["name"], "flask")
+
+    def test_djot_and_winlog(self) -> None:
+        djot = self.write(
+            "doc.djot",
+            "# Hello\n\nSome _emphasis_ and *strong*.\n\n::: {#note}\nA div.\n:::\n",
+        )
+        self.assertEqual(sniff(djot), "djot")
+        html = convert(djot, self.work / "doc.html").target.read_text(encoding="utf-8")
+        self.assertIn("<h1>Hello</h1>", html)
+        self.assertIn("<em>emphasis</em>", html)
+        self.assertIn("<strong>strong</strong>", html)
+        self.assertIn("<div>", html)
+
+        winlog = self.write(
+            "events.evtx",
+            '<Events><Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">'
+            '<System><Provider Name="Service Control Manager"/><EventID>7036</EventID>'
+            '<Level>4</Level><TimeCreated SystemTime="2026-01-01T00:00:00Z"/>'
+            '<Channel>System</Channel><Computer>host1</Computer></System>'
+            '<EventData><Data Name="param1">Spooler</Data></EventData></Event></Events>',
+        )
+        self.assertEqual(sniff(winlog), "winlog")
+        doc = self.load(convert(winlog, self.work / "winlog.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["rows"][0]["EventID"], "7036")
+        self.assertEqual(doc["rows"][0]["param1"], "Spooler")
+
+    def test_round16_aliases_and_routes(self) -> None:
+        expected = {
+            "agp": "ncbiagp", "psl": "blatpsl", "ab1": "abif",
+            "bai2": "bankadministration", "nacha": "achfile",
+            "pkcs7": "cms", "crl": "pemcrl", "jspf": "jsonplaylist",
+            "psf": "pcscreenfont", "pfb": "type1font",
+            "fits": "fitsimage", "dcx": "inteldcx", "blp": "blizzardblp",
+            "gbr": "gimpbrush", "passwd": "etcpasswd", "osrelease": "lsbrelease",
+            "procfile": "herokuprocfile", "cyclonedx": "cyclonedxsbom",
+            "djot": "djotmarkup", "winlog": "wineventlog",
+        }
+        for canonical, alias in expected.items():
+            with self.subTest(alias=alias):
+                self.assertEqual(normalize(canonical), canonical)
+                self.assertEqual(normalize(alias), canonical)
+        pairs = [
+            ("agp", "json"), ("psl", "csv"), ("ab1", "fasta"), ("ab1", "fastq"),
+            ("bai2", "json"), ("nacha", "csv"), ("pkcs7", "json"), ("crl", "csv"),
+            ("jspf", "m3u"), ("m3u", "jspf"), ("psf", "png"), ("pfb", "json"),
+            ("fits", "png"), ("dcx", "png"), ("blp", "png"), ("png", "blp"),
+            ("gbr", "png"), ("passwd", "csv"), ("osrelease", "json"),
+            ("json", "osrelease"), ("procfile", "json"), ("json", "procfile"),
+            ("cyclonedx", "csv"), ("csv", "cyclonedx"), ("djot", "html"),
+            ("md", "djot"), ("winlog", "csv"),
+        ]
+        for source, target in pairs:
+            with self.subTest(source=source, target=target):
+                self.assertTrue(find_route(source, target))
+
+
 if __name__ == "__main__":
     unittest.main()

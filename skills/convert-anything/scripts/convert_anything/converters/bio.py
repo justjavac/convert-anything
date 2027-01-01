@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import re
+import struct
 from pathlib import Path
 
 from ..errors import ConversionFailed
@@ -3467,3 +3468,204 @@ for _converter in (
     BimConverter(),
 ):
     register(_converter)
+
+
+_REPORT_TARGETS = frozenset({"json", "csv", "tsv", "md", "txt"})
+
+
+def _parse_agp(text: str) -> dict[str, object]:
+    version = "2.0"
+    rows: list[dict[str, object]] = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        m = re.match(r"(?i)^AGP VERSION (\d+(?:\.\d+)?)", line)
+        if m:
+            version = m.group(1)
+            continue
+        cols = line.split("\t") if "\t" in line else line.split()
+        if cols[0].lower() == "object":
+            continue
+        if len(cols) < 5:
+            raise ConversionFailed(f"invalid AGP row: {line[:80]}")
+        row: dict[str, object] = {
+            "object": cols[0],
+            "obj_start": int(cols[1]),
+            "obj_end": int(cols[2]),
+            "part_num": int(cols[3]),
+            "part_type": cols[4],
+        }
+        if len(cols) >= 9:
+            row.update({
+                "component": cols[5],
+                "comp_start": int(cols[6]),
+                "comp_end": int(cols[7]),
+                "orientation": cols[8],
+            })
+        rows.append(row)
+    if not rows:
+        raise ConversionFailed("no AGP assembly rows found")
+    return {"version": version, "rows": rows}
+
+
+class AgpConverter(Converter):
+    name = "agp-convert"
+    sources = frozenset({"agp"})
+    targets = _REPORT_TARGETS
+    cost = 3
+    note = "Inspect NCBI AGP assembly contigs and gaps as JSON, CSV, TSV, Markdown or text (input only)"
+    pairs = frozenset(("agp", target) for target in _REPORT_TARGETS)
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        document = _parse_agp(_read_text(source))
+        _report.write_report(target, document, ctx.target_ext(target), keys=("rows",), title="NCBI AGP Assembly")
+
+
+_PSL_FIELDS = (
+    "matches", "misMatches", "repMatches", "nCount", "qNumInsert", "qBaseInsert",
+    "tNumInsert", "tBaseInsert", "strand", "qName", "qSize", "qStart", "qEnd",
+    "tName", "tSize", "tStart", "tEnd", "blockCount", "blockSizes", "qStarts", "tStarts",
+)
+
+
+def _parse_psl(text: str) -> dict[str, object]:
+    version = None
+    rows: list[dict[str, object]] = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        m = re.match(r"(?i)^psLayout version (\d+(?:\.\d+)?)", line)
+        if m:
+            version = m.group(1)
+            continue
+        if line.startswith(("match", "mis-match", "rep-match", "N-count", "q-gap", "t-gap")):
+            continue
+        cols = line.split("\t")
+        if len(cols) < 17 or not cols[9] or not cols[13]:
+            continue
+        row: dict[str, object] = {}
+        for i, key in enumerate(_PSL_FIELDS):
+            if i >= len(cols):
+                break
+            value = cols[i]
+            if key in {"qName", "tName", "strand", "blockSizes", "qStarts", "tStarts"}:
+                row[key] = value
+            else:
+                try:
+                    row[key] = int(value)
+                except ValueError:
+                    row[key] = value
+        rows.append(row)
+    if not rows:
+        raise ConversionFailed("no PSL alignment rows found")
+    return {"version": version, "rows": rows}
+
+
+class PslConverter(Converter):
+    name = "psl-convert"
+    sources = frozenset({"psl"})
+    targets = _REPORT_TARGETS
+    cost = 3
+    note = "Inspect UCSC BLAT PSL alignments as JSON, CSV, TSV, Markdown or text (input only)"
+    pairs = frozenset(("psl", target) for target in _REPORT_TARGETS)
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        document = _parse_psl(_read_text(source))
+        _report.write_report(target, document, ctx.target_ext(target), keys=("rows",), title="BLAT PSL Alignments")
+
+
+_ABIF_DIR_ENTRY = struct.Struct(">4sihhiiiI")
+
+
+def _abif_tag_value(data: bytes, elem_type: int, elem_size: int, count: int, raw: bytes) -> object:
+    if elem_type in (2, 18, 19):
+        if elem_type == 18 and raw:
+            length = min(raw[0], len(raw) - 1)
+            return raw[1:1 + length].decode("ascii", errors="replace")
+        return raw.rstrip(b"\x00").decode("ascii", errors="replace")
+    if elem_type == 1:
+        return list(raw[:count]) if count > 1 else (raw[0] if raw else 0)
+    if elem_type in (3, 4, 5, 10, 11, 12, 13, 1023):
+        fmt = {3: ">H", 4: ">h", 5: ">i", 10: ">h", 13: ">h"}.get(elem_type)
+        if fmt and elem_size == struct.calcsize(fmt):
+            values = list(struct.unpack_from(f"{count}{fmt}", raw, 0)) if count else []
+            return values if count > 1 else (values[0] if values else 0)
+    if elem_type == 7 and elem_size == 4 and count:
+        values = list(struct.unpack_from(f"{count}>f", raw, 0))
+        return values if count > 1 else values[0]
+    return raw.hex() if len(raw) <= 32 else f"<{len(raw)} binary bytes>"
+
+
+def _parse_ab1(path: Path) -> dict[str, object]:
+    data = path.read_bytes()
+    if len(data) < 34 or data[:4] != b"ABIF":
+        raise ConversionFailed("invalid ABIF chromatogram: missing ABIF signature")
+    version = int.from_bytes(data[4:6], "big")
+    root = _ABIF_DIR_ENTRY.unpack_from(data, 6)
+    if root[0] != b"tdir" or root[3] != 28:
+        raise ConversionFailed("invalid ABIF chromatogram: missing tdir root entry")
+    count = min(root[4], 100_000)
+    offset = root[6]
+    if offset + count * 28 > len(data):
+        raise ConversionFailed("invalid ABIF chromatogram: directory out of bounds")
+    tags: dict[str, object] = {}
+    for i in range(count):
+        name, number, elem_type, elem_size, num_elements, data_size, data_offset, _ = (
+            _ABIF_DIR_ENTRY.unpack_from(data, offset + i * 28)
+        )
+        tag = name.decode("ascii", errors="replace").strip() + str(number)
+        if data_size <= 4:
+            raw = data_offset.to_bytes(4, "big")[:data_size]
+        else:
+            if data_offset + data_size > len(data):
+                continue
+            raw = data[data_offset:data_offset + data_size]
+        if elem_size > 0 and num_elements * elem_size > 0:
+            tags[tag] = _abif_tag_value(raw, elem_type, elem_size, num_elements, raw[:num_elements * elem_size])
+    bases = tags.get("PBAS2") or tags.get("PBAS1")
+    sequence = str(bases).strip() if bases is not None else ""
+    if not sequence:
+        raise ConversionFailed("ABIF chromatogram contains no called bases")
+    qualities = tags.get("PCON2") or tags.get("PCON1")
+    q_values = qualities if isinstance(qualities, list) else []
+    return {
+        "version": version,
+        "name": path.stem,
+        "dye_order": tags.get("FWO_1", "ACGT"),
+        "sequence": sequence,
+        "qualities": q_values,
+        "tags": tags,
+    }
+
+
+class Ab1Converter(Converter):
+    name = "ab1-convert"
+    sources = frozenset({"ab1"})
+    targets = frozenset({"fasta", "fastq", "json", "csv", "tsv", "md", "txt"})
+    cost = 3
+    note = "Extract Sanger base calls, quality scores and ABIF tags from ABI chromatograms (input only)"
+    pairs = frozenset(("ab1", target) for target in targets)
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        doc = _parse_ab1(source)
+        dst = ctx.target_ext(target)
+        sequence = str(doc["sequence"])
+        qualities = doc["qualities"]
+        if dst == "fasta":
+            _write_text(target, _write_fasta([{"id": doc["name"], "sequence": sequence}]))
+        elif dst == "fastq":
+            q = "".join(chr(min(max(int(v), 0), 93) + 33) for v in qualities) if qualities else "I" * len(sequence)
+            _write_text(target, _write_fastq([{"id": doc["name"], "sequence": sequence, "quality": q}]))
+        elif dst == "json":
+            _write_text(target, _report.dump_json(doc))
+        else:
+            rows = [{"name": key, "value": value} for key, value in doc["tags"].items()]
+            rows.insert(0, {"name": "sequence", "value": sequence})
+            _report.write_report(target, rows, dst, title="ABI Chromatogram")
+
+
+register(AgpConverter())
+register(PslConverter())
+register(Ab1Converter())

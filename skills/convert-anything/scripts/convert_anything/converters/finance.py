@@ -1,4 +1,4 @@
-"""Financial and trading message formats: QIF, OFX, MT940, Ledger, CAMT, Beancount and FIX.
+"""Financial and trading message formats: QIF, OFX, MT940, Ledger, CAMT, Beancount, FIX, BAI2 and NACHA.
 
 QIF (Quicken Interchange Format), Ledger and Beancount journals are
 line-oriented transaction ledgers; OFX, MT940 and ISO 20022 CAMT.053 are bank
@@ -16,6 +16,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from ..errors import ConversionFailed
+from . import report as _report
 from .base import Converter, ConvertContext, register
 
 _MAX_TRANSACTIONS = 200_000
@@ -1517,3 +1518,137 @@ for _converter in (
     CamtConverter(), BeancountConverter(), FixConverter(),
 ):
     register(_converter)
+
+
+_FINANCE_REPORTS = frozenset({"json", "csv", "tsv", "md", "txt"})
+_BAI2_LABELS = {
+    "01": "file_header", "02": "group_header", "03": "account_identifier",
+    "16": "transaction_detail", "49": "account_trailer", "88": "continuation",
+    "98": "group_trailer", "99": "file_trailer",
+}
+
+
+def _parse_bai2(text: str) -> dict[str, object]:
+    rows: list[dict[str, object]] = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        parts = [p.strip() for p in line.split(",")]
+        code = parts[0]
+        if code not in _BAI2_LABELS:
+            raise ConversionFailed(f"unknown BAI2 record code: {code}")
+        row: dict[str, object] = {
+            "code": code,
+            "type": _BAI2_LABELS[code],
+            "identifier": parts[1] if len(parts) > 1 else "",
+        }
+        if code == "16":
+            row["amount"] = parts[2] if len(parts) > 2 else ""
+            row["funds_type"] = parts[4] if len(parts) > 4 else ""
+            row["transaction_type"] = parts[5] if len(parts) > 5 else ""
+        elif code in {"01", "02"}:
+            row["physical_record_length"] = parts[2] if len(parts) > 2 else ""
+            row["version"] = parts[4] if len(parts) > 4 else ""
+        elif code == "03":
+            row["currency"] = parts[2] if len(parts) > 2 else ""
+            row["account_number"] = parts[3] if len(parts) > 3 else ""
+            row["summary"] = parts[4] if len(parts) > 4 else ""
+        rows.append(row)
+    if not rows or rows[0]["code"] != "01":
+        raise ConversionFailed("BAI2 input must start with a 01 file header record")
+    return {"records": rows}
+
+
+class Bai2Converter(Converter):
+    name = "bai2-convert"
+    sources = frozenset({"bai2"})
+    targets = _FINANCE_REPORTS
+    cost = 3
+    note = "Inspect BAI2 cash-management statements as JSON, CSV, TSV, Markdown or text (input only)"
+    pairs = frozenset(("bai2", target) for target in _FINANCE_REPORTS)
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        document = _parse_bai2(_read_text(source))
+        _report.write_report(target, document, ctx.target_ext(target), keys=("records",), title="BAI2 Statement")
+
+
+def _parse_nacha(text: str) -> dict[str, object]:
+    lines = [line.rstrip("\r\n") for line in text.splitlines() if line.strip()]
+    if not lines or not lines[0].startswith("101"):
+        raise ConversionFailed("NACHA input must start with a 101 file header record")
+    records: list[dict[str, object]] = []
+    for line in lines:
+        code = line[0]
+        if code == "1":
+            kind = "file_header"
+            fields = {
+                "immediate_destination": line[3:13].strip(),
+                "immediate_origin": line[13:23].strip(),
+                "file_creation_date": line[23:29].strip(),
+                "file_creation_time": line[29:33].strip(),
+                "destination_name": line[53:73].strip(),
+                "origin_name": line[73:93].strip(),
+            }
+        elif code == "5":
+            kind = "batch_header"
+            fields = {
+                "service_class_code": line[1:4].strip(),
+                "company_name": line[4:20].strip(),
+                "company_id": line[20:31].strip(),
+                "service_class_name": line[31:34].strip(),
+                "company_entry_description": line[34:63].strip(),
+                "effective_entry_date": line[69:75].strip(),
+            }
+        elif code == "6":
+            kind = "entry_detail"
+            amount = line[29:39].strip()
+            fields = {
+                "transaction_code": line[1:3].strip(),
+                "rdfi_identification": line[3:12].strip(),
+                "dfi_account_number": line[12:29].strip(),
+                "amount": f"{amount[:-2]}.{amount[-2:]}" if amount.isdigit() and len(amount) >= 3 else amount,
+                "individual_name": line[39:54].strip(),
+                "trace_number": line[87:94].strip(),
+            }
+        elif code == "7":
+            kind = "addenda"
+            fields = {"addenda_type_code": line[1:3].strip(), "payment_detail": line[3:76].strip()}
+        elif code == "8":
+            kind = "batch_control"
+            fields = {
+                "service_class_code": line[1:4].strip(),
+                "entry_count": line[4:10].strip(),
+                "batch_debit": line[10:20].strip(),
+                "batch_credit": line[20:30].strip(),
+            }
+        elif code == "9":
+            kind = "file_control"
+            fields = {
+                "batch_count": line[1:7].strip(),
+                "block_count": line[7:13].strip(),
+                "entry_count": line[13:21].strip(),
+                "file_debit": line[21:31].strip(),
+                "file_credit": line[31:41].strip(),
+            }
+        else:
+            raise ConversionFailed(f"unknown NACHA record code: {code}")
+        records.append({"code": code, "type": kind, **fields})
+    return {"records": records}
+
+
+class NachaConverter(Converter):
+    name = "nacha-convert"
+    sources = frozenset({"nacha"})
+    targets = _FINANCE_REPORTS
+    cost = 3
+    note = "Inspect NACHA ACH files as JSON, CSV, TSV, Markdown or text (input only)"
+    pairs = frozenset(("nacha", target) for target in _FINANCE_REPORTS)
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        document = _parse_nacha(_read_text(source))
+        _report.write_report(target, document, ctx.target_ext(target), keys=("records",), title="NACHA ACH File")
+
+
+register(Bai2Converter())
+register(NachaConverter())

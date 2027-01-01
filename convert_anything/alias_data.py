@@ -1183,6 +1183,35 @@ for _canonical, _names in _ROUND15_ALIASES.items():
     for _name in _names:
         EXTENSION_ALIASES[_name] = _canonical
 
+# Round 16 aliases: NCBI AGP, BLAT PSL, ABI chromatograms, BAI2/NACHA,
+# PKCS#7/CMS, PEM CRL, JSPF, PSF/PFB fonts, FITS/DCX/BLP/GBR images,
+# passwd/os-release/Procfile, CycloneDX SBOM, Djot and Windows Event Log.
+_ROUND16_ALIASES = {
+    "agp": ("agp", "ncbiagp", "assemblygap"),
+    "psl": ("psl", "blatpsl", "ucscpsl"),
+    "ab1": ("ab1", "abif", "abichromatogram"),
+    "bai2": ("bai2", "bai", "bankadministration"),
+    "nacha": ("nacha", "achfile", "achnacha"),
+    "pkcs7": ("pkcs7", "pkcs7pem", "cms"),
+    "crl": ("crl", "certrevocationlist", "pemcrl"),
+    "jspf": ("jspf", "jsonplaylist", "jsonplaylistformat"),
+    "psf": ("psf", "psf1", "psf2", "pcscreenfont"),
+    "pfb": ("pfb", "type1font", "postscripttype1"),
+    "fits": ("fits", "fitsimage", "flexibleimagetransport"),
+    "dcx": ("dcx", "inteldcx", "dcxpcx"),
+    "blp": ("blp", "blizzardblp", "blp1", "blp2"),
+    "gbr": ("gbr", "gimpbrush", "gimpbrushfile"),
+    "passwd": ("passwd", "etcpasswd", "unixpasswd"),
+    "osrelease": ("osrelease", "etcosrelease", "lsbrelease"),
+    "procfile": ("procfile", "herokuprocfile", "procfiletext"),
+    "cyclonedx": ("cyclonedx", "sbomcyclonedx", "cyclonedxsbom"),
+    "djot": ("djot", "djotmarkup", "djotmd"),
+    "winlog": ("winlog", "winevent", "wineventlog"),
+}
+for _canonical, _names in _ROUND16_ALIASES.items():
+    for _name in _names:
+        EXTENSION_ALIASES[_name] = _canonical
+
 # Keep canonical names authoritative even if they appeared in a blob above.
 for _canonical in (
     "txt", "md", "html", "xml", "json", "csv", "tsv", "yaml", "ini",
@@ -1244,5 +1273,8 @@ for _canonical in (
     "base32", "base85", "proto", "thrift", "hocon", "sieve",
     "jsonrpc", "xmlrpc", "sse", "jsonld", "wkb", "geohash",
     "glb", "pickle", "csr", "pgp", "mpd", "pcf", "woff2", "jats",
+    "agp", "psl", "ab1", "bai2", "nacha", "pkcs7", "crl", "jspf",
+    "psf", "pfb", "fits", "dcx", "blp", "gbr", "passwd", "osrelease",
+    "procfile", "cyclonedx", "djot", "winlog",
 ):
     EXTENSION_ALIASES[_canonical] = _canonical

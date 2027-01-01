@@ -974,3 +974,135 @@ for _converter in (
     CsrConverter(), PgpConverter(),
 ):
     register(_converter)
+
+
+_CRYPTO_REPORTS = frozenset({"json", "csv", "tsv", "md", "txt"})
+_PKCS7_CONTENT_TYPES = {
+    "1.2.840.113549.1.7.1": "data",
+    "1.2.840.113549.1.7.2": "signedData",
+    "1.2.840.113549.1.7.3": "envelopedData",
+    "1.2.840.113549.1.7.4": "signedAndEnvelopedData",
+    "1.2.840.113549.1.7.5": "digestedData",
+    "1.2.840.113549.1.7.6": "encryptedData",
+}
+
+
+def _der_oids(data: bytes, depth: int = 0, max_depth: int = 6) -> list[str]:
+    """Collect object identifiers from a DER tree without evaluating crypto."""
+    found: list[str] = []
+    offset = 0
+    while offset + 2 <= len(data) and depth < max_depth:
+        try:
+            tag, value, next_offset = _der_tlv(data, offset)
+        except ConversionFailed:
+            break
+        if tag == 0x06:
+            found.append(_der_oid(value))
+        elif tag & 0x20:
+            found.extend(_der_oids(value, depth + 1, max_depth))
+        offset = next_offset
+    return found
+
+
+def _parse_pkcs7(text: str) -> dict[str, Any]:
+    match = _PEM_BLOCK.search(text)
+    if not match or not re.search(r"PKCS7|CMS", match.group(1).upper()):
+        raise ConversionFailed("expected a PEM PKCS7 or CMS block")
+    der = base64.b64decode(re.sub(r"\s+", "", match.group(2)), validate=True)
+    oids = _der_oids(der)
+    content_types = [
+        _PKCS7_CONTENT_TYPES[oid] for oid in oids if oid in _PKCS7_CONTENT_TYPES
+    ]
+    return {
+        "label": match.group(1),
+        "der_bytes": len(der),
+        "content_type": content_types[0] if content_types else "unknown",
+        "oids": oids[:100],
+    }
+
+
+class Pkcs7Converter(Converter):
+    name = "pkcs7-convert"
+    sources = frozenset({"pkcs7"})
+    targets = _CRYPTO_REPORTS
+    cost = 3
+    note = "Inspect PKCS#7/CMS PEM containers, content types and OIDs as reports (input only, no verification)"
+    pairs = frozenset(("pkcs7", target) for target in _CRYPTO_REPORTS)
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        document = _parse_pkcs7(_read_text(source))
+        _report.write_report(target, document, ctx.target_ext(target), keys=("oids",), title="PKCS#7 / CMS Container")
+
+
+def _parse_crl(text: str) -> dict[str, Any]:
+    match = _PEM_BLOCK.search(text)
+    if not match or "CRL" not in match.group(1).upper():
+        raise ConversionFailed("expected a PEM X509 CRL block")
+    der = base64.b64decode(re.sub(r"\s+", "", match.group(2)), validate=True)
+    oids = _der_oids(der)
+    revoked: list[dict[str, Any]] = []
+    try:
+        tag, body, _ = _der_tlv(der, 0)
+        if tag == 0x30:
+            offset = 0
+            parts: list[bytes] = []
+            while offset + 2 <= len(body):
+                _, value, end = _der_tlv(body, offset)
+                parts.append(value)
+                offset = end
+            if len(parts) >= 3:
+                _, tbs, _ = _der_tlv(parts[0], 0)
+                tbs_offset = 0
+                tbs_parts: list[bytes] = []
+                while tbs_offset + 2 <= len(tbs):
+                    _, tbs_value, tbs_end = _der_tlv(tbs, tbs_offset)
+                    tbs_parts.append(tbs_value)
+                    tbs_offset = tbs_end
+                if len(tbs_parts) >= 5:
+                    # version(optional), signature, issuer, thisUpdate, nextUpdate, revokedCertificates
+                    for candidate in tbs_parts[3:]:
+                        rev_tag, rev_body, _ = _der_tlv(candidate, 0)
+                        if rev_tag == 0x30:
+                            pos = 0
+                            while pos + 2 <= len(rev_body):
+                                entry_tag, entry_body, entry_end = _der_tlv(rev_body, pos)
+                                if entry_tag == 0x30:
+                                    fields = []
+                                    fpos = 0
+                                    while fpos + 2 <= len(entry_body):
+                                        _, field, fend = _der_tlv(entry_body, fpos)
+                                        fields.append(field)
+                                        fpos = fend
+                                    if len(fields) >= 2:
+                                        revoked.append({
+                                            "user_certificate": fields[0].hex(),
+                                            "revocation_date": fields[1].decode("ascii", errors="replace"),
+                                        })
+                                pos = entry_end
+    except ConversionFailed:
+        pass
+    return {
+        "label": match.group(1),
+        "der_bytes": len(der),
+        "signature_algorithms": [oid for oid in oids if oid.startswith("1.2.840.113549.1.1.")][:10],
+        "oids": oids[:100],
+        "revoked_count": len(revoked),
+        "revoked": revoked,
+    }
+
+
+class CrlConverter(Converter):
+    name = "crl-convert"
+    sources = frozenset({"crl"})
+    targets = _CRYPTO_REPORTS
+    cost = 3
+    note = "Inspect PEM X.509 certificate revocation lists and revoked serials (input only)"
+    pairs = frozenset(("crl", target) for target in _CRYPTO_REPORTS)
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        document = _parse_crl(_read_text(source))
+        _report.write_report(target, document, ctx.target_ext(target), keys=("revoked",), title="X.509 CRL")
+
+
+register(Pkcs7Converter())
+register(CrlConverter())

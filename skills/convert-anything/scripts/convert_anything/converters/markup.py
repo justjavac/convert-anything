@@ -1845,3 +1845,90 @@ for _converter in (
     PodConverter(), RdocConverter(), PlantumlConverter(),
 ):
     register(_converter)
+
+
+_DJOT_TARGETS = frozenset({"djot", "html", "md", "txt"})
+_DJOT_SOURCES = frozenset({"djot", "md", "txt"})
+
+
+def _djot_inline(text: str, as_html: bool) -> str:
+    import html as html_mod
+
+    escaped = html_mod.escape(text, quote=False) if as_html else text
+    escaped = re.sub(r"`([^`]+)`", r"<code>\1</code>" if as_html else r"`\1`", escaped)
+    escaped = re.sub(r"\*([^*\n]+)\*", r"<strong>\1</strong>" if as_html else r"**\1**", escaped)
+    escaped = re.sub(r"_([^_\n]+)_", r"<em>\1</em>" if as_html else r"*\1*", escaped)
+    escaped = re.sub(r"\[([^\]\n]+)\]\(([^)\s]+)\)", r'<a href="\2">\1</a>' if as_html else r"[\1](\2)", escaped)
+    escaped = re.sub(r"\{[.#][^}\n]+\}", "", escaped)
+    return escaped
+
+
+def _parse_djot(text: str, as_html: bool) -> str:
+    lines = text.replace("\r\n", "\n").split("\n")
+    out: list[str] = []
+    in_code = False
+    in_div = False
+    for raw in lines:
+        line = raw.rstrip()
+        stripped = line.strip()
+        if stripped.startswith("```"):
+            in_code = not in_code
+            out.append("<pre><code>" if (as_html and in_code) else ("</code></pre>" if as_html else "```"))
+            continue
+        if in_code:
+            out.append(str(line) if as_html else line)
+            continue
+        if stripped.startswith(":::"):
+            in_div = not in_div
+            if as_html:
+                out.append("<div>" if in_div else "</div>")
+            continue
+        m = re.match(r"^(#{1,6})\s+(.+)$", stripped)
+        if m:
+            level = len(m.group(1))
+            body = _djot_inline(m.group(2), as_html)
+            out.append(f"<h{level}>{body}</h{level}>" if as_html else f"{m.group(1)} {body}")
+            continue
+        if stripped.startswith("> "):
+            body = _djot_inline(stripped[2:], as_html)
+            out.append(f"<blockquote>{body}</blockquote>" if as_html else f"> {body}")
+            continue
+        if re.match(r"^[-*]\s+", stripped):
+            body = _djot_inline(re.sub(r"^[-*]\s+", "", stripped), as_html)
+            out.append(f"<li>{body}</li>" if as_html else f"- {body}")
+            continue
+        if not stripped:
+            continue
+        body = _djot_inline(stripped, as_html)
+        out.append(f"<p>{body}</p>" if as_html else body)
+    if as_html and out and all(item.startswith("<li>") or item.startswith("<p>") for item in out):
+        return "<ul>\n" + "\n".join(out) + "\n</ul>\n"
+    return "\n".join(out) + "\n"
+
+
+class DjotConverter(Converter):
+    name = "djot-convert"
+    sources = _DJOT_SOURCES
+    targets = _DJOT_TARGETS
+    cost = 3
+    note = "Convert Djot lightweight markup to/from HTML, Markdown and plain text"
+    pairs = frozenset(
+        (source, target)
+        for source in _DJOT_SOURCES
+        for target in _DJOT_TARGETS
+        if target != source
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src = ctx.source_ext(source)
+        dst = ctx.target_ext(target)
+        text = _read_text(source)
+        if dst == "djot":
+            _write_text(target, _parse_djot(text, as_html=False))
+        elif dst == "html":
+            _write_text(target, _parse_djot(text, as_html=True))
+        else:
+            _write_text(target, _parse_djot(text, as_html=False))
+
+
+register(DjotConverter())

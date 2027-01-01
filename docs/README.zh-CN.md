@@ -13,12 +13,12 @@
 
 <p align="center"><b>任意格式 → 任意格式。一个给 AI Agent 用的格式转换 Skill。</b></p>
 
-<p align="center">可识别 <b>1806 种格式 / 扩展名 / 容器名</b>，可路由到 446 种规范输出格式（301 个转换器），覆盖文本、图片、音频、视频、归档；本地运行，不上传文件。</p>
+<p align="center">可识别 <b>1865 种格式 / 扩展名 / 容器名</b>，可路由到 466 种规范输出格式（317 个转换器），覆盖文本、图片、音频、视频、归档；本地运行，不上传文件。</p>
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/format-conversion-cover.zh-CN.dark.svg">
-    <img src="assets/format-conversion-cover.zh-CN.light.svg" alt="任意输入到任意输出：1806 种可识别格式汇入本地 convert-anything Skill，再输出为 446 种经过验证的格式；用 npx skills add justjavac/convert-anything 安装">
+    <img src="assets/format-conversion-cover.zh-CN.light.svg" alt="任意输入到任意输出：1865 种可识别格式汇入本地 convert-anything Skill，再输出为 466 种经过验证的格式；用 npx skills add justjavac/convert-anything 安装">
   </picture>
 </p>
 
@@ -41,7 +41,7 @@
 ## 它能做什么
 
 - **任意格式互转**：文本 / 数据、图片、音频、视频、压缩包之间互相转换，必要时自动走多步中间格式。
-- **识别范围**：1806 种可识别输入格式名（真实扩展名、编码器名称、容器格式与别名，含 ffmpeg 的 demuxer 名称）；路由层保留 446 种规范输出格式，由 301 个转换器执行，提供 12156 对直接转换能力；在 198,470 个有序格式对中，有 191,389 对（96.4%）可经多步路由打通。
+- **识别范围**：1865 种可识别输入格式名（真实扩展名、编码器名称、容器格式与别名，含 ffmpeg 的 demuxer 名称）；路由层保留 466 种规范输出格式，由 317 个转换器执行，提供 12758 对直接转换能力；在 216,690 个有序格式对中，有 209,289 对（96.6%）可经多步路由打通。
 - **跨类别桥接**：文本 → 图片 / SVG / PDF（拉丁文本可选中）；PDF → 图片；图片 → ASCII / 可选 OCR；视频 → 音频 / 单帧 / GIF；音频 → 波形图；目录 ↔ 压缩包。
 
 | 领域 | 代表性能力 |
@@ -52,7 +52,7 @@
 | 专业领域 | 地理空间（KML/GeoJSON/WKT/WKB/GeoHash）、生物（FASTA/GenBank/PDB）、财务（QIF/OFX/MT940/Ledger）、系统配置与遥测、化学、3D 网格、文献、播放列表、字体、棋谱与网页归档 |
 | 可靠性 | 跨平台（Windows / macOS / Linux）、魔数嗅探、UTF-8 输入输出，明确区分「不支持」「缺依赖」「编码失败」 |
 
-完整的 446 种规范输出格式见下表；全部转换器与选项见[格式参考](../skills/convert-anything/references/formats.md)。
+完整的 466 种规范输出格式见下表；全部转换器与选项见[格式参考](../skills/convert-anything/references/formats.md)。
 
 ---
 
@@ -122,32 +122,32 @@ Skill 可在 Windows、macOS 与 Linux 上运行（Python 3.10+）；路径、�
 | 类别 | 规范格式 |
 | --- | --- |
 | 文本 / 数据 | `txt` `md` `html` `xml` `json` `jsonc` `csv` `tsv` `yaml` `ini` `base64` `hex` `url` `log` `jsonl` `toml` `plist` `properties` `uu` `a85` `qp` `yenc` `xxencode` `base32` `base85` |
-| 图片 | `png` `jpg` `webp` `avif` `heic` `bmp` `gif` `tiff` `ico` `icns` `jp2` `qoi` `pcx` `sgi` `dds` `ppm` `pgm` `pbm` `tga` `svg` `pdf` `eps` `xbm` `xpm` `psd` `cur` `fli` `im` `msp` |
+| 图片 | `png` `jpg` `webp` `avif` `heic` `bmp` `gif` `tiff` `ico` `icns` `jp2` `qoi` `pcx` `sgi` `dds` `ppm` `pgm` `pbm` `tga` `svg` `pdf` `eps` `xbm` `xpm` `psd` `cur` `fli` `im` `msp` `fits` `dcx` `blp` `gbr` |
 | 音频 | `mp3` `wav` `flac` `aac` `m4a` `m4b` `ogg` `opus` `wma` `aiff` `ac3` `eac3` `caf` `amr` `wv` `mka` `tta` `mp2` `au` `gsm` `voc` `alac` `g722` `spx` |
 | 视频 | `mp4` `mkv` `webm` `avi` `mov` `flv` `wmv` `m4v` `ts` `m2ts` `ogv` `3gp` `vob` `asf` `f4v` `mpg` `m1v` `m2v` `h261` `h263` `h264` `hevc` |
 | 归档 | `zip` `tar` `tar.gz` `tar.bz2` `tar.xz` `7z` `gz` `bz2` `xz` `zst` `br` `ar` `cpio` `lzma` `lzip` `z` `deb` `jar` `apk` `whl` `iso` `egg` `rpm`、目录 |
 | 文档 | `docx` `docm` `dotx` `dotm` `xlsx` `xlsm` `xltx` `xltm` `xlam` `pptx` `pptm` `potx` `potm` `ppsx` `ppsm` `odt` `ods` `odp` `fodt` `fods` `fodp` `odg` `fodg` `ott` `ots` `otp` `docbook` `ps` `wordml` `spreadsheetml` `xps` `ofd` `sylk` `dif` `dbf` `gnumeric` `vsdx` `drawio` `msg` `epub` `rtf` `ipynb` `fb2` `sqlite` `eml` `mbox` `ics` `vcf` `mobi` `azw3` `emlx` `abw` `doc` `xls` `ppt` `odc` `odm` `sxw` `jats` |
 | 字幕 | `srt` `vtt` `ass` `ssa` `sbv` `lrc` `ttml` `sub` `smi` `scc` `mpl2` `usf` `microdvd` |
 | 地理空间 | `gpx` `kml` `geojson` `wkt` `osm` `tcx` `nmea` `igc` `geojsonl` `wkb` `geohash` |
-| 结构化数据 | `rss` `atom` `sitemap` `opml` `har` `junit` `dot` `dotenv` `mermaid` `qif` `ofx` `patch` `mt940` `po` `spdx` `gedcom` `debcontrol` `tap` `sarif` `cucumber` `testng` `nunit` `cobertura` `trx` `xunit` `checkstyle` `pmd` `lcov` `clover` `openapi` `graphql` `jsonschema` `wsdl` `proto` `thrift` `jsonrpc` `xmlrpc` `sse` `jsonld` |
-| 生物序列 | `fasta` `fastq` `bed` `gff` `gtf` `genbank` `pdb` `sam` `newick` `clustal` `stockholm` `phylip` `wig` `nexus` `mmcif` `paf` `gfa` `embl` `bedgraph` `maf` `gff3` `bedpe` `obo` `phyloxml` `ped` `bim` |
+| 结构化数据 | `rss` `atom` `sitemap` `opml` `har` `junit` `dot` `dotenv` `mermaid` `qif` `ofx` `patch` `mt940` `po` `spdx` `gedcom` `debcontrol` `tap` `sarif` `cucumber` `testng` `nunit` `cobertura` `trx` `xunit` `checkstyle` `pmd` `lcov` `clover` `openapi` `graphql` `jsonschema` `wsdl` `proto` `thrift` `jsonrpc` `xmlrpc` `sse` `jsonld` `bai2` `nacha` `cyclonedx` |
+| 生物序列 | `fasta` `fastq` `bed` `gff` `gtf` `genbank` `pdb` `sam` `newick` `clustal` `stockholm` `phylip` `wig` `nexus` `mmcif` `paf` `gfa` `embl` `bedgraph` `maf` `gff3` `bedpe` `obo` `phyloxml` `ped` `bim` `agp` `psl` `ab1` |
 | 财务数据 | `qif` `ofx` `mt940` `ledger` `camt` `beancount` `fix` |
-| 标记 / 图表 | `rst` `org` `adoc` `mediawiki` `tex` `bbcode` `man` `textile` `creole` `pod` `rdoc` `plantuml` |
+| 标记 / 图表 | `rst` `org` `adoc` `mediawiki` `tex` `bbcode` `man` `textile` `creole` `pod` `rdoc` `plantuml` `djot` |
 | 运维日志 | `syslog` `accesslog` `hosts` `errorlog` `w3clog` `netflow` `nmap` `zeek` `snort` |
 | 机器学习 | `arff` `libsvm` `npy` `npz` |
 | 3D 网格 | `obj` `stl` `ply` `off` `gcode` `3mf` `gltf` `dae` `amf` `glb` |
 | 文献引用 | `bib` `ris` `csljson` `nbib` `endnote` `mods` `cff` |
 | 二进制序列化 | `cbor` `msgpack` `bson` `pbtxt` `sexp` `bencode` `edn` `gml` `ntriples` `nquads` `turtle` `json5` `hjson` `ubjson` `kdl` `ron` `phpserialize` `netstring` `sqldump` `pickle` |
-| 系统配置 | `crontab` `fstab` `ldif` `desktop` `systemd` `sshconfig` `dns` `reg` `xresources` `dockerfile` `pkgconfig` `wireguard` `robots` `hcl` `nginx` `apacheconf` `gitconfig` `makefile` `netrc` `resolv` `sysctl` `logrotate` `haproxy` `dnsmasq` `sudoers` `squid` `gitignore` `npmrc` `cmake` `k8s` `editorconfig` `gitattributes` `gitmodules` `interfaces` `mailmap` `codeowners` `dockerignore` `netplan` `caddy` `hocon` `sieve` |
-| 遥测 / 抓包 | `prometheus` `pcap` `logfmt` `influx` `statsd` `graphite` `cef` `ltsv` `pcapng` `leef` `journal` `otel` `gelf` `audit` `loki` `ecs` `sysmon` |
+| 系统配置 | `crontab` `fstab` `ldif` `desktop` `systemd` `sshconfig` `dns` `reg` `xresources` `dockerfile` `pkgconfig` `wireguard` `robots` `hcl` `nginx` `apacheconf` `gitconfig` `makefile` `netrc` `resolv` `sysctl` `logrotate` `haproxy` `dnsmasq` `sudoers` `squid` `gitignore` `npmrc` `cmake` `k8s` `editorconfig` `gitattributes` `gitmodules` `interfaces` `mailmap` `codeowners` `dockerignore` `netplan` `caddy` `hocon` `sieve` `passwd` `osrelease` `procfile` |
+| 遥测 / 抓包 | `prometheus` `pcap` `logfmt` `influx` `statsd` `graphite` `cef` `ltsv` `pcapng` `leef` `journal` `otel` `gelf` `audit` `loki` `ecs` `sysmon` `winlog` |
 | 化学结构 | `sdf` `xyz` `mol2` `cml` `smiles` `mol` `pdbqt` `gro` `pqr` `gjf` `inchi` `inchikey` |
 | 游戏棋谱 | `pgn` `sgf` `fen` `epd` `uci` `pbn` `perft` |
 | 网页归档 | `mhtml` `warc` `arc` `http` |
-| 证书 / 密钥 | `pem` `der` `jwt` `sshpubkey` `knownhosts` `jwk` `jwe` `csr` `pgp` |
-| 播放列表 | `m3u` `pls` `xspf` `cue` `asx` `wpl` `smil` `b4s` `mpd` |
-| 字体 | `ttf` `otf` `woff` `ttc` `bdf` `afm` `sfd` `pcf` `woff2` |
+| 证书 / 密钥 | `pem` `der` `jwt` `sshpubkey` `knownhosts` `jwk` `jwe` `csr` `pgp` `pkcs7` `crl` |
+| 播放列表 | `m3u` `pls` `xspf` `cue` `asx` `wpl` `smil` `b4s` `mpd` `jspf` |
+| 字体 | `ttf` `otf` `woff` `ttc` `bdf` `afm` `sfd` `pcf` `woff2` `psf` `pfb` |
 
-1806 种输入名（规范格式名与别名，例如 `jpeg`、`tif`、`mk3d`、`apng`、`flac`、`docx`、
+1865 种输入名（规范格式名与别名，例如 `jpeg`、`tif`、`mk3d`、`apng`、`flac`、`docx`、
 `bashrc`、`h265`、`matroska`）会先归一化到上述规范格式，再进入路由图。
 这样既能接受海量真实格式名，又不会让路由图膨胀到不可维护。规范格式名优先于别名，
 因此 `docm`、`avif`、`mka` 不会被改写成别的格式。编码器级输出用选项表达：
@@ -219,14 +219,14 @@ register(MyConverter())
 python -m unittest discover -s tests -v
 ```
 
-271 个端到端用例覆盖文本/数据互转、Markdown/HTML、文本渲染、图像转换与现代图片格式
+282 个端到端用例覆盖文本/数据互转、Markdown/HTML、文本渲染、图像转换与现代图片格式
 （AVIF、JPEG 2000、QOI、PCX、SGI、DDS、ICNS、HEIC）、音频/视频转换（依赖 ffmpeg 时）、
 文档与 PDF 文本抽取、工作表导出 CSV、PDF 页面渲染、文本转 PDF（拉丁文本可选中、中日韩栅格化）、
 字幕互转、归档与单文件压缩往返（含 7z、bz2、xz）、SVG 栅格化、路由守卫、自定义转换器、
 字体发现与 CLI。
 
 - 跨领域转换依赖中间格式，可能有损（例如 `视频 → ASCII` 只保留亮度结构）。
-- 1806 是**可识别的输入格式名**总数（去重后的规范格式名、扩展名、编码器名、容器名与别名）；实际解码能力取决于 Pillow / ffmpeg / 可选依赖。
+- 1865 是**可识别的输入格式名**总数（去重后的规范格式名、扩展名、编码器名、容器名与别名）；实际解码能力取决于 Pillow / ffmpeg / 可选依赖。
 - SVG 栅格化需要 resvg-py 或 CairoSVG；OCR 需要本机 Tesseract；PDF 页面渲染用 pypdfium2，PDF 文本用 pypdf。
 - 文本转 PDF 使用内置 Helvetica 写出可选中文本；超出 Latin-1 的字符（中日韩、emoji）会渲染为无损页面图像，并在结果中给出提示。
 - 7z 依赖 py7zr；HEIC/HEIF 依赖 pillow-heif；Office/ODF/EPUB/RTF/Notebook/FB2 用标准库抽取文本，不保留版式。

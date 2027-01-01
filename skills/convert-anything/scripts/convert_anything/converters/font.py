@@ -12,6 +12,7 @@ Standard library only (zlib for WOFF compression).
 from __future__ import annotations
 
 import json
+import re
 import struct
 import zlib
 from pathlib import Path
@@ -742,3 +743,163 @@ register(FontConverter())
 register(TtcConverter())
 register(BdfConverter())
 register(AfmConverter())
+
+
+_PSF_REPORTS = frozenset({"json", "csv", "tsv", "md", "txt"})
+_PSF_TARGETS = _PSF_REPORTS | {"png"}
+
+
+def _parse_psf(data: bytes) -> dict[str, object]:
+    if len(data) < 4:
+        raise ConversionFailed("truncated PSF font")
+    if data[:2] == b"\x36\x04":
+        if len(data) < 8:
+            raise ConversionFailed("truncated PSF1 header")
+        mode = data[2]
+        height = data[3]
+        glyph_count = {0: 96, 1: 96, 2: 512}.get(mode)
+        if glyph_count is None:
+            raise ConversionFailed(f"unsupported PSF1 mode: {mode}")
+        width, header_size, flags = 8, 4, 0
+        charsize = 8 * ((height + 7) // 8)
+        version = 1
+    elif data[:4] == b"\x72\xb5\x4a\x86":
+        if len(data) < 32:
+            raise ConversionFailed("truncated PSF2 header")
+        version, header_size, flags, glyph_count, charsize, height, width = struct.unpack_from(
+            "<IIIIIII", data, 4
+        )
+    else:
+        raise ConversionFailed("unrecognized PSF magic")
+    if glyph_count < 1 or charsize < 1 or width > 64 or height > 64:
+        raise ConversionFailed("invalid PSF font geometry")
+    glyph_end = header_size + glyph_count * charsize
+    if glyph_end > len(data):
+        raise ConversionFailed("truncated PSF glyph table")
+    glyphs = [
+        data[header_size + i * charsize: header_size + (i + 1) * charsize]
+        for i in range(glyph_count)
+    ]
+    unicode_map: dict[int, int] = {}
+    offset = glyph_end
+    while offset + 2 <= len(data):
+        unicode = int.from_bytes(data[offset:offset + 2], "little")
+        offset += 2
+        if unicode == 0xFFFF:
+            break
+        if unicode & 0x8000:
+            glyph_index = unicode & 0x7FFF
+            unicode = int.from_bytes(data[offset:offset + 2], "little")
+            offset += 2
+        else:
+            glyph_index = unicode
+        if glyph_index < glyph_count:
+            unicode_map[glyph_index] = unicode
+    return {
+        "version": version,
+        "flags": flags,
+        "width": width,
+        "height": height,
+        "charsize": charsize,
+        "glyph_count": glyph_count,
+        "unicode_map": unicode_map,
+        "glyphs": glyphs,
+    }
+
+
+def _render_psf_png(font: dict[str, object], target: Path) -> None:
+    from PIL import Image
+
+    width = int(font["width"])
+    height = int(font["height"])
+    glyphs: list[bytes] = font["glyphs"]  # type: ignore[assignment]
+    cols = min(16, max(1, len(glyphs)))
+    rows = (len(glyphs) + cols - 1) // cols
+    sheet = Image.new("L", (cols * width, rows * height), 0)
+    for index, glyph in enumerate(glyphs):
+        x = (index % cols) * width
+        y = (index // cols) * height
+        for row in range(height):
+            line = glyph[row * ((width + 7) // 8): (row + 1) * ((width + 7) // 8)]
+            for col in range(width):
+                if col // 8 < len(line) and line[col // 8] & (0x80 >> (col % 8)):
+                    sheet.putpixel((x + col, y + row), 255)
+    sheet.save(target, format="PNG")
+
+
+class PsfConverter(Converter):
+    name = "psf-convert"
+    sources = frozenset({"psf"})
+    targets = _PSF_TARGETS
+    cost = 4
+    requires = ("pillow",)
+    note = "Read PC Screen Font PSF1/PSF2 headers, Unicode maps and glyph bitmaps; render a PNG glyph sheet"
+    pairs = frozenset(("psf", target) for target in _PSF_TARGETS)
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        font = _parse_psf(source.read_bytes())
+        dst = ctx.target_ext(target)
+        if dst == "png":
+            _render_psf_png(font, target)
+            return
+        document = {key: value for key, value in font.items() if key != "glyphs"}
+        document["glyph_rows"] = [
+            {"index": index, "unicode": font["unicode_map"].get(index, ""), "bitmap": glyph.hex()}
+            for index, glyph in enumerate(font["glyphs"])
+        ]
+        _report.write_report(target, document, dst, keys=("glyph_rows",), title="PC Screen Font")
+
+
+_PFB_FIELDS = ("FontName", "FullName", "FamilyName", "Weight", "Encoding", "ItalicAngle", "FontBBox", "Version")
+
+
+def _parse_pfb(data: bytes) -> dict[str, object]:
+    segments: list[dict[str, object]] = []
+    offset = 0
+    ascii_text: list[str] = []
+    while offset + 6 <= len(data):
+        if data[offset:offset + 2] != b"\x80\x01":
+            raise ConversionFailed("invalid PFB segment marker")
+        length = int.from_bytes(data[offset + 2:offset + 6], "little")
+        kind = int.from_bytes(data[offset + 6:offset + 8], "little") if offset + 8 <= len(data) else 3
+        body = data[offset + 8:offset + 8 + length]
+        if len(body) != length:
+            raise ConversionFailed("truncated PFB segment")
+        segments.append({"type": {1: "ascii", 2: "binary", 3: "eof"}.get(kind, str(kind)), "bytes": length})
+        if kind == 1:
+            ascii_text.append(body.decode("latin-1", errors="replace"))
+        offset += 8 + length
+        if kind == 3:
+            break
+    if not segments:
+        raise ConversionFailed("empty PFB font")
+    text = "\n".join(ascii_text)
+    fields: dict[str, str] = {}
+    for name in _PFB_FIELDS:
+        match = re.search(r"/" + name + r"\s+(/?[^\s/\[\]{};()]+|\[[^\]]*\])", text)
+        if match:
+            fields[name] = match.group(1)
+    return {"segments": segments, "fields": fields}
+
+
+class PfbConverter(Converter):
+    name = "pfb-convert"
+    sources = frozenset({"pfb"})
+    targets = _PSF_REPORTS
+    cost = 3
+    note = "Inspect Adobe Type 1 PFB font segments and FontInfo dictionary (input only)"
+    pairs = frozenset(("pfb", target) for target in _PSF_REPORTS)
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        document = _parse_pfb(source.read_bytes())
+        _report.write_report(
+            target,
+            {"fields": document["fields"], "segments": document["segments"]},
+            ctx.target_ext(target),
+            keys=("segments",),
+            title="Type 1 PFB Font",
+        )
+
+
+register(PsfConverter())
+register(PfbConverter())

@@ -26,6 +26,7 @@ from typing import Any
 from urllib.parse import quote as url_quote
 
 from ..errors import ConversionFailed
+from . import report as _report
 from .base import Converter, ConvertContext, register
 
 _MAX_SQLITE_ROWS = 10_000
@@ -918,3 +919,131 @@ for _converter in (
     GedcomConverter(),
 ):
     register(_converter)
+
+
+_CDX_REPORTS = frozenset({"json", "csv", "tsv", "md", "txt"})
+_CDX_SOURCES = frozenset({"cyclonedx", "json", "csv", "tsv"})
+_CDX_TARGETS = _CDX_REPORTS | {"cyclonedx"}
+
+
+def _parse_cyclonedx(text: str) -> dict[str, object]:
+    stripped = text.lstrip()
+    spec_version = "1.5"
+    doc: dict[str, object] = {}
+    if stripped.startswith(("{", "[")):
+        try:
+            doc = json.loads(text)
+        except json.JSONDecodeError as exc:
+            raise ConversionFailed(f"invalid CycloneDX JSON: {exc}") from exc
+        if not isinstance(doc, dict) or not str(doc.get("bomFormat", "")).lower().startswith("cyclonedx"):
+            raise ConversionFailed("expected CycloneDX JSON bomFormat")
+        components = doc.get("components", [])
+        dependencies = doc.get("dependencies", [])
+        metadata = doc.get("metadata", {})
+    else:
+        try:
+            root = ET.fromstring(text)
+        except ET.ParseError as exc:
+            raise ConversionFailed(f"invalid CycloneDX XML: {exc}") from exc
+        if "cyclonedx.org" not in root.tag.lower():
+            raise ConversionFailed("expected CycloneDX XML namespace")
+        spec_version = root.attrib.get("version", "1.5")
+        components = []
+        dependencies = []
+        for child in root:
+            tag = child.tag.rsplit("}", 1)[-1].lower()
+            if tag == "components":
+                for comp in child:
+                    if comp.tag.rsplit("}", 1)[-1].lower() != "component":
+                        continue
+                    item: dict[str, str] = {}
+                    for field in ("name", "version", "type", "purl", "bom-ref", "group"):
+                        node = comp.find("{http://cyclonedx.org/schema/bom/1.5}" + field)
+                        if node is None:
+                            node = comp.find(field)
+                        if node is not None and node.text:
+                            item[field] = node.text.strip()
+                    components.append(item)
+            elif tag == "dependencies":
+                for dep in child:
+                    ref = dep.attrib.get("ref", "")
+                    depends_on = []
+                    for sub in dep:
+                        if sub.tag.rsplit("}", 1)[-1].lower() == "dependency":
+                            depends_on.append(sub.attrib.get("ref", ""))
+                    dependencies.append({"ref": ref, "depends_on": ", ".join(depends_on)})
+        metadata = {}
+    rows = [
+        comp if isinstance(comp, dict) else {"value": comp}
+        for comp in components
+    ]
+    return {
+        "bomFormat": "CycloneDX",
+        "specVersion": doc.get("specVersion", spec_version) if isinstance(doc, dict) else spec_version,
+        "metadata": metadata,
+        "components": rows,
+        "dependencies": dependencies,
+    }
+
+
+def _write_cyclonedx(value: object) -> str:
+    if isinstance(value, dict):
+        rows = value.get("components") or value.get("rows") or []
+    else:
+        rows = value
+    components = []
+    for row in (rows[:_report.MAX_ROWS] if isinstance(rows, list) else []):
+        if not isinstance(row, dict):
+            continue
+        comp = {"type": str(row.get("type") or "library"), "name": str(row.get("name") or "")}
+        if not comp["name"]:
+            continue
+        for key in ("version", "purl", "group", "bom-ref"):
+            if row.get(key):
+                comp[key] = str(row[key])
+        components.append(comp)
+    if not components:
+        raise ConversionFailed("no component rows to write as CycloneDX")
+    return _report.dump_json({
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.5",
+        "version": 1,
+        "components": components,
+    })
+
+
+class CyclonedxConverter(Converter):
+    name = "cyclonedx-convert"
+    sources = _CDX_SOURCES
+    targets = _CDX_TARGETS
+    cost = 3
+    note = "Inspect and generate CycloneDX SBOMs (JSON/XML) as JSON, CSV, TSV, Markdown or text"
+    pairs = frozenset(
+        (source, target)
+        for source in _CDX_SOURCES
+        for target in _CDX_TARGETS
+        if target != source
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src = ctx.source_ext(source)
+        dst = ctx.target_ext(target)
+        if dst == "cyclonedx":
+            if src == "cyclonedx":
+                value = _parse_cyclonedx(_read_text(source))
+            elif src == "json":
+                value = _report.read_json(source, "JSON")
+            else:
+                value = _report.from_delimited(_read_text(source), "\t" if src == "tsv" else ",")
+            _report.write_text(target, _write_cyclonedx(value))
+            return
+        if src == "cyclonedx":
+            document = _parse_cyclonedx(_read_text(source))
+        elif src == "json":
+            document = _report.read_json(source, "JSON")
+        else:
+            document = _report.from_delimited(_read_text(source), "\t" if src == "tsv" else ",")
+        _report.write_report(target, document, dst, keys=("components", "rows"), title="CycloneDX SBOM")
+
+
+register(CyclonedxConverter())
