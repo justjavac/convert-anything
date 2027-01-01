@@ -43,23 +43,16 @@ No command syntax, parameters or format aliases to memorize. The Agent detects t
 - **Any-to-any conversion**: text/data, images, audio, video and archives, automatically chaining intermediate formats when needed.
 - **Recognition scope**: 1,806 recognizable input format names (extensions, codec names, container formats and aliases, including ffmpeg demuxer names); the router keeps 446 canonical output formats executed by 301 converters, with 12,156 direct conversion pairs and 191,389 of 198,470 ordered format pairs (96.4%) routable through multi-step chains.
 - **Cross-domain bridges**: text → image / SVG / PDF (selectable Latin text); PDF → image; image → ASCII / optional OCR; video → audio / frame / GIF; audio → waveform; directory ↔ archive.
-- **Documents and text**: extract real text from PDF (pypdf), DOCX/XLSX/PPTX (including macro-enabled and template variants), ODF (ODT/ODS/ODP), EPUB, RTF, Jupyter notebooks and FB2; export worksheets to CSV/TSV; convert SRT ↔ WebVTT, ASS/SSA, SBV and LRC.
-- **Application formats**: export SQLite tables, iCalendar events, vCard contacts, GPX tracks and eml/mbox mailboxes to JSON/CSV; convert Apple plist and Java properties; TTML/SubViewer/SAMI subtitles.
-- **GIS, feeds and developer data**: convert KML/GeoJSON/WKT geometry, extract RSS/Atom entries and XML sitemaps, summarize HAR traces and JUnit reports, and rebuild Graphviz DOT graphs or `.env` files.
-- **Bio, finance and writing**: convert FASTA/FASTQ reads, BED/GFF/GenBank annotations and sequence records; exchange QIF/OFX transactions; convert Mermaid diagrams to/from DOT and reStructuredText/Org-mode to/from Markdown.
-- **Ops, ML, 3D and patches**: parse syslog and Apache/Nginx access logs, exchange hosts files, convert Weka ARFF and LIBSVM datasets, round-trip OBJ/STL/PLY/OFF meshes through a vertex/face structure, and inspect unified diffs as JSON/CSV.
-- **Citations, serialization and system data**: convert BibTeX/RIS references, CBOR/MessagePack/BSON payloads, PDB/SAM/Newick bio records, crontab/fstab/LDIF/.desktop configuration, AsciiDoc/MediaWiki/LaTeX markup, Prometheus metrics, PCAP captures, MT940 statements, MDL SDF molecules and OpenStreetMap XML.
-- **Config, observability and specialist records**: convert JSONC/JSON5 and Protocol Buffers text (pbtxt), systemd units, SSH configs and DNS zone files, logfmt and InfluxDB line protocol, Ledger journals and CAMT.053 statements, GTF annotations, XYZ coordinates and G-code, chess PGN and Go SGF records, TCX/NMEA GPS tracks, OPML outlines, MHTML/WARC web archives, BBCode markup and roff man pages.
-- **Registries, certificates and specialist logs**: convert Windows Registry exports, PEM/DER certificates and keys, StatsD and Graphite metrics, ArcSight CEF and LTSV logs, FIX protocol messages, Beancount journals, Tripos MOL2 molecules, Clustal/Stockholm alignments, PCAPNG captures, Textile/Creole/POD markup, and M3U/PLS/XSPF playlists or CUE sheets.
-- **Apps, networks and science**: convert Dockerfiles, pkg-config files, X resources, WireGuard configs and robots.txt; parse Apache/Nginx error logs, W3C extended logs, NetFlow v5 exports and nmap XML scans; convert NumPy `.npy` arrays, WIG tracks, PHYLIP alignments, CML molecules, GEDCOM genealogies, gettext PO catalogs, SPDX documents, RDoc markup, S-expressions, bencode data and JWT tokens.
-- **Developer configs, security and science**: convert HCL/Terraform, nginx, Apache httpd, git config, Makefile, Debian control, netrc, resolv.conf and sysctl configs; parse OpenSSH public keys and known_hosts entries; convert QRadar LEEF, Zeek TSV and Snort/Suricata alerts; align NEXUS and mmCIF structures, SMILES molecules, EDN, GML graphs and RDF N-Triples.
-- **Office documents and spreadsheets**: handle macro templates and slideshows (DOTM, XLTM, XLAM, POTM, PPSX, PPSM), flat OpenDocument XML (FODT, FODS, FODP), Word 2003 WordprocessingML and Excel 2003 SpreadsheetML; extract text from XPS, OFD, Visio VSDX and Outlook MSG; round-trip SYLK, DIF, dBASE DBF and Gnumeric spreadsheets; convert draw.io diagrams to and from JSON.
-- **E-books, fonts and references**: extract text and metadata from MOBI/AZW3 e-books, Apple Mail EMLX messages and AbiWord ABW documents; repackage TTF/OTF fonts as WOFF and read font metadata; exchange CSL JSON, MEDLINE/NBIB, EndNote and MODS citations; convert PAF/GFA/EMBL bio records, N-Quads/Turtle RDF, ASX/WPL playlists and MPL2/SCC (CEA-608) subtitles.
-- **Legacy Office, archives, 3D and more**: extract text from Word/Excel/PowerPoint 97-2003 binary files (DOC, XLS, PPT); pack and unpack ar/cpio archives and compress single files with LZMA or lzip; round-trip 3MF and glTF 2.0 triangle meshes; convert JSON5, Hjson and UBJSON payloads; exchange MDL MOL and AutoDock PDBQT molecules, chess FEN/EPD positions, SMIL playlists and USF subtitles; extract TTC font collections and read BDF bitmap fonts.
-- **Raster, audio, video and package formats**: read XPM and PSD images; transcode MP2 and AU audio and MPEG program-stream (MPG) video; compress single files with Unix compress (`.Z`) and inspect Debian `.deb` packages; handle ODF graphics and templates (ODG, FODG, OTT, OTS, OTP); convert MicroDVD subtitles, TAP test results, COLLADA (DAE) and AMF meshes, IGC glider flight logs, KDL documents, logrotate configs and AFM font metrics.
-- **Images, media and interchange**: read CUR/FLI images; transcode GSM/Voc audio and raw MPEG-1/2 video (M1V/M2V); inspect JAR/APK/Wheel packages; extract DocBook and PostScript text; exchange SARIF results, Gherkin features, GROMACS/PQR structures, HAProxy/dnsmasq configs, RON data, UCI move lists and NumPy NPZ archives.
-- **Cross-platform by design**: Windows, macOS and Linux; resolves ffmpeg/Tesseract outside `PATH`, discovers system fonts (including CJK), and forces UTF-8 I/O.
-- **Clear failures**: distinguishes unsupported formats, missing dependencies and encoding failures, with next-step advice.
+
+| Domain | Representative capabilities |
+| --- | --- |
+| Media & images | Pillow raster formats (including AVIF, HEIC, JPEG 2000 and QOI), SVG rasterization, PDF page rendering, ffmpeg audio/video transcoding, frame extraction, waveforms, GIF, ASCII and optional OCR |
+| Documents & office | Real text extraction from PDF, DOCX/XLSX/PPTX, ODF, EPUB, RTF, notebooks, FB2 and legacy Office binaries; macro and template variants; worksheets → CSV/TSV; subtitle round-trips |
+| Data & interchange | JSON/CSV/YAML/TOML/XML, SQLite/plist/properties, CBOR/MessagePack/BSON/pickle, IDL and wire payloads (proto, Thrift, HOCON, Sieve, JSON-RPC, XML-RPC, SSE, JSON-LD) |
+| Domain-specific | GIS (KML/GeoJSON/WKT/WKB/GeoHash), bio (FASTA/GenBank/PDB), finance (QIF/OFX/MT940/Ledger), config and telemetry, chemistry, 3D meshes, citations, playlists, fonts, games and web archives |
+| Reliability | Cross-platform (Windows/macOS/Linux), magic-byte sniffing, UTF-8 I/O, clear distinction between unsupported formats, missing dependencies and encoding failures |
+
+The complete list of 446 canonical output formats appears below; every converter and option is documented in [references/formats.md](../skills/convert-anything/references/formats.md).
 
 ---
 
@@ -158,13 +151,13 @@ and subprocess call is platform-aware.
 | Font | `ttf` `otf` `woff` `ttc` `bdf` `afm` `sfd` `pcf` `woff2` |
 
 1,806 input names (canonical formats plus aliases such as `jpeg`, `tif`, `mk3d`,
-`apng`, `flac`, `docx`, `bashrc`, `h301`, `matroska`) normalize to these canonical
+`apng`, `flac`, `docx`, `bashrc`, `h265`, `matroska`) normalize to these canonical
 formats before routing. This accepts a wide range of real format names without
 expanding the routing graph uncontrollably. A canonical name always wins over an
 alias, so `docm`, `avif` or `mka` keep their own identity.
 
 Codec-level output is available as options rather than formats: `-o codec=alac`
-for audio, `-o vcodec=libx301 -o acodec=aac` for video, and
+for audio, `-o vcodec=libx265 -o acodec=aac` for video, and
 `-o lossless=true` for a Flate-compressed image → PDF.
 
 ## Under the hood

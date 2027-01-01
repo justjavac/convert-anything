@@ -43,23 +43,16 @@
 - **任意の形式間の変換**：テキスト／データ、画像、音声、動画、アーカイブを相互変換。必要なら中間形式を自動でチェーンします。
 - **認識範囲**：1806 の認識可能な入力形式名（実際の拡張子、コーデック名、コンテナ名、別名。ffmpeg の demuxer 名を含む）。ルーターは 446 の標準出力形式を 301 のコンバーターで実行し、12156 組の直接変換ペアを備えます。198,470 組の順序付き形式ペアのうち 191,389 組（96.4%）が多段ルーティングで到達可能です。
 - **領域をまたぐ橋渡し**：テキスト → 画像／SVG／PDF（ラテン文字は選択可能）、PDF → 画像、画像 → ASCII／任意の OCR、動画 → 音声／フレーム／GIF、音声 → 波形、ディレクトリ ↔ アーカイブ。
-- **ドキュメントとテキスト**：pypdf で PDF の実際のテキストを抽出し、DOCX/XLSX/PPTX（マクロ有効・テンプレート版を含む）、ODF（ODT/ODS/ODP）、EPUB、RTF、Jupyter Notebook、FB2 からもテキストを抽出。ワークシートは CSV/TSV へ書き出し可能。SRT ↔ WebVTT、ASS/SSA、SBV、LRC の相互変換にも対応。
-- **アプリケーション形式**：SQLite テーブル、iCalendar イベント、vCard 連絡先、GPX トラック、eml/mbox メールを JSON/CSV へ書き出し。Apple plist と Java properties の相互変換、TTML/SubViewer/SAMI 字幕にも対応。
-- **GIS・フィード・開発データ**：KML/GeoJSON/WKT の幾何変換、RSS/Atom エントリとサイトマップの抽出、HAR トレースと JUnit 結果の集計、Graphviz DOT グラフや `.env` 設定の再構築に対応。
-- **生物・財務・執筆**：FASTA/FASTQ 配列、BED/GFF/GenBank 注釈と配列レコードを変換し、QIF/OFX 取引を交換。Mermaid 図と DOT、reStructuredText/Org-mode と Markdown を相互変換。
-- **運用・ML・3D・パッチ**：syslog と Apache/Nginx アクセスログを解析し、hosts ファイルを交換。Weka ARFF と LIBSVM データセットを変換し、OBJ/STL/PLY/OFF メッシュを頂点/面構造で相互変換。統一差分パッチを JSON/CSV 化。
-- **文献・バイナリ・システムデータ**：BibTeX/RIS 文献、CBOR/MessagePack/BSON ペイロード、PDB/SAM/Newick 生物レコード、crontab/fstab/LDIF/.desktop 設定、AsciiDoc/MediaWiki/LaTeX マークアップ、Prometheus メトリクス、PCAP キャプチャ、MT940 明細、MDL SDF 分子、OpenStreetMap XML を変換。
-- **設定・可観測性・専門レコード**：JSONC/JSON5 と Protocol Buffers テキスト（pbtxt）、systemd ユニット、SSH 設定、DNS ゾーンファイル、logfmt と InfluxDB ラインプロトコル、Ledger 仕訳帳と CAMT.053 明細、GTF 注釈、XYZ 座標と G-code、チェス PGN と囲碁 SGF 棋譜、TCX/NMEA GPS トラック、OPML アウトライン、MHTML/WARC ウェブアーカイブ、BBCode と roff man ページを変換。
-- **レジストリ・証明書・専門ログ**：Windows レジストリ書き出し（.reg）、PEM/DER 証明書と鍵、StatsD と Graphite メトリクス、ArcSight CEF と LTSV ログ、FIX プロトコルメッセージ、Beancount 仕訳帳、Tripos MOL2 分子、Clustal/Stockholm 多重配列アラインメント、PCAPNG キャプチャ、Textile/Creole/POD マークアップ、M3U/PLS/XSPF プレイリストと CUE シートを変換。
-- **アプリ設定・ネットワーク・科学データ**：Dockerfile、pkg-config、X resources、WireGuard 設定、robots.txt を変換。Apache/Nginx エラーログ、W3C 拡張ログ、NetFlow v5 エクスポート、nmap XML スキャンを解析。NumPy `.npy` 配列、WIG トラック、PHYLIP アラインメント、CML 分子、GEDCOM 家系図、gettext PO カタログ、SPDX ドキュメント、RDoc マークアップ、S 式、bencode データ、JWT トークンを変換。
-- **開発設定・セキュリティ・科学データ**：HCL/Terraform、nginx、Apache httpd、git config、Makefile、Debian control、netrc、resolv.conf、sysctl 設定を変換。OpenSSH 公開鍵と known_hosts エントリを解析。QRadar LEEF、Zeek TSV、Snort/Suricata アラートを変換。NEXUS と mmCIF 構造、SMILES 分子、EDN、GML グラフ、RDF N-Triples を扱います。
-- **オフィス文書とスプレッドシート**：マクロテンプレートとスライドショー（DOTM、XLTM、XLAM、POTM、PPSX、PPSM）、フラット OpenDocument XML（FODT、FODS、FODP）、Word 2003 WordprocessingML、Excel 2003 SpreadsheetML を扱います。XPS、OFD、Visio VSDX、Outlook MSG からテキストを抽出。SYLK、DIF、dBASE DBF、Gnumeric スプレッドシートを相互変換。draw.io 図と JSON を相互変換します。
-- **電子書籍・フォント・参考文献**：MOBI/AZW3 電子書籍、Apple Mail EMLX メッセージ、AbiWord ABW 文書からテキストとメタデータを抽出。TTF/OTF フォントを WOFF に再パッケージしフォントメタデータを読み取り。CSL JSON、MEDLINE/NBIB、EndNote、MODS の文献形式を相互変換。PAF/GFA/EMBL の生物配列レコード、N-Quads/Turtle RDF、ASX/WPL プレイリスト、MPL2/SCC（CEA-608）字幕を変換します。
-- **旧 Office・アーカイブ・3D など**：Word/Excel/PowerPoint 97-2003 バイナリ（DOC、XLS、PPT）からテキストと表を抽出。ar/cpio アーカイブの作成・展開と LZMA／lzip による単一ファイル圧縮。3MF と glTF 2.0 三角メッシュの往復変換。JSON5、Hjson、UBJSON の変換。MDL MOL と AutoDock PDBQT 分子、チェス FEN/EPD 局面、SMIL プレイリスト、USF 字幕の変換。TTC フォントコレクションの抽出と BDF ビットマップフォントの読み取り。
-- **画像・音声・動画・パッケージ形式**：XPM と PSD 画像の読み取り、MP2・AU 音声と MPEG プログラムストリーム（MPG）動画の変換、Unix compress（`.Z`）による単一ファイル圧縮と Debian `.deb` パッケージの解析、ODF グラフィックとテンプレート（ODG・FODG・OTT・OTS・OTP）の処理、MicroDVD 字幕・TAP テスト結果・COLLADA（DAE）／AMF メッシュ・IGC グライダー飛行ログ・KDL 文書・logrotate 設定・AFM フォントメトリクスの変換。
-- **画像・メディア・交換形式**：CUR/FLI 画像を読み取り、GSM/Voc 音声と生の MPEG-1/2 動画（M1V/M2V）をトランスコードし、JAR/APK/Wheel パッケージを検査し、DocBook と PostScript のテキストを抽出し、SARIF 結果、Gherkin フィーチャー、GROMACS/PQR 構造、HAProxy/dnsmasq 設定、RON データ、UCI 指手一覧、NumPy NPZ アーカイブを相互変換します。
-- **クロスプラットフォーム**：Windows / macOS / Linux で同じ動作。ffmpeg と Tesseract は PATH 外も自動探索し、システムフォント（CJK 含む）を走査し、UTF-8 入出力を強制します。
-- **失敗も明確**：「未対応」「依存関係不足」「エンコード失敗」を区別し、次の手順を提示します。
+
+| 領域 | 主な能力 |
+| --- | --- |
+| メディアと画像 | Pillow ラスター形式（AVIF、HEIC、JPEG 2000、QOI を含む）、SVG ラスター化、PDF ページ描画、ffmpeg による音声・動画トランスコード、フレーム抽出、波形、GIF、ASCII、任意の OCR |
+| 文書とオフィス | PDF、DOCX/XLSX/PPTX、ODF、EPUB、RTF、Notebook、FB2、旧 Office バイナリからのテキスト抽出；マクロ・テンプレート版に対応；ワークシートの CSV/TSV 書き出し；字幕の相互変換 |
+| データと交換形式 | JSON/CSV/YAML/TOML/XML、SQLite/plist/properties、CBOR/MessagePack/BSON/pickle、IDL と通信ペイロード（proto、Thrift、HOCON、Sieve、JSON-RPC、XML-RPC、SSE、JSON-LD） |
+| 専門領域 | 地理空間（KML/GeoJSON/WKT/WKB/GeoHash）、生物（FASTA/GenBank/PDB）、財務（QIF/OFX/MT940/Ledger）、設定・テレメトリ、化学、3D メッシュ、文献、プレイリスト、フォント、棋譜、ウェブアーカイブ |
+| 信頼性 | クロスプラットフォーム（Windows / macOS / Linux）、マジックバイトによる嗅探、UTF-8 入出力、「未対応」「依存関係不足」「エンコード失敗」の明確な区別 |
+
+446 の標準出力形式の一覧は下表に、すべてのコンバーターとオプションは[形式リファレンス](../skills/convert-anything/references/formats.md)に記載されています。
 
 ---
 
@@ -105,6 +98,18 @@ Skill パッケージの内容：
 Skill は段階的読み込みを採用しています。Agent は最初に `SKILL.md` のメタデータだけを見て、
 トリガー時に本文を読み込み、必要なときだけ `references/` を参照します。
 
+## プラットフォームサポート
+
+Windows、macOS、Linux で動作します（Python 3.10+）。パス、フォント、サブプロセス呼び出しはすべてプラットフォームに応じて処理されます。
+
+| 項目 | 動作 |
+| --- | --- |
+| バイナリ探索 | `ffmpeg`、`ffprobe`、`tesseract` をまず `PATH` から探し、次に winget/Scoop/Chocolatey/Homebrew やディストリビューションの一般的なインストール先を走査します。`CONVERT_ANYTHING_FFMPEG`、`CONVERT_ANYTHING_FFPROBE`、`CONVERT_ANYTHING_TESSERACT` で絶対パスを指定して上書きできます。 |
+| フォント | システムのフォントディレクトリ（`%WINDIR%\Fonts`、`/System/Library/Fonts`、`/usr/share/fonts`、ユーザーフォント）を走査します。CJK 文字を含む場合は CJK 対応フォントを自動で優先し、`-o font=/path/to/font.ttf` で固定もできます。 |
+| 文字エンコード | 出力は UTF-8 固定。CLI の stdout/stderr も UTF-8 に再設定し、`cmd.exe` や PowerShell で非 ASCII パスが扱えるようにしています。 |
+| インストール案内 | `doctor` は現在のプラットフォーム向けのコマンド（`winget`、`brew`、`apt`）を表示し、特定 OS にハードコードしません。 |
+| 任意のコーデック | AVIF、JPEG 2000、QOI、PCX、SGI、DDS、ICNS、HEIC は、インストール済みの Pillow（および pillow-heif）が実際にエンコードできる場合のみ表示され、実行時に失敗する経路を宣伝しません。 |
+
 ## Agent の内部ワークフロー
 
 1. **判定**：入力パスと形式を確認。拡張子が曖昧ならマジックバイトで嗅探します。
@@ -143,11 +148,11 @@ Skill は段階的読み込みを採用しています。Agent は最初に `SKI
 | フォント | `ttf` `otf` `woff` `ttc` `bdf` `afm` `sfd` `pcf` `woff2` |
 
 1806 個の入力名（標準形式名と別名、例：`jpeg`、`tif`、`mk3d`、`apng`、`flac`、`docx`、
-`bashrc`、`h301`、`matroska`）はルーティング前にこれらの標準形式へ正規化されます。
+`bashrc`、`h265`、`matroska`）はルーティング前にこれらの標準形式へ正規化されます。
 多数の実際の形式名を受け付けつつ、ルーティンググラフの膨張を抑えます。標準形式名は別名より
 優先されるため、`docm`、`avif`、`mka` が別形式へ書き換わることはありません。
 コーデック単位の出力はオプションで指定します：`-o codec=alac`（音声）、
-`-o vcodec=libx301 -o acodec=aac`（動画）、`-o lossless=true`（画像 → PDF を可逆で）。
+`-o vcodec=libx265 -o acodec=aac`（動画）、`-o lossless=true`（画像 → PDF を可逆で）。
 
 ## 内部の実行層（手動利用・デバッグ用）
 

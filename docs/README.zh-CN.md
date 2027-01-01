@@ -43,23 +43,16 @@
 - **任意格式互转**：文本 / 数据、图片、音频、视频、压缩包之间互相转换，必要时自动走多步中间格式。
 - **识别范围**：1806 种可识别输入格式名（真实扩展名、编码器名称、容器格式与别名，含 ffmpeg 的 demuxer 名称）；路由层保留 446 种规范输出格式，由 301 个转换器执行，提供 12156 对直接转换能力；在 198,470 个有序格式对中，有 191,389 对（96.4%）可经多步路由打通。
 - **跨类别桥接**：文本 → 图片 / SVG / PDF（拉丁文本可选中）；PDF → 图片；图片 → ASCII / 可选 OCR；视频 → 音频 / 单帧 / GIF；音频 → 波形图；目录 ↔ 压缩包。
-- **文档与文本**：用 pypdf 抽取 PDF 真实文本；抽取 DOCX/XLSX/PPTX（含启用宏与模板变体）、ODF（ODT/ODS/ODP）、EPUB、RTF、Jupyter Notebook 与 FB2 文本；工作表可导出 CSV/TSV；SRT ↔ WebVTT、ASS/SSA、SBV、LRC 字幕互转。
-- **应用格式**：SQLite 表、iCalendar 日程、vCard 联系人、GPX 轨迹与 eml/mbox 邮件可导出 JSON/CSV；Apple plist 与 Java properties 可互转；支持 TTML、SubViewer、SAMI 字幕。
-- **地理与开发数据**：KML / GeoJSON / WKT 几何互转；抽取 RSS/Atom 条目与站点地图；汇总 HAR 请求与 JUnit 测试结果；重建 Graphviz DOT 图与 `.env` 配置。
-- **生物、财务与写作**：转换 FASTA/FASTQ 序列、BED/GFF/GenBank 注释与序列记录；交换 QIF/OFX 交易；Mermaid 图表与 DOT 互转，reStructuredText/Org-mode 与 Markdown 互转。
-- **运维、机器学习、3D 与补丁**：解析 syslog 和 Apache/Nginx 访问日志、交换 hosts 文件；转换 Weka ARFF 与 LIBSVM 数据集；通过顶点/面结构互转 OBJ/STL/PLY/OFF 网格；将统一差异补丁转为 JSON/CSV。
-- **文献、二进制与系统数据**：转换 BibTeX/RIS 文献条目、CBOR/MessagePack/BSON 二进制载荷、PDB/SAM/Newick 生物记录、crontab/fstab/LDIF/.desktop 配置、AsciiDoc/MediaWiki/LaTeX 标记、Prometheus 指标、PCAP 抓包、MT940 对账单、MDL SDF 分子与 OpenStreetMap XML。
-- **配置、可观测性与专业记录**：转换 JSONC/JSON5 与 Protocol Buffers 文本（pbtxt）、systemd 单元、SSH 配置与 DNS 区域文件、logfmt 与 InfluxDB 行协议、Ledger 账本与 CAMT.053 对账单、GTF 注释、XYZ 坐标与 G-code、国际象棋 PGN 与围棋 SGF 棋谱、TCX/NMEA GPS 轨迹、OPML 大纲、MHTML/WARC 网页归档、BBCode 标记与 roff man 手册。
-- **注册表、证书与专业日志**：转换 Windows 注册表导出（.reg）、PEM/DER 证书与密钥、StatsD 与 Graphite 指标、ArcSight CEF 与 LTSV 日志、FIX 协议消息、Beancount 账本、Tripos MOL2 分子、Clustal/Stockholm 多序列比对、PCAPNG 抓包、Textile/Creole/POD 标记，以及 M3U/PLS/XSPF 播放列表与 CUE 光盘镜像表。
-- **应用配置、网络与科学数据**：转换 Dockerfile、pkg-config、X resources、WireGuard 配置与 robots.txt；解析 Apache/Nginx 错误日志、W3C 扩展日志、NetFlow v5 导出与 nmap XML 扫描结果；转换 NumPy `.npy` 数组、WIG 轨迹、PHYLIP 比对、CML 分子、GEDCOM 家谱、gettext PO 目录、SPDX 文档、RDoc 标记、S-表达式、bencode 数据与 JWT 令牌。
-- **开发配置、安全与科学数据**：转换 HCL/Terraform、nginx、Apache httpd、git config、Makefile、Debian control、netrc、resolv.conf 与 sysctl 配置；解析 OpenSSH 公钥与 known_hosts 条目；转换 QRadar LEEF、Zeek TSV 与 Snort/Suricata 告警；处理 NEXUS 与 mmCIF 结构、SMILES 分子、EDN、GML 图与 RDF N-Triples。
-- **办公文档与电子表格**：处理宏模板与放映格式（DOTM、XLTM、XLAM、POTM、PPSX、PPSM）、扁平 OpenDocument XML（FODT、FODS、FODP）、Word 2003 WordprocessingML 与 Excel 2003 SpreadsheetML；从 XPS、OFD、Visio VSDX 与 Outlook MSG 提取文本；往返转换 SYLK、DIF、dBASE DBF 与 Gnumeric 电子表格；draw.io 图表与 JSON 互转。
-- **电子书、字体与文献**：从 MOBI/AZW3 电子书、Apple Mail EMLX 邮件与 AbiWord ABW 文档提取文本和元数据；将 TTF/OTF 字体重新打包为 WOFF 并读取字体元数据；在 CSL JSON、MEDLINE/NBIB、EndNote 与 MODS 文献格式间互转；转换 PAF/GFA/EMBL 生物记录、N-Quads/Turtle RDF、ASX/WPL 播放列表与 MPL2/SCC（CEA-608）字幕。
-- **旧版 Office、归档、3D 与更多格式**：从 Word/Excel/PowerPoint 97-2003 二进制文件（DOC、XLS、PPT）抽取文本与表格；打包与解包 ar/cpio 归档，并用 LZMA 或 lzip 压缩单文件；往返转换 3MF 与 glTF 2.0 三角网格；转换 JSON5、Hjson 与 UBJSON 数据；交换 MDL MOL 与 AutoDock PDBQT 分子、国际象棋 FEN/EPD 局面、SMIL 播放列表与 USF 字幕；提取 TTC 字体集合、读取 BDF 点阵字体。
-- **图片、音视频与软件包格式**：读取 XPM 与 PSD 图片；转码 MP2、AU 音频与 MPEG 节目流（MPG）视频；用 Unix compress（`.Z`）压缩单文件并解析 Debian `.deb` 软件包；处理 ODF 图形与模板（ODG、FODG、OTT、OTS、OTP）；转换 MicroDVD 字幕、TAP 测试结果、COLLADA（DAE）与 AMF 网格、IGC 滑翔机飞行日志、KDL 文档、logrotate 配置与 AFM 字体度量。
-- **图像、媒体与交换格式**：读取 CUR/FLI 图像；转码 GSM/Voc 音频与原生 MPEG-1/2 视频（M1V/M2V）；检查 JAR/APK/Wheel 包；提取 DocBook 与 PostScript 文本；交换 SARIF 结果、Gherkin 特性、GROMACS/PQR 结构、HAProxy/dnsmasq 配置、RON 数据、UCI 棋步列表与 NumPy NPZ 归档。
-- **跨平台可用**：Windows / macOS / Linux 行为一致；ffmpeg 与 Tesseract 可在 PATH 之外自动发现，扫描系统字体（含中日韩），并强制 UTF-8 输入输出。
-- **失败也说清楚**：明确区分「不支持」「缺依赖」「编码失败」，并给出下一步建议。
+
+| 领域 | 代表性能力 |
+| --- | --- |
+| 媒体与图像 | Pillow 光栅格式（含 AVIF、HEIC、JPEG 2000、QOI）、SVG 栅格化、PDF 页面渲染、ffmpeg 音视频转码、抽帧、波形图、GIF、ASCII 与可选 OCR |
+| 文档与办公 | 从 PDF、DOCX/XLSX/PPTX、ODF、EPUB、RTF、Notebook、FB2 及旧版 Office 二进制抽取真实文本；支持宏与模板变体；工作表导出 CSV/TSV；字幕互转 |
+| 数据与交换 | JSON/CSV/YAML/TOML/XML、SQLite/plist/properties、CBOR/MessagePack/BSON/pickle，以及 IDL 与网络载荷（proto、Thrift、HOCON、Sieve、JSON-RPC、XML-RPC、SSE、JSON-LD） |
+| 专业领域 | 地理空间（KML/GeoJSON/WKT/WKB/GeoHash）、生物（FASTA/GenBank/PDB）、财务（QIF/OFX/MT940/Ledger）、系统配置与遥测、化学、3D 网格、文献、播放列表、字体、棋谱与网页归档 |
+| 可靠性 | 跨平台（Windows / macOS / Linux）、魔数嗅探、UTF-8 输入输出，明确区分「不支持」「缺依赖」「编码失败」 |
+
+完整的 446 种规范输出格式见下表；全部转换器与选项见[格式参考](../skills/convert-anything/references/formats.md)。
 
 ---
 
@@ -105,6 +98,18 @@ Skill 包内容：
 Skill 采用渐进加载：Agent 平时只读取 `SKILL.md` 的元数据，触发后才加载正文，
 需要具体格式或配方时再读取 `references/`，避免占用上下文。
 
+## 平台支持
+
+Skill 可在 Windows、macOS 与 Linux 上运行（Python 3.10+）；路径、字体与子进程调用均按平台处理。
+
+| 关注点 | 行为 |
+| --- | --- |
+| 二进制发现 | 先在 `PATH` 中查找 `ffmpeg`、`ffprobe` 与 `tesseract`，再扫描 winget/Scoop/Chocolatey/Homebrew 与发行版常见安装位置；可通过 `CONVERT_ANYTHING_FFMPEG`、`CONVERT_ANYTHING_FFPROBE`、`CONVERT_ANYTHING_TESSERACT` 绝对路径覆盖。 |
+| 字体 | 扫描系统字体目录（`%WINDIR%\Fonts`、`/System/Library/Fonts`、`/usr/share/fonts` 及用户字体目录）；文本含中日韩字符时自动优先选用支持 CJK 的字体，也可用 `-o font=/path/to/font.ttf` 指定。 |
+| 文本编码 | 输出统一 UTF-8；CLI 的 stdout/stderr 也重设为 UTF-8，确保 `cmd.exe` 与 PowerShell 下的非 ASCII 路径可用。 |
+| 安装提示 | `doctor` 打印当前平台对应的安装命令（`winget`、`brew`、`apt`），不会写死单一操作系统。 |
+| 可选编解码器 | AVIF、JPEG 2000、QOI、PCX、SGI、DDS、ICNS 与 HEIC 仅在已安装的 Pillow（及 pillow-heif）确实支持编码时出现，不会宣传运行时会失败的路径。 |
+
 ## Agent 内部工作流
 
 1. **探测**：确认输入路径与格式，扩展名不明确时用魔数嗅探。
@@ -143,10 +148,10 @@ Skill 采用渐进加载：Agent 平时只读取 `SKILL.md` 的元数据，触�
 | 字体 | `ttf` `otf` `woff` `ttc` `bdf` `afm` `sfd` `pcf` `woff2` |
 
 1806 种输入名（规范格式名与别名，例如 `jpeg`、`tif`、`mk3d`、`apng`、`flac`、`docx`、
-`bashrc`、`h301`、`matroska`）会先归一化到上述规范格式，再进入路由图。
+`bashrc`、`h265`、`matroska`）会先归一化到上述规范格式，再进入路由图。
 这样既能接受海量真实格式名，又不会让路由图膨胀到不可维护。规范格式名优先于别名，
 因此 `docm`、`avif`、`mka` 不会被改写成别的格式。编码器级输出用选项表达：
-`-o codec=alac`（音频）、`-o vcodec=libx301 -o acodec=aac`（视频）、
+`-o codec=alac`（音频）、`-o vcodec=libx265 -o acodec=aac`（视频）、
 `-o lossless=true`（图片转 PDF 无损）。
 
 ## 底层执行层（手动使用或调试）

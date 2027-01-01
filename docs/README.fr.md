@@ -43,23 +43,16 @@ Aucune syntaxe de commande, aucun paramètre ni alias de format à mémoriser. L
 - **Conversion tout-format** : texte/données, images, audio, vidéo et archives, avec enchaînement automatique des formats intermédiaires si nécessaire.
 - **Portée de reconnaissance** : 1 806 noms de formats d'entrée reconnaissables (extensions réelles, noms de codecs, conteneurs et alias, y compris les demuxers ffmpeg) ; le routeur conserve 446 formats de sortie canoniques exécutés par 301 convertisseurs, avec 12 156 paires de conversion directe. Sur 198 470 paires ordonnées de formats, 191 389 (96,4 %) sont accessibles par un routage multi-étapes.
 - **Ponts entre domaines** : texte → image / SVG / PDF (texte latin sélectionnable) ; PDF → image ; image → ASCII / OCR optionnel ; vidéo → audio / image / GIF ; audio → forme d'onde ; répertoire ↔ archive.
-- **Documents et texte** : extraction du texte réel des PDF avec pypdf, des DOCX/XLSX/PPTX (y compris variantes macro et modèles), ODF (ODT/ODS/ODP), EPUB, RTF, notebooks Jupyter et FB2 ; export des feuilles de calcul en CSV/TSV ; conversion SRT ↔ WebVTT, ASS/SSA, SBV et LRC.
-- **Formats applicatifs** : export des tables SQLite, événements iCalendar, contacts vCard, traces GPX et boîtes eml/mbox en JSON/CSV ; conversion des plist Apple et fichiers properties Java ; sous-titres TTML/SubViewer/SAMI.
-- **Données SIG, flux et développement** : conversion des géométries KML/GeoJSON/WKT, extraction des flux RSS/Atom et des sitemaps, résumé des traces HAR et des rapports JUnit, reconstruction de graphes Graphviz DOT et de fichiers `.env`.
-- **Bio, finance et rédaction** : conversion des lectures FASTA/FASTQ, des annotations BED/GFF/GenBank et des séquences ; échange de transactions QIF/OFX ; conversion des diagrammes Mermaid vers/depuis DOT et de reStructuredText/Org-mode vers/depuis Markdown.
-- **Exploitation, ML, 3D et patches** : analyser les journaux syslog et Apache/Nginx, échanger les fichiers hosts, convertir les jeux Weka ARFF et LIBSVM, round-tripper les maillages OBJ/STL/PLY/OFF via une structure sommets/faces et inspecter les diffs unifiés en JSON/CSV.
-- **Références, données binaires et configuration système** : convertir les références BibTeX/RIS, les charges CBOR/MessagePack/BSON, les enregistrements bio PDB/SAM/Newick, les fichiers de configuration crontab/fstab/LDIF/.desktop, le balisage AsciiDoc/MediaWiki/LaTeX, les métriques Prometheus, les captures PCAP, les relevés MT940, les molécules MDL SDF et le XML OpenStreetMap.
-- **Configuration, observabilité et formats spécialisés** : convertir JSONC/JSON5 et le texte Protocol Buffers (pbtxt), les unités systemd, les configurations SSH et les fichiers de zone DNS, logfmt et le protocole ligne InfluxDB, les journaux Ledger et les relevés CAMT.053, les annotations GTF, les coordonnées XYZ et le G-code, les parties d'échecs PGN et les parties de go SGF, les traces GPS TCX/NMEA, les plans OPML, les archives web MHTML/WARC, le balisage BBCode et les pages de manuel roff.
-- **Registre, certificats et journaux spécialisés** : convertir les exports du registre Windows, les certificats et clés PEM/DER, les métriques StatsD et Graphite, les journaux ArcSight CEF et LTSV, les messages FIX, les journaux Beancount, les molécules Tripos MOL2, les alignements Clustal/Stockholm, les captures PCAPNG, le balisage Textile/Creole/POD et les playlists M3U/PLS/XSPF ou feuilles CUE.
-- **Applications, réseaux et science** : convertir les Dockerfiles, fichiers pkg-config, X resources, configurations WireGuard et robots.txt ; analyser les journaux d'erreur Apache/Nginx, les journaux étendus W3C, les exports NetFlow v5 et les scans XML nmap ; convertir les tableaux NumPy `.npy`, pistes WIG, alignements PHYLIP, molécules CML, généalogies GEDCOM, catalogues gettext PO, documents SPDX, balisage RDoc, S-expressions, données bencode et jetons JWT.
-- **Configurations développeur, sécurité et science** : convertir les configurations HCL/Terraform, nginx, Apache httpd, git, Makefile, Debian control, netrc, resolv.conf et sysctl ; analyser les clés publiques OpenSSH et les entrées known_hosts ; convertir les alertes QRadar LEEF, journaux TSV Zeek et alertes Snort/Suricata ; traiter les structures NEXUS et mmCIF, molécules SMILES, EDN, graphes GML et RDF N-Triples.
-- **Documents et tableurs bureautiques** : gérer les modèles avec macros et diaporamas (DOTM, XLTM, XLAM, POTM, PPSX, PPSM), le XML OpenDocument plat (FODT, FODS, FODP), WordprocessingML 2003 et SpreadsheetML 2003 ; extraire le texte de XPS, OFD, Visio VSDX et Outlook MSG ; convertir en aller-retour les tableurs SYLK, DIF, dBASE DBF et Gnumeric ; convertir les diagrammes draw.io vers et depuis JSON.
-- **Livres numériques, polices et références** : extraire texte et métadonnées des livres MOBI/AZW3, messages Apple Mail EMLX et documents AbiWord ABW ; reconditionner les polices TTF/OTF en WOFF et lire leurs métadonnées ; échanger les références CSL JSON, MEDLINE/NBIB, EndNote et MODS ; convertir les enregistrements bio PAF/GFA/EMBL, le RDF N-Quads/Turtle, les playlists ASX/WPL et les sous-titres MPL2/SCC (CEA-608).
-- **Office hérité, archives, 3D et plus** : extraire texte et tableaux des fichiers binaires Word/Excel/PowerPoint 97-2003 (DOC, XLS, PPT) ; créer et extraire les archives ar/cpio et compresser un fichier avec LZMA ou lzip ; convertir en aller-retour les maillages triangulaires 3MF et glTF 2.0 ; convertir JSON5, Hjson et UBJSON ; échanger molécules MDL MOL et AutoDock PDBQT, positions d'échecs FEN/EPD, playlists SMIL et sous-titres USF ; extraire les collections de polices TTC et lire les polices bitmap BDF.
-- **Images, audio, vidéo et paquets logiciels** : lecture des images XPM et PSD ; transcodage audio MP2 et AU et vidéo MPEG program stream (MPG) ; compression de fichiers uniques avec Unix compress (`.Z`) et inspection des paquets Debian `.deb` ; prise en charge des graphiques et modèles ODF (ODG, FODG, OTT, OTS, OTP) ; conversion des sous-titres MicroDVD, des résultats TAP, des maillages COLLADA (DAE) et AMF, des journaux de vol IGC, des documents KDL, des configurations logrotate et des métriques de police AFM.
-- **Images, médias et échanges** : lecture des images CUR/FLI, transcodage audio GSM/Voc et vidéo MPEG-1/2 brute (M1V/M2V), inspection des paquets JAR/APK/Wheel, extraction de texte DocBook et PostScript, et échange des résultats SARIF, fonctionnalités Gherkin, structures GROMACS/PQR, configurations HAProxy/dnsmasq, données RON, listes de coups UCI et archives NumPy NPZ.
-- **Multiplateforme** : Windows, macOS et Linux ; ffmpeg et Tesseract sont détectés hors du PATH, les polices système (y compris CJK) sont analysées et les entrées/sorties sont forcées en UTF-8.
-- **Erreurs explicites** : distingue les formats non pris en charge, les dépendances manquantes et les échecs d'encodage, avec des conseils d'action.
+
+| Domaine | Capacités représentatives |
+| --- | --- |
+| Médias & images | Formats raster Pillow (dont AVIF, HEIC, JPEG 2000 et QOI), rastérisation SVG, rendu de pages PDF, transcodage audio/vidéo ffmpeg, extraction d'image, formes d'onde, GIF, ASCII et OCR optionnel |
+| Documents & bureautique | Extraction du texte réel de PDF, DOCX/XLSX/PPTX, ODF, EPUB, RTF, notebooks, FB2 et fichiers binaires Office hérités ; variantes macro et modèles ; feuilles → CSV/TSV ; allers-retours de sous-titres |
+| Données & échanges | JSON/CSV/YAML/TOML/XML, SQLite/plist/properties, CBOR/MessagePack/BSON/pickle, IDL et charges utiles réseau (proto, Thrift, HOCON, Sieve, JSON-RPC, XML-RPC, SSE, JSON-LD) |
+| Domaines spécialisés | SIG (KML/GeoJSON/WKT/WKB/GeoHash), bio (FASTA/GenBank/PDB), finance (QIF/OFX/MT940/Ledger), configuration et télémétrie, chimie, maillages 3D, citations, playlists, polices, jeux et archives web |
+| Fiabilité | Multiplateforme (Windows/macOS/Linux), détection par octets magiques, E/S UTF-8, distinction claire entre formats non pris en charge, dépendances manquantes et échecs d'encodage |
+
+La liste complète des 446 formats de sortie canoniques figure ci-dessous ; tous les convertisseurs et options sont documentés dans la [référence des formats](../skills/convert-anything/references/formats.md).
 
 ---
 
@@ -107,6 +100,18 @@ Le Skill utilise un chargement progressif : l'Agent ne voit d'abord que les
 métadonnées de `SKILL.md`, charge le corps lors du déclenchement, et ne lit
 `references/` que si des formats ou recettes précis sont nécessaires.
 
+## Prise en charge des plateformes
+
+Le Skill fonctionne sur Windows, macOS et Linux avec Python 3.10+ ; chemins, polices et appels de sous-processus sont adaptés à chaque plateforme.
+
+| Aspect | Comportement |
+| --- | --- |
+| Découverte des binaires | `ffmpeg`, `ffprobe` et `tesseract` sont recherchés dans `PATH`, puis dans les emplacements winget/Scoop/Chocolatey/Homebrew et ceux des distributions. Surcharge possible avec `CONVERT_ANYTHING_FFMPEG`, `CONVERT_ANYTHING_FFPROBE` ou `CONVERT_ANYTHING_TESSERACT` (chemin absolu). |
+| Polices | Les répertoires système sont analysés (`%WINDIR%\Fonts`, `/System/Library/Fonts`, `/usr/share/fonts`, dossiers utilisateur). Une police prenant en charge les CJK est préférée automatiquement ; `-o font=/path/to/font.ttf` en force une. |
+| Encodage du texte | Sortie en UTF-8 ; stdout/stderr de la CLI sont également reconfigurés en UTF-8 pour préserver les chemins non ASCII sous `cmd.exe` et PowerShell. |
+| Conseils d'installation | `doctor` affiche la commande de la plateforme courante (`winget`, `brew`, `apt`) et jamais une commande figée sur un seul système. |
+| Codecs optionnels | AVIF, JPEG 2000, QOI, PCX, SGI, DDS, ICNS et HEIC n'apparaissent que si le build Pillow installé (avec pillow-heif) sait réellement les encoder ; aucune route vouée à échouer n'est annoncée. |
+
 ## Flux interne de l'Agent
 
 1. **Détecter** : confirmer le chemin et le format ; utiliser la signature d'octets si l'extension est ambiguë.
@@ -145,11 +150,11 @@ métadonnées de `SKILL.md`, charge le corps lors du déclenchement, et ne lit
 | Police | `ttf` `otf` `woff` `ttc` `bdf` `afm` `sfd` `pcf` `woff2` |
 
 1 806 noms d'entrée (formats canoniques et alias comme `jpeg`, `tif`, `mk3d`, `apng`, `flac`,
-`docx`, `bashrc`, `h301`, `matroska`) sont normalisés vers ces formats canoniques
+`docx`, `bashrc`, `h265`, `matroska`) sont normalisés vers ces formats canoniques
 avant le routage. Cela accepte de nombreux noms de formats réels sans faire
 exploser le graphe de routage. Un nom canonique prime toujours sur un alias :
 `docm`, `avif` ou `mka` gardent donc leur identité. La sortie au niveau du codec
-passe par des options : `-o codec=alac` (audio), `-o vcodec=libx301 -o acodec=aac`
+passe par des options : `-o codec=alac` (audio), `-o vcodec=libx265 -o acodec=aac`
 (vidéo) et `-o lossless=true` (image → PDF sans perte).
 
 ## Couche d'exécution interne
