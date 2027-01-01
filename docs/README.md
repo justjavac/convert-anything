@@ -13,12 +13,12 @@
 
 <p align="center"><b>Any format → any format. A format-conversion Skill for AI Agents.</b></p>
 
-<p align="center">Recognizes <b>1,977 formats, extensions and container names</b> across text, images, audio, video and archives, and routes them into 506 canonical output formats via 357 converters. Runs locally; nothing is uploaded.</p>
+<p align="center">Recognizes <b>2,034 formats, extensions and container names</b> across text, images, audio, video and archives, and routes them into 526 canonical output formats via 377 converters. Runs locally; nothing is uploaded.</p>
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/format-conversion-cover-dark.svg">
-    <img src="assets/format-conversion-cover-light.svg" alt="Any input to any output: 1,977 recognized formats flow into one local convert-anything Skill and emerge as 506 verified output formats; install with npx skills add justjavac/convert-anything">
+    <img src="assets/format-conversion-cover-light.svg" alt="Any input to any output: 2,034 recognized formats flow into one local convert-anything Skill and emerge as 526 verified output formats; install with npx skills add justjavac/convert-anything">
   </picture>
 </p>
 
@@ -41,7 +41,7 @@ No command syntax, parameters or format aliases to memorize. The Agent detects t
 ## What it does
 
 - **Any-to-any conversion**: text/data, images, audio, video and archives, automatically chaining intermediate formats when needed.
-- **Recognition scope**: 1,977 recognizable input format names (extensions, codec names, container formats and aliases, including ffmpeg demuxer names); the router keeps 506 canonical output formats executed by 357 converters, with 13,620 direct conversion pairs and 246,497 of 255,530 ordered format pairs (96.5%) routable through multi-step chains.
+- **Recognition scope**: 2,034 recognizable input format names (extensions, codec names, container formats and aliases, including ffmpeg demuxer names); the router keeps 526 canonical output formats executed by 377 converters, with 14,036 direct conversion pairs and 265,725 of 276,150 ordered format pairs (96.2%) routable through multi-step chains.
 - **Cross-domain bridges**: text → image / SVG / PDF (selectable Latin text); PDF → image; image → ASCII / optional OCR; video → audio / frame / GIF; audio → waveform; directory ↔ archive.
 
 | Domain | Representative capabilities |
@@ -49,10 +49,10 @@ No command syntax, parameters or format aliases to memorize. The Agent detects t
 | Media & images | Pillow raster formats (including AVIF, HEIC, JPEG 2000 and QOI), SVG rasterization, PDF page rendering, ffmpeg audio/video transcoding, frame extraction, waveforms, GIF, ASCII and optional OCR |
 | Documents & office | Real text extraction from PDF, DOCX/XLSX/PPTX, ODF, EPUB, RTF, notebooks, FB2 and legacy Office binaries; macro and template variants; worksheets → CSV/TSV; subtitle round-trips |
 | Data & interchange | JSON/CSV/YAML/TOML/XML, SQLite/plist/properties, CBOR/MessagePack/BSON/pickle, IDL and wire payloads (proto, Thrift, HOCON, Sieve, JSON-RPC, XML-RPC, SSE, JSON-LD; plus EDI X12/EDIFACT, HL7 v2, XBRL and TaskPaper) |
-| Domain-specific | GIS (KML/GeoJSON/WKT/WKB/GeoHash), bio (FASTA/GenBank/PDB), finance (QIF/OFX/MT940/Ledger), config and telemetry, chemistry, 3D meshes, citations, playlists, fonts, games, web archives, Gemtext, Vowpal Wabbit, VASP POSCAR, GeoPackage, binary container metadata (PE/COFF, ELF, Mach-O, WebAssembly, Java class, DICOM, CAB and DMG), TopoJSON, Maven POM, Apache .htaccess and .strings/.webloc/.url shortcuts |
+| Domain-specific | GIS (KML/GeoJSON/WKT/WKB/GeoHash), bio (FASTA/GenBank/PDB), finance (QIF/OFX/MT940/Ledger), config and telemetry, chemistry, 3D meshes, citations, playlists, fonts, games, web archives, Gemtext, Vowpal Wabbit, VASP POSCAR, GeoPackage, binary container metadata (PE/COFF, ELF, Mach-O, WebAssembly, Java class, DICOM, CAB and DMG), TopoJSON, Maven POM, Apache .htaccess and .strings/.webloc/.url shortcuts, MIDI scores, Radiance HDR, KTX2 and Aseprite assets, LZ4/CHM/DjVu containers, Avro/Parquet/SAS/SPSS datasets, Shapefile/KMZ maps, LAS/PCD point clouds, BAM alignments, IPFIX/sFlow telemetry, nftables rules and Android DEX headers |
 | Reliability | Cross-platform (Windows/macOS/Linux), magic-byte sniffing, UTF-8 I/O, clear distinction between unsupported formats, missing dependencies and encoding failures |
 
-The complete list of 506 canonical output formats appears below; every converter and option is documented in [references/formats.md](../skills/convert-anything/references/formats.md).
+The complete list of 526 canonical output formats appears below; every converter and option is documented in [references/formats.md](../skills/convert-anything/references/formats.md).
 
 ---
 
@@ -125,25 +125,25 @@ and subprocess call is platform-aware.
 | Category | Canonical formats |
 | --- | --- |
 | Text / data | `txt` `md` `html` `xml` `json` `jsonc` `csv` `tsv` `yaml` `ini` `base64` `hex` `url` `log` `jsonl` `toml` `plist` `properties` `uu` `a85` `qp` `yenc` `xxencode` `base32` `base85` |
-| Image | `png` `jpg` `webp` `avif` `heic` `bmp` `gif` `tiff` `ico` `icns` `jp2` `qoi` `pcx` `sgi` `dds` `ppm` `pgm` `pbm` `tga` `svg` `pdf` `eps` `xbm` `xpm` `psd` `cur` `fli` `im` `msp` `fits` `dcx` `blp` `gbr` |
-| Audio | `mp3` `wav` `flac` `aac` `m4a` `m4b` `ogg` `opus` `wma` `aiff` `ac3` `eac3` `caf` `amr` `wv` `mka` `tta` `mp2` `au` `gsm` `voc` `alac` `g722` `spx` |
+| Image | `png` `jpg` `webp` `avif` `heic` `bmp` `gif` `tiff` `ico` `icns` `jp2` `qoi` `pcx` `sgi` `dds` `ppm` `pgm` `pbm` `tga` `svg` `pdf` `eps` `xbm` `xpm` `psd` `cur` `fli` `im` `msp` `fits` `dcx` `blp` `gbr` `hdr` `ktx2` `ase` |
+| Audio | `mp3` `wav` `flac` `aac` `m4a` `m4b` `ogg` `opus` `wma` `aiff` `ac3` `eac3` `caf` `amr` `wv` `mka` `tta` `mp2` `au` `gsm` `voc` `alac` `g722` `spx` `mid` |
 | Video | `mp4` `mkv` `webm` `avi` `mov` `flv` `wmv` `m4v` `ts` `m2ts` `ogv` `3gp` `vob` `asf` `f4v` `mpg` `m1v` `m2v` `h261` `h263` `h264` `hevc` |
-| Archive | `zip` `tar` `tar.gz` `tar.bz2` `tar.xz` `7z` `gz` `bz2` `xz` `zst` `br` `ar` `cpio` `lzma` `lzip` `z` `deb` `jar` `apk` `whl` `iso` `egg` `rpm` `cab` `dmg`, directories |
-| Binary containers | `exe` `elf` `macho` `wasm` `class` `lnk` `dcm` `swf` `jxl` `xcf` `dta` (metadata, input only) |
-| Document | `docx` `docm` `dotx` `dotm` `xlsx` `xlsm` `xltx` `xltm` `xlam` `pptx` `pptm` `potx` `potm` `ppsx` `ppsm` `odt` `ods` `odp` `fodt` `fods` `fodp` `odg` `fodg` `ott` `ots` `otp` `docbook` `ps` `wordml` `spreadsheetml` `xps` `ofd` `sylk` `dif` `dbf` `gnumeric` `vsdx` `drawio` `msg` `epub` `rtf` `ipynb` `fb2` `sqlite` `eml` `mbox` `ics` `vcf` `mobi` `azw3` `emlx` `abw` `doc` `xls` `ppt` `odc` `odm` `sxw` `jats` |
+| Archive | `zip` `tar` `tar.gz` `tar.bz2` `tar.xz` `7z` `gz` `bz2` `xz` `zst` `br` `ar` `cpio` `lzma` `lzip` `z` `deb` `jar` `apk` `whl` `iso` `egg` `rpm` `cab` `dmg` `lz4` `chm`, directories |
+| Binary containers | `exe` `elf` `macho` `wasm` `class` `lnk` `dcm` `swf` `jxl` `xcf` `dta` `dex` (metadata, input only) |
+| Document | `docx` `docm` `dotx` `dotm` `xlsx` `xlsm` `xltx` `xltm` `xlam` `pptx` `pptm` `potx` `potm` `ppsx` `ppsm` `odt` `ods` `odp` `fodt` `fods` `fodp` `odg` `fodg` `ott` `ots` `otp` `docbook` `ps` `wordml` `spreadsheetml` `xps` `ofd` `sylk` `dif` `dbf` `gnumeric` `vsdx` `drawio` `msg` `epub` `rtf` `ipynb` `fb2` `sqlite` `eml` `mbox` `ics` `vcf` `mobi` `azw3` `emlx` `abw` `doc` `xls` `ppt` `odc` `odm` `sxw` `jats` `djvu` |
 | Subtitle | `srt` `vtt` `ass` `ssa` `sbv` `lrc` `ttml` `sub` `smi` `scc` `mpl2` `usf` `microdvd` |
-| Geospatial | `gpx` `kml` `geojson` `wkt` `osm` `tcx` `nmea` `igc` `geojsonl` `wkb` `geohash` `gpkg` |
-| Structured | `rss` `atom` `sitemap` `opml` `har` `junit` `dot` `dotenv` `mermaid` `qif` `ofx` `patch` `mt940` `po` `spdx` `gedcom` `debcontrol` `tap` `sarif` `cucumber` `testng` `nunit` `cobertura` `trx` `xunit` `checkstyle` `pmd` `lcov` `clover` `openapi` `graphql` `jsonschema` `wsdl` `proto` `thrift` `jsonrpc` `xmlrpc` `sse` `jsonld` `bai2` `nacha` `cyclonedx` `x12` `edifact` `hl7` `xbrl` `taskpaper` `pom` `topojson` `urlfile` `strings` `webloc` |
-| Bio / sequence | `fasta` `fastq` `bed` `gff` `gtf` `genbank` `pdb` `sam` `newick` `clustal` `stockholm` `phylip` `wig` `nexus` `mmcif` `paf` `gfa` `embl` `bedgraph` `maf` `gff3` `bedpe` `obo` `phyloxml` `ped` `bim` `agp` `psl` `ab1` `axt` `chain` |
+| Geospatial | `gpx` `kml` `geojson` `wkt` `osm` `tcx` `nmea` `igc` `geojsonl` `wkb` `geohash` `gpkg` `shp` `kmz` |
+| Structured | `rss` `atom` `sitemap` `opml` `har` `junit` `dot` `dotenv` `mermaid` `qif` `ofx` `patch` `mt940` `po` `spdx` `gedcom` `debcontrol` `tap` `sarif` `cucumber` `testng` `nunit` `cobertura` `trx` `xunit` `checkstyle` `pmd` `lcov` `clover` `openapi` `graphql` `jsonschema` `wsdl` `proto` `thrift` `jsonrpc` `xmlrpc` `sse` `jsonld` `bai2` `nacha` `cyclonedx` `x12` `edifact` `hl7` `xbrl` `taskpaper` `pom` `topojson` `urlfile` `strings` `webloc` `avro` `parquet` `sas7bdat` `sav` |
+| Bio / sequence | `fasta` `fastq` `bed` `gff` `gtf` `genbank` `pdb` `sam` `newick` `clustal` `stockholm` `phylip` `wig` `nexus` `mmcif` `paf` `gfa` `embl` `bedgraph` `maf` `gff3` `bedpe` `obo` `phyloxml` `ped` `bim` `agp` `psl` `ab1` `axt` `chain` `bam` |
 | Finance | `qif` `ofx` `mt940` `ledger` `camt` `beancount` `fix` |
 | Markup / diagram | `rst` `org` `adoc` `mediawiki` `tex` `bbcode` `man` `textile` `creole` `pod` `rdoc` `plantuml` `djot` `gemtext` |
 | Operations | `syslog` `accesslog` `hosts` `errorlog` `w3clog` `netflow` `nmap` `zeek` `snort` |
 | Machine learning | `arff` `libsvm` `npy` `npz` `vw` |
-| 3D mesh | `obj` `stl` `ply` `off` `gcode` `3mf` `gltf` `dae` `amf` `glb` `dxf` |
+| 3D mesh | `obj` `stl` `ply` `off` `gcode` `3mf` `gltf` `dae` `amf` `glb` `dxf` `las` `pcd` |
 | Citation | `bib` `ris` `csljson` `nbib` `endnote` `mods` `cff` |
 | Serialization | `cbor` `msgpack` `bson` `pbtxt` `sexp` `bencode` `edn` `gml` `ntriples` `nquads` `turtle` `json5` `hjson` `ubjson` `kdl` `ron` `phpserialize` `netstring` `sqldump` `pickle` |
-| Config | `crontab` `fstab` `ldif` `desktop` `systemd` `sshconfig` `dns` `reg` `xresources` `dockerfile` `pkgconfig` `wireguard` `robots` `hcl` `nginx` `apacheconf` `gitconfig` `makefile` `netrc` `resolv` `sysctl` `logrotate` `haproxy` `dnsmasq` `sudoers` `squid` `gitignore` `npmrc` `cmake` `k8s` `editorconfig` `gitattributes` `gitmodules` `interfaces` `mailmap` `codeowners` `dockerignore` `netplan` `caddy` `hocon` `sieve` `passwd` `osrelease` `procfile` `htpasswd` `group` `sourceslist` `requirements` `exports` `iptables` `htaccess` |
-| Telemetry | `prometheus` `pcap` `logfmt` `influx` `statsd` `graphite` `cef` `ltsv` `pcapng` `leef` `journal` `otel` `gelf` `audit` `loki` `ecs` `sysmon` `winlog` `dmesg` `strace` |
+| Config | `crontab` `fstab` `ldif` `desktop` `systemd` `sshconfig` `dns` `reg` `xresources` `dockerfile` `pkgconfig` `wireguard` `robots` `hcl` `nginx` `apacheconf` `gitconfig` `makefile` `netrc` `resolv` `sysctl` `logrotate` `haproxy` `dnsmasq` `sudoers` `squid` `gitignore` `npmrc` `cmake` `k8s` `editorconfig` `gitattributes` `gitmodules` `interfaces` `mailmap` `codeowners` `dockerignore` `netplan` `caddy` `hocon` `sieve` `passwd` `osrelease` `procfile` `htpasswd` `group` `sourceslist` `requirements` `exports` `iptables` `htaccess` `nftables` |
+| Telemetry | `prometheus` `pcap` `logfmt` `influx` `statsd` `graphite` `cef` `ltsv` `pcapng` `leef` `journal` `otel` `gelf` `audit` `loki` `ecs` `sysmon` `winlog` `dmesg` `strace` `ipfix` `sflow` |
 | Chemistry | `sdf` `xyz` `mol2` `cml` `smiles` `mol` `pdbqt` `gro` `pqr` `gjf` `inchi` `inchikey` `poscar` |
 | Games | `pgn` `sgf` `fen` `epd` `uci` `pbn` `perft` |
 | Web archive | `mhtml` `warc` `arc` `http` |
@@ -151,7 +151,7 @@ and subprocess call is platform-aware.
 | Playlist | `m3u` `pls` `xspf` `cue` `asx` `wpl` `smil` `b4s` `mpd` `jspf` |
 | Font | `ttf` `otf` `woff` `ttc` `bdf` `afm` `sfd` `pcf` `woff2` `psf` `pfb` `pfa` |
 
-1,977 input names (canonical formats plus aliases such as `jpeg`, `tif`, `mk3d`,
+2,034 input names (canonical formats plus aliases such as `jpeg`, `tif`, `mk3d`,
 `apng`, `flac`, `docx`, `bashrc`, `h265`, `matroska`) normalize to these canonical
 formats before routing. This accepts a wide range of real format names without
 expanding the routing graph uncontrollably. A canonical name always wins over an
@@ -230,7 +230,7 @@ code, sync the bundled copy. See [AGENTS.md](AGENTS.md) for conventions.
 python -m unittest discover -s tests -v
 ```
 
-304 end-to-end tests cover text/data conversion, Markdown/HTML, text
+313 end-to-end tests cover text/data conversion, Markdown/HTML, text
 rendering, image conversion and ASCII output, modern image formats (AVIF, JPEG
 2000, QOI, PCX, SGI, DDS, ICNS, HEIC), audio/video conversion (when ffmpeg is
 available), document/PDF text extraction, worksheet → CSV export, PDF page
@@ -240,7 +240,7 @@ and xz), SVG rasterization, routing guards, custom converters, font discovery
 and the CLI.
 
 - Cross-domain conversions use intermediate formats and may be lossy (for example `video → ASCII` keeps only luminance structure).
-- 1,977 is the number of unique recognizable input format names (canonical formats, extensions, codec names, container names and aliases); actual decoding depends on Pillow / ffmpeg / optional dependencies. `formats` marks formats whose dependency is missing with `*`.
+- 2,034 is the number of unique recognizable input format names (canonical formats, extensions, codec names, container names and aliases); actual decoding depends on Pillow / ffmpeg / optional dependencies. `formats` marks formats whose dependency is missing with `*`.
 - SVG rasterization uses resvg-py (or CairoSVG); OCR requires Tesseract; PDF page rendering uses pypdfium2 and PDF text uses pypdf.
 - Text → PDF writes selectable Latin-1 text with the built-in Helvetica font; text outside that encoding (CJK, emoji) is rendered as lossless page images and reported in the conversion notes.
 - 7z support uses py7zr; HEIC/HEIF uses pillow-heif; Office/ODF/EPUB/RTF/notebook/FB2 text extraction uses the standard library and does not preserve visual layout.

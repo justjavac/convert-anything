@@ -1475,3 +1475,133 @@ class DxfConverter(Converter):
 
 
 register(DxfConverter())
+
+
+# -- LAS / PCD point clouds ----------------------------------------------------
+
+def _parse_las(data: bytes) -> dict[str, Any]:
+    if data[:4] != b"LASF" or len(data) < 227:
+        raise ConversionFailed("not an ASPRS LAS point cloud")
+    version_major, version_minor = data[24], data[25]
+    return {
+        "format": "las",
+        "version": f"{version_major}.{version_minor}",
+        "system_identifier": data[26:58].decode("ascii", "replace").strip("\x00 "),
+        "generating_software": data[58:90].decode("ascii", "replace").strip("\x00 "),
+        "file_source_id": struct.unpack_from("<H", data, 4)[0],
+        "global_encoding": struct.unpack_from("<H", data, 6)[0],
+        "creation_day_of_year": struct.unpack_from("<H", data, 90)[0],
+        "creation_year": struct.unpack_from("<H", data, 92)[0],
+        "header_size": struct.unpack_from("<H", data, 94)[0],
+        "point_data_offset": struct.unpack_from("<I", data, 96)[0],
+        "vlr_count": struct.unpack_from("<I", data, 100)[0],
+        "point_data_format": data[104],
+        "point_record_length": struct.unpack_from("<H", data, 105)[0],
+        "point_count": struct.unpack_from("<I", data, 107)[0],
+        "points_by_return": list(struct.unpack_from("<5I", data, 111)),
+        "scale": list(struct.unpack_from("<3d", data, 131)),
+        "offset": list(struct.unpack_from("<3d", data, 155)),
+        "bounds": {
+            "max": list(struct.unpack_from("<3d", data, 179)),
+            "min": list(struct.unpack_from("<3d", data, 203)),
+        },
+        "note": "Header inspection only; point records are not decoded.",
+    }
+
+
+def _parse_pcd(text: str) -> dict[str, Any]:
+    header: dict[str, str] = {}
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        parts = stripped.split()
+        key = parts[0].upper()
+        if key == "DATA":
+            header["DATA"] = parts[1] if len(parts) > 1 else ""
+            break
+        header[key] = " ".join(parts[1:])
+    else:
+        raise ConversionFailed("PCD header is missing a DATA directive")
+    fields = header.get("FIELDS", "").split()
+    sizes = header.get("SIZE", "").split()
+    types = header.get("TYPE", "").split()
+    counts = header.get("COUNT", "").split()
+    doc: dict[str, Any] = {
+        "format": "pcd",
+        "version": header.get("VERSION", ""),
+        "fields": [
+            {
+                "name": name,
+                "size": int(sizes[i]) if i < len(sizes) and sizes[i].isdigit() else None,
+                "type": types[i] if i < len(types) else "",
+                "count": int(counts[i]) if i < len(counts) and counts[i].isdigit() else 1,
+            }
+            for i, name in enumerate(fields)
+        ],
+        "width": int(header["WIDTH"]) if header.get("WIDTH", "").isdigit() else 0,
+        "height": int(header["HEIGHT"]) if header.get("HEIGHT", "").isdigit() else 0,
+        "point_count": int(header["POINTS"]) if header.get("POINTS", "").isdigit() else 0,
+        "data_encoding": header["DATA"],
+        "viewpoint": header.get("VIEWPOINT", ""),
+    }
+    if header["DATA"].lower() == "ascii":
+        mins: dict[str, float] = {}
+        maxs: dict[str, float] = {}
+        parsed = 0
+        for line in text.splitlines():
+            tokens = line.split()
+            if len(tokens) < len(fields) or tokens[0].upper() in header:
+                continue
+            try:
+                values = {name: float(tokens[i]) for i, name in enumerate(fields)}
+            except ValueError:
+                continue
+            for name, value in values.items():
+                mins[name] = min(mins.get(name, value), value)
+                maxs[name] = max(maxs.get(name, value), value)
+            parsed += 1
+            if parsed >= 20_000:
+                break
+        if parsed:
+            doc["ascii_points_scanned"] = parsed
+            doc["coordinate_bounds"] = {"min": mins, "max": maxs}
+    return doc
+
+
+class LasConverter(Converter):
+    name = "las-meta"
+    sources = frozenset({"las"})
+    targets = frozenset(_REPORT_TARGETS)
+    pairs = frozenset(("las", target) for target in _REPORT_TARGETS)
+    cost = 3
+    note = (
+        "Inspect ASPRS LAS point-cloud headers: version, scale, bounds, "
+        "point count and return statistics as JSON, CSV, TSV, Markdown or "
+        "text (input only)"
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        document = _parse_las(source.read_bytes())
+        _report.write_report(target, document, ctx.target_ext(target), title="ASPRS LAS point cloud")
+
+
+class PcdConverter(Converter):
+    name = "pcd-meta"
+    sources = frozenset({"pcd"})
+    targets = frozenset(_REPORT_TARGETS)
+    pairs = frozenset(("pcd", target) for target in _REPORT_TARGETS)
+    cost = 3
+    note = (
+        "Inspect Point Cloud Library .pcd headers: fields, point count, "
+        "encoding and ASCII coordinate bounds as JSON, CSV, TSV, Markdown "
+        "or text (input only)"
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        document = _parse_pcd(_report.read_text(source))
+        _report.write_report(target, document, ctx.target_ext(target), keys=("fields",), title="PCL point cloud")
+
+
+register(LasConverter())
+register(PcdConverter())

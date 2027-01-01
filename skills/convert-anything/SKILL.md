@@ -14,10 +14,10 @@ loads this skill and handles a natural-language request end to end: inspect the
 input, plan a converter chain, execute it with the bundled local engine and
 verify the result. The CLI is an implementation detail, not the product.
 
-The engine recognizes 1,977 input format names (extensions, codec names,
-container names and aliases) and routes them through 506 canonical output
-formats using 357 registered converters, exposing 13,620 direct conversion pairs
-and 246,497 routable format pairs. It composes them cheapest-first, so `docx → PDF`
+The engine recognizes 2,034 input format names (extensions, codec names,
+container names and aliases) and routes them through 526 canonical output
+formats using 377 registered converters, exposing 14,036 direct conversion pairs
+and 265,725 routable format pairs. It composes them cheapest-first, so `docx → PDF`
 becomes `docx → txt → PDF` automatically. Nothing is uploaded and no model
 generates content.
 
@@ -141,8 +141,11 @@ skill is already loaded, skip installation and start with `probe`.
   meta information, SWF animations, JPEG XL containers, GIMP XCF images,
   Stata datasets, DMG trailers and CAB cabinets, convert TopoJSON to GeoJSON,
   read Maven POM coordinates, Apache .htaccess rules, Apple .strings tables
-  and .webloc/.url shortcuts, or use 7z / tar.bz2 / tar.xz / ar / cpio / bz2 /
-  xz / lzma / lzip / zst / br archives.
+  and .webloc/.url shortcuts, inspect MIDI files, Radiance HDR/KTX2/Aseprite
+  assets, LZ4/CHM/DjVu containers, Avro/Parquet/SAS/SPSS datasets, ESRI
+  Shapefiles and KMZ archives, LAS/PCD point clouds, BAM alignments, IPFIX/sFlow
+  exports, nftables rulesets and Android DEX headers, or use 7z / tar.bz2 /
+  tar.xz / ar / cpio / bz2 / xz / lzma / lzip / zst / br archives.
 - A user asks which conversions are possible, or whether the machine is ready.
 
 Do not use for semantic generation such as speech synthesis, translation or
@@ -241,6 +244,7 @@ Treat all of the following as triggers for this skill:
 - "把 `requirements.txt`、`sources.list` 或 `exports` 转成 JSON 再还原，把 `iptables.rules`、`trace.strace` 或 `dmesg.log` 导成表格，把 `train.vw`、`aln.axt`、`lift.chain`、`font.pfa`、`POSCAR` 或 `sample.gpkg` 的内容导成 JSON/CSV，读取 `htpasswd` 或 Unix `group` 条目。"
 - "把 `playlist.jspf` 转成 M3U 或 CSV，把 `font.psf` 转成 PNG/JSON、读取 `font.pfb` 的字体信息，把 `passwd`、`os-release` 或 `Procfile` 转成 JSON，把 `sbom.xml` 的 CycloneDX 组件导成 CSV，把 `note.djot` 转成 Markdown/HTML，并读取 `sky.fits`、`faces.dcx`、`icon.blp` 或 `brush.gbr` 图像。"
 - "把 `app.exe`、`lib.so`、`firmware.dylib`、`module.wasm` 或 `Main.class` 的二进制头导成 JSON，读取 `shortcut.lnk`、`scan.dcm`、`anim.swf`、`pack.cab`、`disk.dmg`、`paint.xcf` 或 `data.dta` 的元数据，把 `map.topojson` 转成 GeoJSON。"
+- "把 `song.mid`、`tex.ktx2`、`sprite.ase` 或 `classes.dex` 的头信息导成 JSON，读取 `events.avro`、`table.parquet`、`survey.sav`、`study.sas7bdat`、`reads.bam`、`flow.ipfix`、`sample.sflow` 与 `cloud.las` 的元数据，把 `roads.shp` 转成 GeoJSON、`places.kmz` 提取成 KML，把 `rules.nft` 导成表格。"
 
 Do not ask the user to remember command syntax or format aliases. Translate the
 request into engine calls internally and report the outcome in plain language.

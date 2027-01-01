@@ -2288,3 +2288,85 @@ class IptablesConverter(Converter):
 register(GroupConverter())
 register(ExportsConverter())
 register(IptablesConverter())
+
+
+# -- nftables rulesets ---------------------------------------------------------
+
+_NFT_REPORTS = frozenset({"json", "csv", "tsv", "md", "txt"})
+
+
+def _parse_nftables(text: str) -> dict[str, Any]:
+    tables: list[dict[str, Any]] = []
+    current_table: dict[str, Any] | None = None
+    current_chain: dict[str, Any] | None = None
+    flush_ruleset = False
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        if stripped.startswith("flush ruleset"):
+            flush_ruleset = True
+            continue
+        table_match = re.match(r"^table\s+(ip|ip6|inet|bridge|arp|netdev)\s+(\S+)\s*\{", stripped)
+        if table_match:
+            current_table = {
+                "family": table_match.group(1),
+                "name": table_match.group(2),
+                "chains": [],
+            }
+            tables.append(current_table)
+            current_chain = None
+            continue
+        if stripped == "}":
+            if current_chain is not None:
+                current_chain = None
+            else:
+                current_table = None
+            continue
+        chain_match = re.match(r"^chain\s+(\S+)\s*\{", stripped)
+        if chain_match and current_table is not None:
+            current_chain = {"name": chain_match.group(1), "rules": []}
+            current_table["chains"].append(current_chain)
+            continue
+        if stripped.startswith("type ") and current_chain is not None:
+            hook = re.search(r"hook\s+(\S+)", stripped)
+            priority = re.search(r"priority\s+(\S+)", stripped)
+            policy = re.search(r"policy\s+(\S+)", stripped)
+            current_chain["hook"] = hook.group(1).rstrip(";") if hook else ""
+            current_chain["priority"] = priority.group(1).rstrip(";") if priority else ""
+            current_chain["policy"] = policy.group(1).rstrip(";") if policy else ""
+        elif stripped.startswith(("add rule", "insert rule", "replace rule")) and current_chain is not None:
+            current_chain["rules"].append(stripped)
+    chain_count = sum(len(table["chains"]) for table in tables)
+    rule_count = sum(len(chain["rules"]) for table in tables for chain in table["chains"])
+    return {
+        "format": "nftables",
+        "flush_ruleset": flush_ruleset,
+        "table_count": len(tables),
+        "chain_count": chain_count,
+        "rule_count": rule_count,
+        "tables": tables,
+    }
+
+
+class NftablesConverter(Converter):
+    name = "nftables-convert"
+    sources = frozenset({"nftables"})
+    targets = _NFT_REPORTS
+    cost = 2
+    note = (
+        "Convert nftables rulesets: tables, chains, hooks, policies and rules "
+        "as JSON, CSV, TSV, Markdown or text (input only)"
+    )
+    pairs = frozenset(("nftables", target) for target in _NFT_REPORTS)
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        document = _parse_nftables(_report.read_text(source))
+        if not document["tables"] and not document["flush_ruleset"]:
+            raise ConversionFailed("no nftables tables or ruleset directives found")
+        _report.write_report(
+            target, document, ctx.target_ext(target), keys=("tables",), title="nftables ruleset"
+        )
+
+
+register(NftablesConverter())

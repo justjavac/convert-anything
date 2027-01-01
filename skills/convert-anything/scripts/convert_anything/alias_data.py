@@ -1,7 +1,7 @@
 """Extension aliases recognized by convert-anything.
 
 These aliases map real-world file extensions onto the canonical formats in
-``formats.GROUPS``. They make the skill accept 1,977 input format names while
+``formats.GROUPS``. They make the skill accept 2,034 input format names while
 keeping the routing graph small: every alias is resolved to one canonical
 format before conversion. Text-style aliases are read as UTF-8 text; media
 aliases are decoded by content sniffing in ffmpeg/Pillow.
@@ -1264,6 +1264,32 @@ for _canonical, _names in _ROUND18_ALIASES.items():
     for _name in _names:
         EXTENSION_ALIASES[_name] = _canonical
 
+_ROUND19_ALIASES = {
+    "mid": ("mid", "midi", "smf"),
+    "hdr": ("hdr", "rgbe", "radiance"),
+    "ktx2": ("ktx2", "ktx20", "khronostexture"),
+    "ase": ("ase", "aseprite", "asepritefile"),
+    "lz4": ("lz4", "lz4frame", "lz4f"),
+    "chm": ("chm", "htmlhelp", "compiledhtml"),
+    "avro": ("avro", "avroocf", "avrocontainer"),
+    "parquet": ("parquet", "parq", "pq"),
+    "sas7bdat": ("sas7bdat", "sasdata", "sasdataset"),
+    "sav": ("sav", "spss", "spssdata"),
+    "shp": ("shp", "shapefile", "esrishapefile"),
+    "kmz": ("kmz", "googleearth", "kmlzip"),
+    "las": ("las", "lidar", "laspointcloud"),
+    "pcd": ("pcd", "pointcloud", "pclpointcloud"),
+    "bam": ("bam", "binarysam", "bamalignment"),
+    "ipfix": ("ipfix", "netflowv10", "flowipfix"),
+    "sflow": ("sflow", "sflowv5", "sampledflow"),
+    "nftables": ("nftables", "nft", "nftablesconf"),
+    "dex": ("dex", "dalvik", "androiddex"),
+    "djvu": ("djvu", "djv", "djvumultipage"),
+}
+for _canonical, _names in _ROUND19_ALIASES.items():
+    for _name in _names:
+        EXTENSION_ALIASES[_name] = _canonical
+
 # Keep canonical names authoritative even if they appeared in a blob above.
 for _canonical in (
     "txt", "md", "html", "xml", "json", "csv", "tsv", "yaml", "ini",
@@ -1335,5 +1361,8 @@ for _canonical in (
     "exe", "elf", "macho", "wasm", "class", "lnk", "dcm", "swf",
     "jxl", "xcf", "dta", "dmg", "cab", "dxf", "pom", "topojson",
     "urlfile", "strings", "webloc", "htaccess",
+    "mid", "hdr", "ktx2", "ase", "lz4", "chm", "avro", "parquet",
+    "sas7bdat", "sav", "shp", "kmz", "las", "pcd", "bam", "ipfix",
+    "sflow", "nftables", "dex", "djvu",
 ):
     EXTENSION_ALIASES[_canonical] = _canonical
