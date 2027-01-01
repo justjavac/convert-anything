@@ -2394,3 +2394,110 @@ class WinlogConverter(Converter):
 
 
 register(WinlogConverter())
+
+
+# ---------------------------------------------------------------------------
+# Round 17: dmesg kernel log, strace syscall traces
+# ---------------------------------------------------------------------------
+
+_DMESG17_REPORTS = frozenset({"json", "csv", "tsv", "md", "txt"})
+
+_DMESG_LINE = re.compile(r"^\[\s*(?P<ts>\d+\.\d+)\]\s*(?P<rest>.*)$")
+
+
+def _parse_dmesg(text: str) -> list[dict[str, object]]:
+    rows: list[dict[str, object]] = []
+    for raw in text.splitlines():
+        match = _DMESG_LINE.match(raw.strip())
+        if not match:
+            continue
+        rest = match.group("rest").strip()
+        level = ""
+        level_match = re.match(r"^\[([A-Za-z][^\]]*)\]\s*(.*)$", rest)
+        if level_match:
+            level = level_match.group(1).strip()
+            rest = level_match.group(2).strip()
+        facility = ""
+        subsystem = ""
+        colon = rest.find(": ")
+        if colon > 0:
+            prefix = rest[:colon]
+            if re.fullmatch(r"[\w.\-]+(?:\[\d+\])?(?: \d+-\d+)?", prefix):
+                if "/" in prefix:
+                    facility, subsystem = prefix.split("/", 1)
+                else:
+                    subsystem = prefix
+                rest = rest[colon + 2:].strip()
+        rows.append({
+            "timestamp": float(match.group("ts")),
+            "level": level,
+            "facility": facility,
+            "subsystem": subsystem,
+            "message": rest,
+        })
+    if not rows:
+        raise ConversionFailed("no dmesg kernel log entries found")
+    return rows
+
+
+class DmesgConverter(Converter):
+    name = "dmesg-convert"
+    sources = frozenset({"dmesg"})
+    targets = _DMESG17_REPORTS
+    cost = 3
+    note = "Inspect kernel dmesg ring-buffer entries as JSON, CSV, TSV, Markdown or text (input only)"
+    pairs = frozenset(("dmesg", target) for target in _DMESG17_REPORTS)
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        rows = _parse_dmesg(_read_text(source))
+        _report.write_report(target, rows, ctx.target_ext(target), title="Kernel Log")
+
+
+_STRACE_LINE = re.compile(
+    r"^\[?pid\s+(?P<pid>\d+)\]?\.?\s*"
+    r"|^(?P<ts>\d+(?:\.\d+)?)\s+"
+    r"|^(?P<call>[A-Za-z_][A-Za-z0-9_]*|SIG[A-Z0-9_]+)\((?P<args>.*)\)\s*=\s*(?P<ret>-?\d+|0x[0-9a-fA-F]+|\?)"
+)
+
+
+def _parse_strace(text: str) -> list[dict[str, object]]:
+    rows: list[dict[str, object]] = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith(("---", "+++", "strace:")):
+            continue
+        match = _STRACE_LINE.match(line)
+        if not match or not match.group("call"):
+            continue
+        errno = ""
+        ret = match.group("ret")
+        tail_match = re.search(r"=\s*-?\d+\s+(?P<errno>[A-Z][A-Z0-9_]+)", line)
+        if tail_match:
+            errno = tail_match.group("errno")
+        rows.append({
+            "pid": "",
+            "call": match.group("call"),
+            "args": match.group("args"),
+            "return": ret,
+            "errno": errno,
+        })
+    if not rows:
+        raise ConversionFailed("no strace syscall entries found")
+    return rows
+
+
+class StraceConverter(Converter):
+    name = "strace-convert"
+    sources = frozenset({"strace"})
+    targets = _DMESG17_REPORTS
+    cost = 3
+    note = "Inspect strace syscall traces as JSON, CSV, TSV, Markdown or text (input only)"
+    pairs = frozenset(("strace", target) for target in _DMESG17_REPORTS)
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        rows = _parse_strace(_read_text(source))
+        _report.write_report(target, rows, ctx.target_ext(target), title="strace Calls")
+
+
+register(DmesgConverter())
+register(StraceConverter())

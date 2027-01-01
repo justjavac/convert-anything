@@ -14,10 +14,10 @@ loads this skill and handles a natural-language request end to end: inspect the
 input, plan a converter chain, execute it with the bundled local engine and
 verify the result. The CLI is an implementation detail, not the product.
 
-The engine recognizes 1,865 input format names (extensions, codec names,
-container names and aliases) and routes them through 466 canonical output
-formats using 317 registered converters, exposing 12,758 direct conversion pairs
-and 209,289 routable format pairs. It composes them cheapest-first, so `docx → PDF`
+The engine recognizes 1,923 input format names (extensions, codec names,
+container names and aliases) and routes them through 486 canonical output
+formats using 337 registered converters, exposing 13,227 direct conversion pairs
+and 227,989 routable format pairs. It composes them cheapest-first, so `docx → PDF`
 becomes `docx → txt → PDF` automatically. Nothing is uploaded and no model
 generates content.
 
@@ -128,9 +128,13 @@ skill is already loaded, skip installation and start with `probe`.
   streams, PKCS#10 CSRs, OpenPGP armor, MPD playlists, X11 PCF/WOFF2 fonts and
   JATS article XML, parse NCBI AGP assemblies, BLAT PSL alignments, ABIF
   chromatograms, BAI2 bank statements, NACHA ACH files, PKCS#7/CMS and X.509 CRL
-  containers, PSF/PFB fonts, Unix passwd, os-release and Procfile configs,
+  containers, PSF/PFB/PFA fonts, Unix passwd, os-release and Procfile configs,
   Windows Event Log XML exports, CycloneDX SBOMs and Djot markup, exchange JSPF
-  playlists and read FITS/DCX/BLP/GBR images, or use 7z / tar.bz2 / tar.xz / ar
+  playlists and read FITS/DCX/BLP/GBR images, parse EDI X12, UN/EDIFACT, HL7 v2
+  and XBRL/iXBRL interchanges, TaskPaper task lists, Gemtext capsules, Vowpal
+  Wabbit examples, UCSC AXT/chain alignments, VASP POSCAR structures, htpasswd,
+  apt sources, pip requirements, NFS exports, iptables-save, dmesg and strace
+  logs, Unix group files and OGC GeoPackages, or use 7z / tar.bz2 / tar.xz / ar
   / cpio / bz2 / xz / lzma / lzip / zst / br archives.
 - A user asks which conversions are possible, or whether the machine is ready.
 
@@ -226,6 +230,8 @@ Treat all of the following as triggers for this skill:
 - "把 `rpc.jsonrpc`、`call.xmlrpc`、`stream.sse` 或 `graph.jsonld` 导成表格，把 `point.wkb` 与 `place.geohash` 互转。"
 - "把 `scene.glb` 的节点、`obj.pickle` 的操作码、`request.csr` 的主题或 `message.pgp` 的数据包导成 JSON，把 `list.mpd` 转成 M3U，读取 `font.pcf`/`font.woff2` 字体头或 `article.jats` 论文正文。"
 - "把 `assembly.agp`、`aln.psl` 或 `events.winlog` 导成表格，把 `trace.ab1` 转成 FASTA/FASTQ，把 `statement.bai2` 和 `batch.nacha` 导成 JSON/CSV，把 `cms.pkcs7` 或 `revoked.crl` 的元数据导成 JSON。"
+- "把 `po850.x12`、`invoice.edi` 或 `adt.hl7` 导成 JSON/CSV，把 `facts.xbrl` 的 XBRL 数值导成表格，把 `todo.taskpaper` 导成 JSON/Markdown，把 `capsule.gmi` 转成 Markdown/HTML 或反向转换。"
+- "把 `requirements.txt`、`sources.list` 或 `exports` 转成 JSON 再还原，把 `iptables.rules`、`trace.strace` 或 `dmesg.log` 导成表格，把 `train.vw`、`aln.axt`、`lift.chain`、`font.pfa`、`POSCAR` 或 `sample.gpkg` 的内容导成 JSON/CSV，读取 `htpasswd` 或 Unix `group` 条目。"
 - "把 `playlist.jspf` 转成 M3U 或 CSV，把 `font.psf` 转成 PNG/JSON、读取 `font.pfb` 的字体信息，把 `passwd`、`os-release` 或 `Procfile` 转成 JSON，把 `sbom.xml` 的 CycloneDX 组件导成 CSV，把 `note.djot` 转成 Markdown/HTML，并读取 `sky.fits`、`faces.dcx`、`icon.blp` 或 `brush.gbr` 图像。"
 
 Do not ask the user to remember command syntax or format aliases. Translate the

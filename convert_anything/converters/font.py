@@ -903,3 +903,56 @@ class PfbConverter(Converter):
 
 register(PsfConverter())
 register(PfbConverter())
+
+
+# ---------------------------------------------------------------------------
+# Round 17: Adobe Type 1 PFA (ASCII) fonts
+# ---------------------------------------------------------------------------
+
+def _parse_pfa(data: bytes) -> dict[str, object]:
+    text = data.decode("latin-1", errors="replace")
+    if not text.lstrip().startswith("%!PS-AdobeFont") and "eexec" not in text[:8192].lower():
+        raise ConversionFailed("not an ASCII Type 1 PFA font")
+    fields: dict[str, str] = {}
+    for name in ("FontName", "FullName", "FamilyName", "Weight", "Version",
+                 "Encoding", "ItalicAngle", "FontType", "PaintType", "FontBBox"):
+        match = re.search(
+            r"/" + name + r"\s+(/?[^\s/\[\]{};()]+|\[[^\]]*\]|\([^)]*\))", text
+        )
+        if match:
+            fields[name] = match.group(1)
+    cleartext_length = 0
+    eexec_match = re.search(r"(?mi)^\s*(?:currentfile\s+)?eexec\b", text)
+    if eexec_match:
+        cleartext_length = text[:eexec_match.start()].count("\n") + 1
+    if not fields:
+        raise ConversionFailed("no Type 1 FontInfo fields found in PFA")
+    return {
+        "fields": fields,
+        "cleartext_lines": cleartext_length,
+        "has_eexec": bool(eexec_match),
+        "size_bytes": len(data),
+    }
+
+
+class PfaConverter(Converter):
+    name = "pfa-convert"
+    sources = frozenset({"pfa"})
+    targets = _PSF_REPORTS
+    cost = 3
+    note = "Inspect Adobe Type 1 PFA (ASCII) font headers and FontInfo dictionary (input only)"
+    pairs = frozenset(("pfa", target) for target in _PSF_REPORTS)
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        document = _parse_pfa(source.read_bytes())
+        _report.write_report(
+            target,
+            {"fields": document["fields"], "metrics": {
+                key: value for key, value in document.items() if key != "fields"
+            }},
+            ctx.target_ext(target),
+            title="Type 1 PFA Font",
+        )
+
+
+register(PfaConverter())

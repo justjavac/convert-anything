@@ -2130,3 +2130,161 @@ class ProcfileConverter(Converter):
 register(PasswdConverter())
 register(OsReleaseConverter())
 register(ProcfileConverter())
+
+
+# ---------------------------------------------------------------------------
+# Round 17: Unix group, NFS exports, iptables-save
+# ---------------------------------------------------------------------------
+
+def _parse_group(text: str) -> list[dict[str, object]]:
+    rows: list[dict[str, object]] = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        fields = line.split(":")
+        if len(fields) != 4:
+            continue
+        rows.append({
+            "group": fields[0],
+            "password": fields[1],
+            "gid": int(fields[2]) if fields[2].isdigit() else fields[2],
+            "members": [member for member in fields[3].split(",") if member],
+        })
+    if not rows:
+        raise ConversionFailed("no Unix group entries found")
+    return rows
+
+
+class GroupConverter(Converter):
+    name = "group-convert"
+    sources = frozenset({"group"})
+    targets = _SYSCONF_REPORTS
+    cost = 3
+    note = "Inspect Unix group entries as JSON, CSV, TSV, Markdown or text (input only)"
+    pairs = frozenset(("group", target) for target in _SYSCONF_REPORTS)
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        rows = _parse_group(_read_text(source))
+        _report.write_report(target, rows, ctx.target_ext(target), title="Unix Groups")
+
+
+def _parse_exports(text: str) -> list[dict[str, object]]:
+    rows: list[dict[str, object]] = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        tokens = line.split()
+        clients: list[dict[str, str]] = []
+        for token in tokens[1:]:
+            match = re.match(r"^(\S+?)\((.*)\)$", token)
+            if match:
+                clients.append({"host": match.group(1), "options": match.group(2)})
+            else:
+                clients.append({"host": token, "options": ""})
+        rows.append({"path": tokens[0], "clients": clients})
+    if not rows:
+        raise ConversionFailed("no NFS exports found")
+    return rows
+
+
+def _write_exports(value: object) -> str:
+    if isinstance(value, dict):
+        value = [value]
+    if not isinstance(value, list):
+        raise ConversionFailed("cannot render NFS exports from this structure")
+    lines: list[str] = []
+    for row in value:
+        if not isinstance(row, dict):
+            continue
+        path = str(row.get("path") or row.get("directory") or "").strip()
+        if not path:
+            continue
+        tokens = [path]
+        clients = row.get("clients", [])
+        if isinstance(clients, list):
+            for client in clients:
+                if isinstance(client, dict):
+                    host = str(client.get("host", "")).strip()
+                    options = str(client.get("options", "")).strip()
+                    tokens.append(f"{host}({options})" if options else host)
+                else:
+                    tokens.append(str(client))
+        lines.append(" ".join(tokens))
+    if not lines:
+        raise ConversionFailed("no usable entries to write as exports")
+    return "\n".join(lines) + "\n"
+
+
+_EXPORTS_SOURCES = frozenset({"exports", "json", "csv", "tsv"})
+
+
+class ExportsConverter(Converter):
+    name = "exports-convert"
+    sources = _EXPORTS_SOURCES
+    targets = _SYSCONF_REPORTS | {"exports"}
+    cost = 3
+    note = "Convert NFS /etc/exports entries to/from JSON, CSV, TSV, Markdown and text"
+    pairs = frozenset(
+        (source, target)
+        for source in _EXPORTS_SOURCES
+        for target in (_SYSCONF_REPORTS | {"exports"})
+        if target != source
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src = ctx.source_ext(source)
+        dst = ctx.target_ext(target)
+        if src == "exports":
+            document = _parse_exports(_read_text(source))
+        elif src == "json":
+            document = _report.read_json(source, "JSON")
+        else:
+            document = _report.from_delimited(_read_text(source), "\t" if src == "tsv" else ",")
+        if dst == "exports":
+            _write_text(target, _write_exports(document))
+        else:
+            _report.write_report(target, document, dst, title="NFS Exports")
+
+
+def _parse_iptables(text: str) -> dict[str, object]:
+    tables: list[dict[str, object]] = []
+    current: dict[str, object] | None = None
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("*"):
+            current = {"table": line[1:], "chains": [], "rules": []}
+            tables.append(current)
+            continue
+        if line.startswith(":") and current is not None:
+            body = line[1:]
+            name, _, policy = body.partition(" ")
+            current["chains"].append({"chain": name, "policy": policy.strip() or "-"})
+            continue
+        if line.startswith(("-A ", "-I ", "-N ", "-P ")) and current is not None:
+            current["rules"].append(line)
+    total_rules = sum(len(table.get("rules", [])) for table in tables)
+    if not tables or total_rules == 0:
+        raise ConversionFailed("no iptables rules found")
+    return {"tables": tables, "rule_count": total_rules}
+
+
+class IptablesConverter(Converter):
+    name = "iptables-convert"
+    sources = frozenset({"iptables"})
+    targets = _SYSCONF_REPORTS
+    cost = 3
+    note = "Inspect iptables-save firewall dumps as JSON, CSV, TSV, Markdown or text (input only)"
+    pairs = frozenset(("iptables", target) for target in _SYSCONF_REPORTS)
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        document = _parse_iptables(_read_text(source))
+        _report.write_report(target, document, ctx.target_ext(target), keys=("rules",), title="iptables Rules")
+
+
+register(GroupConverter())
+register(ExportsConverter())
+register(IptablesConverter())

@@ -1932,3 +1932,194 @@ class DjotConverter(Converter):
 
 
 register(DjotConverter())
+
+
+# ---------------------------------------------------------------------------
+# Round 17: Gemini Gemtext markup
+# ---------------------------------------------------------------------------
+
+def _gemtext_to_markdown(text: str) -> str:
+    lines: list[str] = []
+    in_pre = False
+    pre_buffer: list[str] = []
+    for raw in text.splitlines():
+        line = raw.rstrip()
+        if line.startswith("```"):
+            if in_pre:
+                lines.append("```")
+                lines.extend(pre_buffer)
+                pre_buffer = []
+            else:
+                lines.append("```")
+            in_pre = not in_pre
+            continue
+        if in_pre:
+            pre_buffer.append(line)
+            continue
+        if line.startswith("### "):
+            lines.append("### " + line[4:])
+        elif line.startswith("## "):
+            lines.append("## " + line[3:])
+        elif line.startswith("# "):
+            lines.append("# " + line[2:])
+        elif line.startswith("=>"):
+            rest = line[2:].strip()
+            url, _, label = rest.partition(" ")
+            lines.append(f"[{label.strip() or url}]({url})" if label.strip() else f"<{url}>")
+        elif line.startswith(">"):
+            lines.append(line)
+        elif line.startswith("* "):
+            lines.append("- " + line[2:])
+        else:
+            lines.append(line)
+    if in_pre:
+        lines.extend(pre_buffer)
+    return "\n".join(lines) + "\n"
+
+
+def _gemtext_to_html(text: str) -> str:
+    body: list[str] = []
+    in_pre = False
+    pre_buffer: list[str] = []
+    in_list = False
+
+    def _esc(value: str) -> str:
+        return value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+    for raw in text.splitlines():
+        line = raw.rstrip()
+        if line.startswith("```"):
+            if in_pre:
+                body.append("<pre><code>" + _esc("\n".join(pre_buffer)) + "</code></pre>")
+                pre_buffer = []
+            in_pre = not in_pre
+            continue
+        if in_pre:
+            pre_buffer.append(line)
+            continue
+        if in_list and not line.startswith("* "):
+            body.append("</ul>")
+            in_list = False
+        if line.startswith("### "):
+            body.append(f"<h3>{_esc(line[4:].strip())}</h3>")
+        elif line.startswith("## "):
+            body.append(f"<h2>{_esc(line[3:].strip())}</h2>")
+        elif line.startswith("# "):
+            body.append(f"<h1>{_esc(line[2:].strip())}</h1>")
+        elif line.startswith("=>"):
+            rest = line[2:].strip()
+            url, _, label = rest.partition(" ")
+            label = _esc(label.strip()) or _esc(url)
+            body.append(f'<p><a href="{_esc(url)}">{label}</a></p>')
+        elif line.startswith(">"):
+            body.append(f"<blockquote><p>{_esc(line[1:].strip())}</p></blockquote>")
+        elif line.startswith("* "):
+            if not in_list:
+                body.append("<ul>")
+                in_list = True
+            body.append(f"<li>{_esc(line[2:].strip())}</li>")
+        elif line.strip():
+            body.append(f"<p>{_esc(line.strip())}</p>")
+    if in_pre:
+        body.append("<pre><code>" + _esc("\n".join(pre_buffer)) + "</code></pre>")
+    if in_list:
+        body.append("</ul>")
+    return "\n".join(body) + "\n"
+
+
+def _gemtext_to_text(text: str) -> str:
+    lines: list[str] = []
+    in_pre = False
+    for raw in text.splitlines():
+        line = raw.rstrip()
+        if line.startswith("```"):
+            in_pre = not in_pre
+            continue
+        if in_pre:
+            lines.append(line)
+            continue
+        if line.startswith(("# ", "## ", "### ")):
+            lines.append(line.lstrip("#").strip())
+        elif line.startswith("=>"):
+            rest = line[2:].strip()
+            url, _, label = rest.partition(" ")
+            lines.append(f"{label.strip()} ({url})" if label.strip() else url)
+        elif line.startswith(">"):
+            lines.append(line[1:].strip())
+        elif line.startswith("* "):
+            lines.append("- " + line[2:])
+        else:
+            lines.append(line)
+    return "\n".join(lines) + "\n"
+
+
+_LINK_MD = re.compile(r"\[([^\]]*)\]\(([^)\s]+)\)")
+
+
+def _markdown_to_gemtext(text: str) -> str:
+    lines: list[str] = []
+    in_code = False
+    for raw in text.splitlines():
+        line = raw.rstrip()
+        if line.startswith("```"):
+            lines.append("```")
+            in_code = not in_code
+            continue
+        if in_code:
+            lines.append(line)
+            continue
+        if line.startswith("### ") or line.startswith("## ") or line.startswith("# "):
+            lines.append(line)
+            continue
+        if line.startswith("- ") or line.startswith("* "):
+            lines.append("* " + line[2:])
+            continue
+        if line.startswith("> "):
+            lines.append("> " + line[2:])
+            continue
+        link_match = _LINK_MD.search(line)
+        if link_match and link_match.start() == 0:
+            label, url = link_match.group(1), link_match.group(2)
+            lines.append(f"=> {url} {label}".rstrip())
+            continue
+        lines.append(line)
+    return "\n".join(lines) + "\n"
+
+
+_GEMTEXT_SOURCES = frozenset({"gemtext", "md", "txt"})
+_GEMTEXT_TARGETS = frozenset({"gemtext", "html", "md", "txt"})
+
+
+class GemtextConverter(Converter):
+    name = "gemtext-convert"
+    sources = _GEMTEXT_SOURCES
+    targets = _GEMTEXT_TARGETS
+    cost = 2
+    note = "Convert Gemini Gemtext markup to/from Markdown, HTML and plain text"
+    pairs = frozenset(
+        (source, target)
+        for source in _GEMTEXT_SOURCES
+        for target in _GEMTEXT_TARGETS
+        if target != source
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src = ctx.source_ext(source)
+        dst = ctx.target_ext(target)
+        text = _read_text(source)
+        if src == "gemtext":
+            if dst == "md":
+                _write_text(target, _gemtext_to_markdown(text))
+            elif dst == "html":
+                _write_text(target, _gemtext_to_html(text))
+            elif dst == "txt":
+                _write_text(target, _gemtext_to_text(text))
+            else:
+                raise ConversionFailed(f"unsupported Gemtext target: {dst}")
+        elif dst == "gemtext":
+            _write_text(target, _markdown_to_gemtext(text))
+        else:
+            raise ConversionFailed(f"unsupported target format: {dst}")
+
+
+register(GemtextConverter())

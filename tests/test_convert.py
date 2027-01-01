@@ -8399,5 +8399,408 @@ class RoundSixteenFormatTests(unittest.TestCase):
                 self.assertTrue(find_route(source, target))
 
 
+class RoundSeventeenFormatTests(unittest.TestCase):
+    """End-to-end coverage for the 17th format expansion."""
+
+    def setUp(self) -> None:
+        self.temp = tempfile.TemporaryDirectory(prefix="ca-round17-test-")
+        self.work = Path(self.temp.name)
+
+    def tearDown(self) -> None:
+        self.temp.cleanup()
+
+    def write(self, name: str, text: str | None = None, data: bytes | None = None) -> Path:
+        path = self.work / name
+        if data is not None:
+            path.write_bytes(data)
+        else:
+            path.write_text(text or "", encoding="utf-8", newline="\n")
+        return path
+
+    def load(self, path: Path) -> object:
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    def test_x12_and_edifact(self) -> None:
+        isa = "ISA*00*          *00*          *ZZ*SENDER         *ZZ*RECEIVER       *230101*1200*U*00401*000000001*0*P*:"
+        x12 = self.write(
+            "order.x12",
+            isa + "~"
+            "GS*PO*SENDER*RECEIVER*20230101*1200*1*X*004010~"
+            "ST*850*0001~"
+            "BEG*00*SA*PO123**20230101~"
+            "SE*2*0001~GE*1*1~IEA*1*000000001~\n",
+        )
+        self.assertEqual(sniff(x12), "x12")
+        doc = self.load(convert(x12, self.work / "x12.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["control_number"], "000000001")
+        self.assertEqual(doc["groups"][0]["functional_id"], "PO")
+        self.assertEqual(doc["groups"][0]["transactions"][0]["segments"][0], "BEG*00*SA*PO123**20230101")
+        csv = (convert(x12, self.work / "x12.csv").target).read_text(encoding="utf-8")
+        self.assertIn("BEG", csv)
+
+        edifact = self.write(
+            "order.edi",
+            "UNB+UNOC:3+SENDER:ZZ+RECV:ZZ+230101:1200+1'"
+            "UNH+1+ORDERS:D:96A:UN'"
+            "BGM+220+PO1'"
+            "UNT+3+1'"
+            "UNZ+1+1'\n",
+        )
+        self.assertEqual(sniff(edifact), "edifact")
+        doc = self.load(convert(edifact, self.work / "edi.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["sender"], "SENDER")
+        self.assertEqual(doc["messages"][0]["type"], "ORDERS")
+        self.assertIn("BGM+220+PO1", doc["messages"][0]["segments"])
+
+    def test_hl7_and_xbrl(self) -> None:
+        hl7 = self.write(
+            "msg.hl7",
+            "MSH|^~\\&|SENDING_APP|SEND_FAC|RECV_APP|RECV_FAC|202301011200||ADT^A01|MSG00001|P|2.3\n"
+            "EVN|A01|20230101\n"
+            "PID|1||12345^^^HOSP^MR||DOE^JOHN||19800101|M\n",
+        )
+        self.assertEqual(sniff(hl7), "hl7")
+        doc = self.load(convert(hl7, self.work / "hl7.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["message_type"], "ADT^A01")
+        self.assertEqual(len(doc["segments"]), 3)
+
+        xbrl = self.write(
+            "report.xbrl",
+            '<?xml version="1.0"?><xbrli:xbrl xmlns:xbrli="http://www.xbrl.org/2003/instance">'
+            '<xbrli:context id="c1"><xbrli:entity><xbrli:identifier scheme="http://x">ACME</xbrli:identifier></xbrli:entity>'
+            "<xbrli:period><xbrli:startDate>2022-01-01</xbrli:startDate><xbrli:endDate>2022-12-31</xbrli:endDate></xbrli:period></xbrli:context>"
+            '<my:Assets xmlns:my="http://acme.com/xbrl" contextRef="c1" decimals="2">1234.56</my:Assets>'
+            '<my:Liabilities xmlns:my="http://acme.com/xbrl" contextRef="c1">100</my:Liabilities>'
+            "</xbrli:xbrl>",
+        )
+        self.assertEqual(sniff(xbrl), "xbrl")
+        doc = self.load(convert(xbrl, self.work / "xbrl.json").target)
+        assert isinstance(doc, dict)
+        names = [fact["name"] for fact in doc["facts"]]
+        self.assertIn("Assets", names)
+        self.assertIn("Liabilities", names)
+        self.assertEqual(doc["contexts"][0]["entity"], "ACME")
+
+    def test_taskpaper_and_gemtext(self) -> None:
+        taskpaper = self.write(
+            "todo.taskpaper",
+            "Home:\n"
+            "\t- Call the dentist @phone @due(2027-01-05)\n"
+            "- Buy milk @errand\n",
+        )
+        self.assertEqual(sniff(taskpaper), "taskpaper")
+        doc = self.load(convert(taskpaper, self.work / "todo.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["projects"][0]["project"], "Home")
+        tasks = doc["projects"][0]["tasks"]
+        self.assertEqual(tasks[0]["tags"][1]["name"], "due")
+        md = (convert(taskpaper, self.work / "todo.md").target).read_text(encoding="utf-8")
+        self.assertIn("Buy milk", md)
+
+        gemtext = self.write(
+            "index.gmi",
+            "# My capsule\n"
+            "=> gemini://example.com/ Home page\n"
+            "=> gemini://example.com/about\n"
+            "## Notes\n"
+            "* First item\n"
+            "> A quote line\n"
+            "```\n"
+            "plain pre text\n"
+            "```\n",
+        )
+        self.assertEqual(sniff(gemtext), "gemtext")
+        md = (convert(gemtext, self.work / "index.md").target).read_text(encoding="utf-8")
+        self.assertIn("# My capsule", md)
+        self.assertIn("[Home page](gemini://example.com/)", md)
+        self.assertIn("- First item", md)
+        html = (convert(gemtext, self.work / "index.html").target).read_text(encoding="utf-8")
+        self.assertIn('<a href="gemini://example.com/about">gemini://example.com/about</a>', html)
+        self.assertIn("<pre><code>plain pre text</code></pre>", html)
+        md_source = self.write("page.md", "# Title\n[link](gemini://x)\n- item\n")
+        back = (convert(md_source, self.work / "page.gmi").target).read_text(encoding="utf-8")
+        self.assertIn("# Title", back)
+        self.assertIn("=> gemini://x link", back)
+        self.assertIn("* item", back)
+
+    def test_htpasswd_and_group(self) -> None:
+        htpasswd = self.write(
+            "htpasswd",
+            "alice:$apr1$xyz$abcdef1234567890\nbob:{SHA}W6ph5Mm5Pz8GgiULbPgzG37mj9g=\ncarol:$2y$10$abcdefghijklmnopqrstuv\n",
+        )
+        self.assertEqual(sniff(htpasswd), "htpasswd")
+        doc = self.load(convert(htpasswd, self.work / "htpasswd.json").target)
+        assert isinstance(doc, list)
+        algorithms = {row["user"]: row["algorithm"] for row in doc}
+        self.assertEqual(algorithms["alice"], "apr1")
+        self.assertEqual(algorithms["bob"], "sha1")
+        self.assertEqual(algorithms["carol"], "bcrypt")
+
+        group = self.write("group", "root:x:0:root\nadm:x:4:root,adm,daemon\nusers:x:100:\n")
+        self.assertEqual(sniff(group), "group")
+        rows = self.load(convert(group, self.work / "group.json").target)
+        assert isinstance(rows, list)
+        by_name = {row["group"]: row for row in rows}
+        self.assertEqual(by_name["adm"]["members"], ["root", "adm", "daemon"])
+        self.assertEqual(by_name["users"]["gid"], 100)
+
+    def test_sourceslist_roundtrip(self) -> None:
+        sources = self.write(
+            "sources.list",
+            "# Ubuntu repos\n"
+            "deb http://archive.ubuntu.com/ubuntu noble main restricted\n"
+            "deb-src [arch=amd64] http://archive.ubuntu.com/ubuntu noble universe\n",
+        )
+        self.assertEqual(sniff(sources), "sourceslist")
+        doc = self.load(convert(sources, self.work / "sources.json").target)
+        assert isinstance(doc, list)
+        self.assertEqual(doc[1]["type"], "deb-src")
+        self.assertEqual(doc[1]["options"], {"arch": "amd64"})
+        back = (convert(self.work / "sources.json", self.work / "back.sourceslist").target).read_text(encoding="utf-8")
+        self.assertIn("deb-src [arch=amd64] http://archive.ubuntu.com/ubuntu noble universe", back)
+
+    def test_requirements_roundtrip(self) -> None:
+        requirements = self.write(
+            "requirements.txt",
+            "# pinned deps\nrequests==2.31.0\nflask>=2.0 ; python_version >= '3.8'\npytest~=7.4\n",
+        )
+        self.assertEqual(sniff(requirements), "requirements")
+        doc = self.load(convert(requirements, self.work / "req.json").target)
+        assert isinstance(doc, list)
+        by_name = {row["name"]: row for row in doc}
+        self.assertEqual(by_name["requests"]["version"], "==2.31.0")
+        self.assertIn("python_version", by_name["flask"]["marker"])
+        back = (convert(self.work / "req.json", self.work / "back.requirements").target).read_text(encoding="utf-8")
+        self.assertIn("requests==2.31.0", back)
+        self.assertIn("pytest~=7.4", back)
+
+    def test_exports_roundtrip(self) -> None:
+        exports = self.write(
+            "exports",
+            "# NFS exports\n/srv/nfs4 *(rw,sync,no_subtree_check)\n/home 10.0.0.0/24(rw) 192.168.1.10(ro)\n",
+        )
+        self.assertEqual(sniff(exports), "exports")
+        doc = self.load(convert(exports, self.work / "exports.json").target)
+        assert isinstance(doc, list)
+        home = doc[1]
+        self.assertEqual(home["path"], "/home")
+        self.assertEqual(home["clients"][1], {"host": "192.168.1.10", "options": "ro"})
+        back = (convert(self.work / "exports.json", self.work / "back.exports").target).read_text(encoding="utf-8")
+        self.assertIn("/home 10.0.0.0/24(rw) 192.168.1.10(ro)", back)
+
+    def test_iptables_and_dmesg(self) -> None:
+        iptables = self.write(
+            "rules.iptables",
+            "# Generated by iptables-save\n"
+            "*filter\n"
+            ":INPUT ACCEPT [0:0]\n"
+            "-A INPUT -m state --state RELATED,ESTABLISHED -j ACCEPT\n"
+            "-A INPUT -p tcp -m tcp --dport 22 -j ACCEPT\n"
+            "COMMIT\n"
+            "*nat\n"
+            "-A POSTROUTING -s 10.0.0.0/8 -j MASQUERADE\n"
+            "COMMIT\n",
+        )
+        self.assertEqual(sniff(iptables), "iptables")
+        doc = self.load(convert(iptables, self.work / "rules.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["rule_count"], 3)
+        tables = {table["table"]: table for table in doc["tables"]}
+        self.assertEqual(tables["nat"]["rules"], ["-A POSTROUTING -s 10.0.0.0/8 -j MASQUERADE"])
+
+        dmesg = self.write(
+            "dmesg.log",
+            "[    0.000000] Linux version 6.1.0 (gcc 12)\n"
+            "[    0.123456] usb 1-1: new high-speed USB device\n"
+            "[   12.345678] systemd[1]: Started Session 1.\n",
+        )
+        self.assertEqual(sniff(dmesg), "dmesg")
+        rows = self.load(convert(dmesg, self.work / "dmesg.json").target)
+        assert isinstance(rows, list)
+        self.assertEqual(rows[1]["subsystem"], "usb 1-1")
+        self.assertEqual(rows[1]["timestamp"], 0.123456)
+        self.assertEqual(rows[2]["subsystem"], "systemd[1]")
+
+    def test_strace_and_vw(self) -> None:
+        strace = self.write(
+            "trace.strace",
+            'openat(AT_FDCWD, "/etc/passwd", O_RDONLY) = 3\n'
+            "close(3) = 0\n"
+            "--- SIGCHLD {si_signo=SIGCHLD} ---\n"
+            "exit_group(0) = ?\n",
+        )
+        self.assertEqual(sniff(strace), "strace")
+        rows = self.load(convert(strace, self.work / "trace.json").target)
+        assert isinstance(rows, list)
+        calls = [row["call"] for row in rows]
+        self.assertEqual(calls, ["openat", "close", "exit_group"])
+
+        vw = self.write(
+            "train.vw",
+            "1 1.0 tag1 |f price:0.53 sqft:0.15 age:0.21\n"
+            "0 2.0 tag2 |f price:0.23 sqft:0.34 age:0.54 |h neighborhood:1\n",
+        )
+        self.assertEqual(sniff(vw), "vw")
+        rows = self.load(convert(vw, self.work / "train.json").target)
+        assert isinstance(rows, list)
+        self.assertEqual(rows[0]["label"], 1.0)
+        self.assertEqual(rows[0]["namespaces"][0]["features"]["price"], 0.53)
+        self.assertEqual(len(rows[1]["namespaces"]), 2)
+
+    def test_axt_and_chain(self) -> None:
+        axt = self.write(
+            "aln.axt",
+            "chr1 4706 9532 chr1 12117 16944 + 1 9\n"
+            "AAA-GGGA\n"
+            "AAAAGGGA\n"
+            "\n"
+            "chr2 100 140 chr2 200 240 - 2 5\n"
+            "ACGTACGTA\n"
+            "ACGT-CGTA\n",
+        )
+        self.assertEqual(sniff(axt), "axt")
+        doc = self.load(convert(axt, self.work / "aln.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["rows"][0]["tName"], "chr1")
+        self.assertEqual(doc["rows"][0]["tSeq"], "AAA-GGGA")
+        self.assertEqual(len(doc["rows"]), 2)
+
+        chain = self.write(
+            "lift.chain",
+            "chain 9 chr1 25000000 + 1000000 1001200 chr2 25000000 - 1000000 1001200 2\n"
+            "16\n"
+            "4 0 4\n"
+            "79\n"
+            "\n"
+            "chain 5 chr3 5000000 + 100 500 chr3 5000000 + 100 500 3\n"
+            "400\n",
+        )
+        self.assertEqual(sniff(chain), "chain")
+        doc = self.load(convert(chain, self.work / "lift.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["rows"][0]["ungapped_size"], 99)
+        self.assertEqual(doc["rows"][1]["ungapped_size"], 400)
+
+    def test_pfa_and_poscar(self) -> None:
+        pfa = self.write(
+            "font.pfa",
+            "%!PS-AdobeFont-1.0: TestFont 001.001\n"
+            "/FontName /TestFont def\n"
+            "/FullName (Test Font) readonly def\n"
+            "/FamilyName (Test) readonly def\n"
+            "/Weight (Regular) readonly def\n"
+            "/ItalicAngle 0 def\n"
+            "/FontType 1 def\n"
+            "/FontMatrix [0.001 0 0 0.001 0 0] readonly def\n"
+            "/Encoding StandardEncoding def\n"
+            "currentfile eexec\n"
+            "0000000000000000000000000000000000000000\n",
+        )
+        self.assertEqual(sniff(pfa), "pfa")
+        doc = self.load(convert(pfa, self.work / "font.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["fields"]["FontName"], "/TestFont")
+        self.assertEqual(doc["fields"]["FontType"], "1")
+        self.assertTrue(doc["metrics"]["has_eexec"])
+
+        poscar = self.write(
+            "POSCAR",
+            "Cubic BN\n"
+            "   1.0\n"
+            "     0.0    2.767    2.767\n"
+            "     2.767  0.0      2.767\n"
+            "     2.767  2.767    0.0\n"
+            "  B N\n"
+            "  1 1\n"
+            "Selective dynamics\n"
+            "Direct\n"
+            "  0.00  0.00  0.00   T T T\n"
+            "  0.50  0.50  0.50   T T T\n",
+        )
+        self.assertEqual(sniff(poscar), "poscar")
+        doc = self.load(convert(poscar, self.work / "poscar.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["species"], ["B", "N"])
+        self.assertEqual(doc["coordinates"], "direct")
+        self.assertTrue(doc["selective_dynamics"])
+        self.assertEqual(len(doc["atoms"]), 2)
+
+    def test_gpkg_geopackage(self) -> None:
+        path = self.work / "sample.gpkg"
+        import sqlite3
+
+        connection = sqlite3.connect(path)
+        cursor = connection.cursor()
+        cursor.execute("PRAGMA application_id = 1196444487")  # 0x47504B47 "GPKG"
+        cursor.execute(
+            "CREATE TABLE gpkg_spatial_ref_sys (srs_name TEXT, srs_id INTEGER, organization TEXT, organization_coordsys_id INTEGER)"
+        )
+        cursor.execute("CREATE TABLE gpkg_contents (table_name TEXT, data_type TEXT, identifier TEXT, srs_id INTEGER)")
+        cursor.execute(
+            "CREATE TABLE gpkg_geometry_columns (table_name TEXT, column_name TEXT, geometry_type_name TEXT, srs_id INTEGER)"
+        )
+        cursor.execute("CREATE TABLE cities (id INTEGER PRIMARY KEY, name TEXT)")
+        cursor.execute("INSERT INTO gpkg_spatial_ref_sys VALUES ('WGS 84 geodetic', 4326, 'EPSG', 4326)")
+        cursor.execute("INSERT INTO gpkg_contents VALUES ('cities', 'features', 'Cities', 4326)")
+        cursor.execute("INSERT INTO gpkg_geometry_columns VALUES ('cities', 'geom', 'POINT', 4326)")
+        cursor.execute("INSERT INTO cities VALUES (1, 'Berlin')")
+        connection.commit()
+        connection.close()
+
+        self.assertEqual(sniff(path), "gpkg")
+        doc = self.load(convert(path, self.work / "gpkg.json").target)
+        assert isinstance(doc, dict)
+        self.assertEqual(doc["tables"][0]["table"], "cities")
+        self.assertEqual(doc["tables"][0]["data_type"], "features")
+        self.assertEqual(doc["geometry_columns"][0]["geometry_type"], "POINT")
+        self.assertEqual(doc["srs"][0]["srs_id"], 4326)
+        self.assertEqual(doc["row_counts"]["cities"], 1)
+
+    def test_round17_aliases_and_routes(self) -> None:
+        aliases = {
+            "x12": ("x12", "ansix12", "edix12"),
+            "edifact": ("edifact", "unedifact", "edi"),
+            "hl7": ("hl7", "hl7v2"),
+            "xbrl": ("xbrl", "ixbrl"),
+            "taskpaper": ("taskpaper", "tasklist"),
+            "gemtext": ("gemtext", "gmi"),
+            "htpasswd": ("htpasswd", "apachehtpasswd"),
+            "group": ("group", "unixgroup"),
+            "sourceslist": ("sourceslist", "aptsources"),
+            "requirements": ("requirements", "piprequirements"),
+            "exports": ("exports", "nfsexports"),
+            "iptables": ("iptables", "iptablessave"),
+            "dmesg": ("dmesg", "kernellog"),
+            "strace": ("strace", "syscalltrace"),
+            "vw": ("vw", "vowpalwabbit"),
+            "axt": ("axt", "ucscaxt"),
+            "chain": ("chain", "ucscchain"),
+            "pfa": ("pfa", "type1ascii"),
+            "poscar": ("poscar", "vaspposcar"),
+            "gpkg": ("gpkg", "geopackage"),
+        }
+        for canonical, names in aliases.items():
+            for alias in names:
+                with self.subTest(alias=alias):
+                    self.assertEqual(normalize(canonical), canonical)
+                    self.assertEqual(normalize(alias), canonical)
+        pairs = [
+            ("x12", "json"), ("edifact", "csv"), ("hl7", "tsv"), ("xbrl", "csv"),
+            ("taskpaper", "md"), ("gemtext", "html"), ("md", "gemtext"),
+            ("htpasswd", "json"), ("group", "csv"), ("sourceslist", "json"),
+            ("json", "sourceslist"), ("requirements", "json"),
+            ("json", "requirements"), ("exports", "json"), ("json", "exports"),
+            ("iptables", "json"), ("dmesg", "csv"), ("strace", "json"),
+            ("vw", "csv"), ("axt", "json"), ("chain", "csv"), ("pfa", "json"),
+            ("poscar", "json"), ("gpkg", "json"),
+        ]
+        for source, target in pairs:
+            with self.subTest(source=source, target=target):
+                self.assertTrue(find_route(source, target))
+
+
 if __name__ == "__main__":
     unittest.main()

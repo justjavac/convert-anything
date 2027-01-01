@@ -1989,3 +1989,125 @@ register(CmlConverter())
 register(SmilesConverter())
 register(PdbqtConverter())
 register(GjfConverter())
+
+
+# ---------------------------------------------------------------------------
+# Round 17: VASP POSCAR structure files
+# ---------------------------------------------------------------------------
+
+def _poscar_floats(line: str) -> list[float] | None:
+    tokens = line.split()
+    if not tokens:
+        return None
+    values: list[float] = []
+    for token in tokens:
+        try:
+            values.append(float(token))
+        except ValueError:
+            return None
+    return values
+
+
+def _parse_poscar(text: str) -> dict[str, object]:
+    lines = [line for line in text.splitlines()]
+    while lines and not lines[0].strip():
+        lines.pop(0)
+    if len(lines) < 7:
+        raise ConversionFailed("truncated VASP POSCAR file")
+    comment = lines[0].strip()
+    scale_values = _poscar_floats(lines[1])
+    if not scale_values or len(scale_values) != 1:
+        raise ConversionFailed("invalid POSCAR scale factor line")
+    scale = scale_values[0]
+    lattice_lines = _poscar_floats(lines[2])
+    document: dict[str, object] = {"comment": comment, "scale": scale}
+    if lattice_lines and len(lattice_lines) == 3:
+        lattice: list[list[float]] = [lattice_lines]
+        for offset in (3, 4):
+            values = _poscar_floats(lines[offset])
+            if not values or len(values) != 3:
+                raise ConversionFailed("invalid POSCAR lattice vector line")
+            lattice.append(values)
+        document["lattice"] = lattice
+        document["coordinate_system"] = "vectors"
+        cursor = 5
+    elif lattice_lines and len(lattice_lines) == 6:
+        document["cell"] = dict(zip(("a", "b", "c", "alpha", "beta", "gamma"), lattice_lines))
+        document["coordinate_system"] = "parameters"
+        cursor = 3
+    else:
+        raise ConversionFailed("invalid POSCAR lattice block")
+    species: list[str] = []
+    counts: list[int] = []
+    first_values = _poscar_floats(lines[cursor])
+    if first_values is None:
+        species = [token for token in lines[cursor].split() if re.fullmatch(r"[A-Z][a-z]?", token)]
+        cursor += 1
+    count_values = _poscar_floats(lines[cursor])
+    if not count_values:
+        raise ConversionFailed("invalid POSCAR species counts line")
+    counts = [int(value) for value in count_values]
+    if species and len(species) != len(counts):
+        species = species[:len(counts)]
+    cursor += 1
+    selective = False
+    if lines[cursor].strip().lower().startswith("s"):
+        selective = True
+        cursor += 1
+    mode = "direct"
+    mode_line = lines[cursor].strip().lower()
+    if mode_line.startswith(("d", "f")):
+        mode = "direct"
+    elif mode_line.startswith("c") or mode_line.startswith("k"):
+        mode = "cartesian"
+    else:
+        raise ConversionFailed("invalid POSCAR coordinate mode line")
+    cursor += 1
+    atoms: list[dict[str, object]] = []
+    total = sum(counts)
+    for atom_index in range(total):
+        if cursor + atom_index >= len(lines):
+            break
+        coords: list[float] = []
+        flags: list[str] = []
+        for token in lines[cursor + atom_index].split():
+            try:
+                coords.append(float(token))
+            except ValueError:
+                flags.append(token)
+        if len(coords) < 3:
+            continue
+        species_name = species[atom_index] if atom_index < len(species) else ""
+        atom: dict[str, object] = {
+            "species": species_name,
+            "x": coords[0],
+            "y": coords[1],
+            "z": coords[2],
+        }
+        if selective:
+            atom["flags"] = "".join(flag.upper() for flag in flags[:3]) or "TTT"
+        atoms.append(atom)
+    if not atoms:
+        raise ConversionFailed("no POSCAR atomic positions found")
+    document["species"] = species
+    document["counts"] = counts
+    document["selective_dynamics"] = selective
+    document["coordinates"] = mode
+    document["atoms"] = atoms
+    return document
+
+
+class PoscarConverter(Converter):
+    name = "poscar-convert"
+    sources = frozenset({"poscar"})
+    targets = frozenset({"json", "csv", "tsv", "md", "txt"})
+    cost = 3
+    note = "Inspect VASP POSCAR/CONTCAR crystal structures as JSON, CSV, TSV, Markdown or text (input only)"
+    pairs = frozenset(("poscar", target) for target in ("json", "csv", "tsv", "md", "txt"))
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        document = _parse_poscar(_read_text(source))
+        _report.write_report(target, document, ctx.target_ext(target), keys=("atoms",), title="VASP POSCAR")
+
+
+register(PoscarConverter())

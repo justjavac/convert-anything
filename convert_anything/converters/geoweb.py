@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from ..errors import ConversionFailed
+from . import report as _report
 from .base import Converter, ConvertContext, register
 
 _MAX_ROWS = 500_000
@@ -2132,3 +2133,97 @@ for _converter in (
     GeoJsonlConverter(),
 ):
     register(_converter)
+
+
+# ---------------------------------------------------------------------------
+# Round 17: OGC GeoPackage (SQLite container) inspection
+# ---------------------------------------------------------------------------
+
+def _gpkg_tables(path: Path) -> dict[str, object]:
+    import sqlite3
+
+    uri = "file:" + str(path).replace("\\", "/").replace("?", "%3f").replace("#", "%23") + "?mode=ro&immutable=1"
+    try:
+        connection = sqlite3.connect(uri, uri=True)
+        try:
+            cursor = connection.cursor()
+            contents: list[dict[str, object]] = []
+            try:
+                cursor.execute(
+                    "SELECT table_name, data_type, identifier, srs_id FROM gpkg_contents ORDER BY table_name"
+                )
+                for table_name, data_type, identifier, srs_id in cursor.fetchall():
+                    contents.append({
+                        "table": table_name,
+                        "data_type": data_type,
+                        "identifier": identifier,
+                        "srs_id": srs_id,
+                    })
+            except sqlite3.Error:
+                pass
+            geometry_columns: list[dict[str, object]] = []
+            try:
+                cursor.execute(
+                    "SELECT table_name, column_name, geometry_type_name, srs_id FROM gpkg_geometry_columns"
+                )
+                for table_name, column_name, geometry_type, srs_id in cursor.fetchall():
+                    geometry_columns.append({
+                        "table": table_name,
+                        "column": column_name,
+                        "geometry_type": geometry_type,
+                        "srs_id": srs_id,
+                    })
+            except sqlite3.Error:
+                pass
+            srs: list[dict[str, object]] = []
+            try:
+                cursor.execute(
+                    "SELECT srs_id, organization, organization_coordsys_id, srs_name FROM gpkg_spatial_ref_sys ORDER BY srs_id"
+                )
+                for srs_id, organization, org_id, srs_name in cursor.fetchall():
+                    srs.append({
+                        "srs_id": srs_id,
+                        "organization": organization,
+                        "org_coordsys_id": org_id,
+                        "name": srs_name,
+                    })
+            except sqlite3.Error:
+                pass
+        finally:
+            connection.close()
+    except sqlite3.Error as exc:
+        raise ConversionFailed(f"cannot read GeoPackage: {exc}") from exc
+    row_counts: dict[str, object] = {}
+    for entry in contents:
+        try:
+            connection = sqlite3.connect(uri, uri=True)
+            try:
+                cursor = connection.cursor()
+                cursor.execute(f'SELECT COUNT(*) FROM "{entry["table"]}"')  # type: ignore[index]
+                row_counts[str(entry["table"])] = cursor.fetchone()[0]
+            finally:
+                connection.close()
+        except (sqlite3.Error, ConversionFailed):
+            row_counts[str(entry.get("table"))] = None
+    return {
+        "tables": contents,
+        "geometry_columns": geometry_columns,
+        "srs": srs,
+        "row_counts": row_counts,
+    }
+
+
+class GpkgConverter(Converter):
+    name = "gpkg-convert"
+    sources = frozenset({"gpkg"})
+    targets = frozenset({"json", "csv", "tsv", "md", "txt"})
+    cost = 3
+    note = "Inspect OGC GeoPackage contents, geometry columns and spatial reference systems (input only)"
+    pairs = frozenset(("gpkg", target) for target in ("json", "csv", "tsv", "md", "txt"))
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        document = _gpkg_tables(source)
+        _report.write_report(target, document, ctx.target_ext(target), keys=("tables",), title="GeoPackage")
+
+
+register(GpkgConverter())
