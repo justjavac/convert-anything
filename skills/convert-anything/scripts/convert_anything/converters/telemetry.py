@@ -15,6 +15,7 @@ import json
 import math
 import re
 import struct
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from ..errors import ConversionFailed
@@ -2329,3 +2330,67 @@ for _converter in (
     AuditConverter(), LokiConverter(), EcsConverter(), SysmonConverter(),
 ):
     register(_converter)
+
+
+_WINLOG_REPORTS = frozenset({"json", "csv", "tsv", "md", "txt"})
+
+
+def _winlog_local(tag: str) -> str:
+    return tag.rsplit("}", 1)[-1]
+
+
+def _parse_winlog(text: str) -> dict[str, object]:
+    stripped = text.lstrip()
+    blocks = []
+    if stripped.startswith("<Events"):
+        try:
+            root = ET.fromstring(stripped)
+        except ET.ParseError as exc:
+            raise ConversionFailed(f"invalid Windows Event Log XML: {exc}") from exc
+        blocks = [child for child in root if _winlog_local(child.tag) == "Event"]
+    else:
+        decoder = ET.XMLPullParser(events=("end",))
+        decoder.feed(text)
+        for event, element in decoder.read_events():
+            if event == "end" and _winlog_local(element.tag) == "Event":
+                blocks.append(element)
+    rows: list[dict[str, object]] = []
+    for element in blocks:
+        row: dict[str, object] = {}
+        for child in element:
+            tag = _winlog_local(child.tag)
+            if tag == "System":
+                for field in child:
+                    name = _winlog_local(field.tag)
+                    if name in {"Provider", "TimeCreated", "Correlation", "Execution", "Security"}:
+                        for key, value in field.attrib.items():
+                            row[f"{name}.{key}"] = value
+                    elif field.text and field.text.strip():
+                        row[name] = field.text.strip()
+            elif tag in {"EventData", "UserData"}:
+                for field in child.iter():
+                    name = _winlog_local(field.tag)
+                    if name == "Data" and field.text and field.text.strip():
+                        key = field.attrib.get("Name")
+                        row[key or f"Data{len(rows) + 1}"] = field.text.strip()
+        if row:
+            rows.append(row)
+    if not rows:
+        raise ConversionFailed("no Windows Event Log events found")
+    return {"rows": rows}
+
+
+class WinlogConverter(Converter):
+    name = "winlog-convert"
+    sources = frozenset({"winlog"})
+    targets = _WINLOG_REPORTS
+    cost = 3
+    note = "Inspect Windows Event Log XML (EVTX exports) as JSON, CSV, TSV, Markdown or text (input only)"
+    pairs = frozenset(("winlog", target) for target in _WINLOG_REPORTS)
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        document = _parse_winlog(_read_text(source))
+        _report.write_report(target, document, ctx.target_ext(target), keys=("rows",), title="Windows Event Log")
+
+
+register(WinlogConverter())

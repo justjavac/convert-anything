@@ -44,6 +44,10 @@ _PILLOW_CANONICAL = {
     "FLI": "fli",
     "IM": "im",
     "MSP": "msp",
+    "FITS": "fits",
+    "DCX": "dcx",
+    "BLP": "blp",
+    "GBR": "gbr",
 }
 
 # Canonical format -> Pillow plugin name, where they differ.
@@ -124,7 +128,7 @@ class ImageConverter(Converter):
 
             if dst in {"jpg", "pdf"} and image.mode not in {"RGB", "L"}:
                 image = _flatten(image)
-            if dst == "gif" and image.mode not in {"P", "L"}:
+            if dst in {"gif", "blp"} and image.mode not in {"P", "L"}:
                 image = image.convert("P", palette=Image.Palette.ADAPTIVE)
             if dst == "ico" and max(image.size) > 256:
                 image = image.copy()
@@ -166,7 +170,7 @@ def _save(image: Image.Image, target: Path, dst: str, kwargs: dict[str, object])
     except (OSError, ValueError) as first:
         # Some plugins reject a mode or size they cannot encode; retry once with
         # the mode the encoder expects instead of failing the whole conversion.
-        fallback = "RGBA" if dst in _ALPHA_CAPABLE else "RGB"
+        fallback = "P" if dst == "blp" else ("RGBA" if dst in _ALPHA_CAPABLE else "RGB")
         try:
             image.convert(fallback).save(target, format=plugin, **kwargs)
             return

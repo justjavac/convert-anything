@@ -19,6 +19,7 @@ import struct
 from pathlib import Path
 
 from ..errors import ConversionFailed
+from . import report as _report
 from .base import Converter, ConvertContext, register
 
 _MAX_ROWS = 200_000
@@ -1963,3 +1964,169 @@ for _converter in (
     XresourcesConverter(), WireguardConverter(), RobotsConverter(),
 ):
     register(_converter)
+
+
+_SYSCONF_REPORTS = frozenset({"json", "csv", "tsv", "md", "txt"})
+_KEYFILE_SOURCES = frozenset({"osrelease", "json", "csv", "tsv"})
+_PROCFILE_SOURCES = frozenset({"procfile", "json", "csv", "tsv"})
+
+
+def _parse_passwd(text: str) -> list[dict[str, object]]:
+    rows: list[dict[str, object]] = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split(":")
+        if len(parts) != 7:
+            raise ConversionFailed(f"invalid passwd entry: {line[:80]}")
+        rows.append(dict(zip(
+            ("name", "password", "uid", "gid", "gecos", "home", "shell"),
+            parts,
+        )))
+    if not rows:
+        raise ConversionFailed("no passwd entries found")
+    return rows
+
+
+class PasswdConverter(Converter):
+    name = "passwd-convert"
+    sources = frozenset({"passwd"})
+    targets = _SYSCONF_REPORTS
+    cost = 3
+    note = "Inspect Unix passwd entries as JSON, CSV, TSV, Markdown or text (input only)"
+    pairs = frozenset(("passwd", target) for target in _SYSCONF_REPORTS)
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        rows = _parse_passwd(_read_text(source))
+        _report.write_report(target, rows, ctx.target_ext(target), title="Unix Passwd")
+
+
+def _parse_osrelease(text: str) -> dict[str, str]:
+    result: dict[str, str] = {}
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        result[key.strip()] = value.strip().strip('"').strip("'")
+    if not result:
+        raise ConversionFailed("no os-release key=value pairs found")
+    return result
+
+
+def _write_osrelease(value: object, dst: str = "osrelease") -> str:
+    if isinstance(value, dict) and "rows" in value and isinstance(value["rows"], list):
+        rows = value["rows"]
+    elif isinstance(value, list):
+        rows = value
+    elif isinstance(value, dict):
+        rows = [{"field": key, "value": item} for key, item in value.items()]
+    else:
+        raise ConversionFailed(f"cannot render {dst} from this structure")
+    lines: list[str] = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        key = str(row.get("field") or row.get("key") or row.get("name") or "").strip()
+        item = row.get("value", "")
+        if key:
+            lines.append(f'{key}="{_stringify(item).replace(chr(34), chr(92) + chr(34))}"')
+    if not lines:
+        raise ConversionFailed(f"no usable entries to write as {dst}")
+    return "\n".join(lines) + "\n"
+
+
+class OsReleaseConverter(Converter):
+    name = "osrelease-convert"
+    sources = _KEYFILE_SOURCES
+    targets = _SYSCONF_REPORTS | {"osrelease"}
+    cost = 3
+    note = "Convert /etc/os-release KEY=VALUE files to/from JSON, CSV, TSV, Markdown and text"
+    pairs = frozenset(
+        (source, target)
+        for source in _KEYFILE_SOURCES
+        for target in (_SYSCONF_REPORTS | {"osrelease"})
+        if target != source
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src = ctx.source_ext(source)
+        dst = ctx.target_ext(target)
+        if src == "osrelease":
+            document = _parse_osrelease(_read_text(source))
+        elif src == "json":
+            loaded = _report.read_json(source, "JSON")
+            document = loaded if isinstance(loaded, dict) else {"rows": loaded}
+        else:
+            document = _report.from_delimited(_read_text(source), "\t" if src == "tsv" else ",")
+        if dst == "osrelease":
+            _write_text(target, _write_osrelease(document))
+        else:
+            _report.write_report(target, document, dst, title="OS Release")
+
+
+def _parse_procfile(text: str) -> list[dict[str, str]]:
+    rows: list[dict[str, str]] = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or ":" not in line:
+            continue
+        name, command = line.split(":", 1)
+        if not name.strip() or not command.strip():
+            raise ConversionFailed(f"invalid Procfile entry: {line[:80]}")
+        rows.append({"process": name.strip(), "command": command.strip()})
+    if not rows:
+        raise ConversionFailed("no Procfile process entries found")
+    return rows
+
+
+def _write_procfile(value: object) -> str:
+    if isinstance(value, dict):
+        rows = value.get("rows") if isinstance(value.get("rows"), list) else [
+            {"process": key, "command": item} for key, item in value.items()
+        ]
+    else:
+        rows = value
+    lines = [
+        f"{row['process']}: {row['command']}"
+        for row in rows
+        if isinstance(row, dict) and row.get("process") and row.get("command")
+    ]
+    if not lines:
+        raise ConversionFailed("no process entries to write as Procfile")
+    return "\n".join(lines) + "\n"
+
+
+class ProcfileConverter(Converter):
+    name = "procfile-convert"
+    sources = _PROCFILE_SOURCES
+    targets = _SYSCONF_REPORTS | {"procfile"}
+    cost = 3
+    note = "Convert Heroku Procfile process definitions to/from JSON, CSV, TSV, Markdown and text"
+    pairs = frozenset(
+        (source, target)
+        for source in _PROCFILE_SOURCES
+        for target in (_SYSCONF_REPORTS | {"procfile"})
+        if target != source
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src = ctx.source_ext(source)
+        dst = ctx.target_ext(target)
+        if src == "procfile":
+            document = _parse_procfile(_read_text(source))
+        elif src == "json":
+            loaded = _report.read_json(source, "JSON")
+            document = loaded if isinstance(loaded, list) else loaded.get("rows", loaded)
+        else:
+            document = _report.from_delimited(_read_text(source), "\t" if src == "tsv" else ",")
+        if dst == "procfile":
+            _write_text(target, _write_procfile(document))
+        else:
+            _report.write_report(target, document, dst, title="Procfile")
+
+
+register(PasswdConverter())
+register(OsReleaseConverter())
+register(ProcfileConverter())

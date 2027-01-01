@@ -1154,3 +1154,107 @@ for _converter in (
     MpdConverter(),
 ):
     register(_converter)
+
+
+_JSPF_TARGETS = frozenset({"jspf", "m3u", "json", "csv", "tsv", "md", "txt"})
+_JSPF_SOURCES = frozenset({"jspf", "m3u", "json", "csv", "tsv"})
+
+
+def _parse_jspf(value: object) -> dict[str, Any]:
+    if isinstance(value, dict) and isinstance(value.get("playlist"), dict):
+        doc = value["playlist"]
+    elif isinstance(value, dict):
+        doc = value
+    else:
+        raise ConversionFailed("JSPF root must be a playlist object")
+    tracks = doc.get("track")
+    if not isinstance(tracks, list):
+        raise ConversionFailed("JSPF playlist requires a track array")
+    rows: list[dict[str, Any]] = []
+    for track in tracks[:_MAX_ENTRIES]:
+        if not isinstance(track, dict):
+            continue
+        rows.append({
+            "location": str(track.get("location", "") or ""),
+            "title": str(track.get("title", "") or ""),
+            "duration": track.get("duration"),
+        })
+    return {
+        "title": str(doc.get("title", "") or ""),
+        "creator": str(doc.get("creator", "") or ""),
+        "tracks": rows,
+    }
+
+
+def _rows_to_tracks(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    tracks: list[dict[str, Any]] = []
+    for row in rows[:_MAX_ENTRIES]:
+        location = str(row.get("location") or row.get("path") or "")
+        if not location:
+            continue
+        duration = row.get("duration")
+        track: dict[str, Any] = {"location": location}
+        if row.get("title"):
+            track["title"] = str(row["title"])
+        if duration not in (None, "", "-1"):
+            try:
+                track["duration"] = int(float(duration))
+            except (TypeError, ValueError):
+                pass
+        tracks.append(track)
+    return tracks
+
+
+class JspfConverter(Converter):
+    name = "jspf-convert"
+    sources = _JSPF_SOURCES
+    targets = _JSPF_TARGETS
+    cost = 3
+    note = "Convert JSPF JSON playlists to/from M3U, JSON, CSV, TSV, Markdown and text"
+    pairs = frozenset(
+        (source, target)
+        for source in _JSPF_SOURCES
+        for target in _JSPF_TARGETS
+        if not (source == "json" and target == "json")
+    )
+
+    def run(self, source: Path, target: Path, ctx: ConvertContext) -> None:
+        src = ctx.source_ext(source)
+        dst = ctx.target_ext(target)
+        if src == "jspf":
+            document = _parse_jspf(_report.read_json(source, "JSPF"))
+        elif src == "m3u":
+            entries = _parse_m3u(_report.read_text(source))
+            document = {
+                "title": "",
+                "creator": "",
+                "tracks": _rows_to_tracks(entries),
+            }
+        elif src in {"csv", "tsv"}:
+            rows = _report.from_delimited(_report.read_text(source), "\t" if src == "tsv" else ",")
+            document = {"title": "", "creator": "", "tracks": _rows_to_tracks(rows)}
+        else:
+            document = _parse_jspf(_report.read_json(source, "JSON"))
+        if dst in {"jspf", "json"}:
+            playlist: dict[str, Any] = {}
+            if document["title"]:
+                playlist["title"] = document["title"]
+            if document["creator"]:
+                playlist["creator"] = document["creator"]
+            playlist["track"] = document["tracks"]
+            _report.write_text(target, _report.dump_json({"playlist": playlist}))
+        elif dst == "m3u":
+            entries = [
+                {
+                    "path": track["location"],
+                    "title": track.get("title", ""),
+                    "duration": track.get("duration"),
+                }
+                for track in document["tracks"]
+            ]
+            _report.write_text(target, _write_m3u(entries))
+        else:
+            _report.write_report(target, document["tracks"], dst, title="JSPF Playlist")
+
+
+register(JspfConverter())
